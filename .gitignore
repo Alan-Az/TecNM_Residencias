@@ -75,3 +75,5 @@ skill.md
 
 # Local Pi runtime state
 .atl/
+.run/
+backups/

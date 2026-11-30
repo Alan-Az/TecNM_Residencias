@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -16,19 +17,22 @@ public class NotificationService : INotificationService
     private readonly AppDbContext _context;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<NotificationService> _logger;
+    private readonly IHubContext<NotificationHub>? _hubContext;
 
     public NotificationService(
         INotificationRepository repository,
         ICurrentUserService currentUser,
         AppDbContext context,
         IServiceScopeFactory scopeFactory,
-        ILogger<NotificationService> logger)
+        ILogger<NotificationService> logger,
+        IHubContext<NotificationHub>? hubContext = null)
     {
         _repository = repository;
         _currentUser = currentUser;
         _context = context;
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _hubContext = hubContext;
     }
 
     public async Task<Result<NotificationResponseDto>> CreateNotificationAsync(CreateNotificationDto dto)
@@ -65,11 +69,46 @@ public class NotificationService : INotificationService
 
         var created = await _repository.CreateAsync(notification);
         var loaded = await _repository.GetByIdAsync(created.Id);
+        var responseDto = MapToResponseDto(loaded ?? created);
+
+        // Despachar en tiempo real vía SignalR
+        _ = BroadcastSignalRAsync(responseDto, notification.TargetUserId, notification.TargetRoles);
 
         // Despachar correos en lotes de 300 en segundo plano
         _ = EnqueueBroadcastEmailsAsync(dto, loaded ?? created);
 
-        return Result<NotificationResponseDto>.Success(MapToResponseDto(loaded ?? created));
+        return Result<NotificationResponseDto>.Success(responseDto);
+    }
+
+    private async Task BroadcastSignalRAsync(NotificationResponseDto payload, long? targetUserId, string targetRoles)
+    {
+        if (_hubContext == null) return;
+        try
+        {
+            if (targetUserId.HasValue && targetUserId.Value > 0)
+            {
+                await _hubContext.Clients.Group($"user:{targetUserId.Value}")
+                    .SendAsync("ReceiveNotification", payload);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(targetRoles) || targetRoles == "all")
+            {
+                await _hubContext.Clients.All.SendAsync("ReceiveNotification", payload);
+                return;
+            }
+
+            var groups = targetRoles
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(r => $"role:{r.Trim().ToLowerInvariant()}")
+                .ToList();
+
+            await _hubContext.Clients.Groups(groups).SendAsync("ReceiveNotification", payload);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error al emitir notificación SignalR {NotificationId}.", payload.Id);
+        }
     }
 
     public async Task<Result<PaginatedResult<NotificationResponseDto>>> GetHistoryAsync(NotificationHistoryQuery query)

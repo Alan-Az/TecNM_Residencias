@@ -830,9 +830,9 @@ public class ProjectService : IProjectService
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignorar errores al limpiar documentos
+            Console.Error.WriteLine($"[ProjectService] Error al limpiar documentos tras cancelar anteproyecto {id}: {ex.Message}");
         }
 
         return Result<bool>.Success(true);

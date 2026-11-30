@@ -1,0 +1,650 @@
+// Diagrama del modelo actual del backend TecNM Residency v2.
+// Se contrastaron AppDbContext, configuraciones EF Core, DbSeeder y scripts SQL.
+// Las columnas career_id/department_id sin Ref se conservan como referencias sin FK física.
+
+TableGroup seguridad {
+  users
+  roles
+  modules
+  permissions
+  user_roles
+  role_permissions
+  user_careers
+  career_heads
+}
+
+TableGroup residencia {
+  students
+  student_blocks
+  advisors
+  advisor_departments
+  careers
+  companies
+  company_agreements
+  agreement_companies
+  projects
+  project_objectives
+  weekly_activities
+  weekly_progress
+  documents
+  evaluations
+  advisory_sessions
+}
+
+TableGroup sistema {
+  system_settings
+  notifications
+  user_notification_reads
+  official_templates
+  official_template_versions
+  audit_logs
+}
+
+Table users {
+  id bigint [pk, increment]
+  email varchar(150) [not null, unique]
+  password_hash varchar(255) // Nullable en la migración 06 para identidad federada; EF aún lo modela requerido.
+  role varchar(50) [not null]
+  avatar_path varchar(255)
+  is_admin boolean [not null, default: false]
+  phone varchar(30)
+  first_name varchar(100)
+  last_name varchar(100)
+  last_name_2 varchar(100)
+  control_number varchar(20)
+  career_id bigint // Referencia lógica; no tiene FK configurada.
+  sso_subject_id varchar(128) // Añadido por migración SQL 06; aún no está en la entidad EF User.
+  institutional_identifier varchar(50) // Añadido por migración SQL 06.
+  auth_provider varchar(30) [not null, default: 'local'] // Añadido por migración SQL 06.
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+
+  Indexes {
+    (sso_subject_id) [unique, note: 'Índice parcial: solo cuando no es NULL']
+    (institutional_identifier) [note: 'Índice parcial: solo cuando no es NULL']
+  }
+}
+
+Table roles {
+  id bigint [pk, increment]
+  code varchar(50) [not null, unique]
+  name varchar(100) [not null]
+  description text
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table modules {
+  id bigint [pk, increment]
+  code varchar(50) [not null]
+  name varchar(100) [not null]
+  slug varchar(100) [not null, unique]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table permissions {
+  id bigint [pk, increment]
+  module_id bigint [not null]
+  name varchar(150) [not null]
+  slug varchar(150) [not null, unique]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table user_roles {
+  id bigint [pk, increment]
+  user_id bigint [not null]
+  role_id bigint [not null]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+
+  Indexes {
+    (user_id, role_id) [unique]
+  }
+}
+
+Table role_permissions {
+  id bigint [pk, increment]
+  role_id bigint [not null]
+  permission_id bigint [not null]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+
+  Indexes {
+    (role_id, permission_id) [unique]
+  }
+}
+
+Table user_careers {
+  id bigint [pk, increment]
+  user_id bigint [not null]
+  career_id bigint [not null]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+
+  Indexes {
+    (user_id, career_id) [unique]
+  }
+}
+
+Table career_heads {
+  id bigint [pk, increment]
+  user_id bigint [not null, unique]
+  career_id bigint [not null] // Referencia lógica; no tiene FK configurada.
+  full_name varchar(150) [not null]
+  title varchar(50)
+  phone varchar(20)
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table students {
+  id bigint [pk, increment]
+  user_id bigint [not null, unique]
+  control_number varchar(20) [not null, unique]
+  first_name varchar(100) [not null]
+  last_name_1 varchar(100) [not null]
+  last_name_2 varchar(100)
+  curp varchar(20)
+  gender varchar(20)
+  phone varchar(30)
+  career_id bigint [not null] // Referencia lógica; no tiene FK configurada.
+  academic_period_id integer
+  advisor_id bigint
+  advisor_assigned_at timestamptz
+  is_presentation_letter_sent boolean [not null, default: false]
+  presentation_letter_sent_at timestamptz
+  has_complementary_activities boolean [not null, default: false]
+  formato_29_deadline timestamptz
+  formato_30_deadline timestamptz
+  has_social_service boolean [not null, default: false]
+  has_special_requirements boolean [not null, default: false]
+  gpa numeric(5,2) [not null, default: 0]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table student_blocks {
+  id bigint [pk, increment]
+  student_id bigint [not null]
+  reason varchar(500) [not null]
+  blocked_by bigint [not null]
+  blocked_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  is_active boolean [not null, default: true]
+  unblocked_at timestamptz
+  unblocked_by bigint
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table advisors {
+  id bigint [pk, increment]
+  user_id bigint [not null]
+  department_id bigint [not null] // No existe tabla departments en el proyecto.
+  advisor_type varchar(50) [not null, default: 'Internal']
+  full_name varchar(200) [not null]
+  title varchar(100)
+  phone varchar(30)
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table advisor_departments {
+  id bigint [pk, increment]
+  advisor_id bigint [not null]
+  department_id bigint [not null] // Sin tabla departments para referenciar.
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table careers {
+  id bigint [pk, increment]
+  code varchar(50) [not null]
+  name varchar(200) [not null]
+  acronym varchar(20) [not null]
+  department_id bigint // Sin tabla departments para referenciar.
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table companies {
+  id bigint [pk, increment]
+  name varchar(200) [not null]
+  legal_name varchar(250)
+  trade_name varchar(150)
+  rfc varchar(13)
+  sector varchar(100)
+  company_size varchar(50)
+  address varchar(300)
+  street varchar(150)
+  number varchar(50)
+  colonia varchar(150)
+  city varchar(100)
+  state varchar(100)
+  postal_code varchar(10)
+  contact_name varchar(150) [not null]
+  contact_email varchar(150) [not null]
+  contact_phone varchar(30)
+  has_agreement boolean [not null, default: false]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table company_agreements {
+  id bigint [pk, increment]
+  archive_id varchar(50)
+  expiration_date date
+  process_status varchar(50)
+  pit_code varchar(20)
+  cia_type varchar(100)
+  agreement_scope varchar(50)
+  sector varchar(50)
+  business_line varchar(150)
+  company_size varchar(50)
+  geographic_scope varchar(50)
+  notes text
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table agreement_companies {
+  agreement_id bigint [not null]
+  company_id bigint [not null]
+  agreement_scope varchar(50)
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+
+  Indexes {
+    (agreement_id, company_id) [pk]
+  }
+}
+
+Table projects {
+  id bigint [pk, increment]
+  student_id bigint [not null]
+  advisor_id bigint
+  company_id bigint [not null]
+  title varchar(250) [not null]
+  project_type varchar(100)
+  problem_statement text [not null]
+  justification text [not null]
+  general_objective text [not null]
+  status varchar(30) [not null, default: 'draft']
+  start_date timestamptz
+  end_date timestamptz
+  review_comments text
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table project_objectives {
+  id bigint [pk, increment]
+  project_id bigint [not null]
+  objective_number integer [not null]
+  description text [not null]
+  status varchar(30) [not null, default: 'pending']
+  notes text
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+
+  Indexes {
+    (project_id, objective_number) [unique]
+  }
+}
+
+Table weekly_activities {
+  id bigint [pk, increment]
+  project_id bigint [not null]
+  activity_number integer [not null]
+  title varchar(250) [not null]
+  start_week integer
+  estimated_weeks integer
+  estimated_days integer
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table weekly_progress {
+  id bigint [pk, increment]
+  activity_id bigint [not null]
+  week_number integer [not null]
+  status varchar(20) [not null, default: 'pending']
+  notes text
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+
+  Indexes {
+    (activity_id, week_number) [unique]
+  }
+}
+
+Table documents {
+  id bigint [pk, increment]
+  project_id bigint [not null]
+  document_type varchar(50) [not null]
+  file_name varchar(255) [not null]
+  file_path varchar(500) [not null]
+  file_size bigint [not null]
+  content_type varchar(100) [not null, default: 'application/pdf']
+  status varchar(50) [not null, default: 'uploaded']
+  rejection_reason text
+  uploaded_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table evaluations {
+  id bigint [pk, increment]
+  project_id bigint [not null]
+  evaluator_id bigint [not null] // Usuario evaluador sin FK declarada.
+  evaluation_period varchar(30) [not null]
+  score numeric(5,2) [not null]
+  feedback text
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table advisory_sessions {
+  id bigint [pk, increment]
+  project_id bigint [not null]
+  advisor_id bigint [not null]
+  session_date timestamptz [not null]
+  topics_covered text [not null]
+  student_agreements text
+  student_attended boolean [not null, default: true]
+  document_id bigint
+  review_status varchar(30) [not null, default: 'pending']
+  review_notes text
+  reviewed_at timestamptz
+  reviewed_by bigint // Usuario revisor sin FK declarada.
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table system_settings {
+  key varchar(100) [pk]
+  value text [not null]
+  description varchar(255)
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_by bigint
+}
+
+Table notifications {
+  id bigint [pk, increment]
+  title varchar(200) [not null]
+  description text [not null]
+  expires_at timestamptz [not null]
+  target_roles varchar(255) [not null, default: 'all']
+  career_id bigint
+  residency_modality varchar(100)
+  sender_id bigint [not null]
+  type varchar(50) [not null, default: 'manual']
+  target_user_id bigint
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table user_notification_reads {
+  id bigint [pk, increment]
+  notification_id bigint [not null]
+  user_id bigint [not null]
+  read_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+
+  Indexes {
+    (user_id, notification_id) [unique]
+  }
+}
+
+Table official_templates {
+  id bigint [pk, increment]
+  code varchar(50) [not null]
+  name varchar(200) [not null]
+  description text
+  category varchar(100) [not null, default: 'General']
+  current_version integer [not null, default: 1]
+  current_file_name varchar(255) [not null]
+  current_file_path varchar(500) [not null]
+  current_file_size bigint [not null, default: 0]
+  current_content_type varchar(100) [not null, default: 'application/pdf']
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table official_template_versions {
+  id bigint [pk, increment]
+  official_template_id bigint [not null]
+  version_number integer [not null]
+  file_name varchar(255) [not null]
+  file_path varchar(500) [not null]
+  file_size bigint [not null]
+  content_type varchar(100) [not null]
+  change_notes text
+  uploaded_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  uploaded_by bigint
+  is_active boolean [not null, default: true]
+  is_visible boolean [not null, default: true]
+  display_order integer [not null, default: 0]
+  created_by bigint
+  updated_by bigint
+  deleted_by bigint
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamptz
+}
+
+Table audit_logs {
+  id bigint [pk, increment]
+  table_name varchar(100) [not null]
+  operation varchar(10) [not null]
+  record_id varchar(100)
+  db_user varchar(100) [not null, default: `current_user`]
+  app_user_id varchar(100)
+  old_data jsonb
+  new_data jsonb
+  changed_fields text[]
+  executed_at timestamptz [not null, default: `NOW()`]
+  Note: 'Creada por la migración SQL 06; no está mapeada en AppDbContext.'
+}
+
+// Relaciones con FK declarada en el modelo EF o en los scripts de esquema.
+Ref: permissions.module_id > modules.id [delete: cascade]
+Ref: user_roles.user_id > users.id [delete: cascade]
+Ref: user_roles.role_id > roles.id [delete: cascade]
+Ref: role_permissions.role_id > roles.id [delete: cascade]
+Ref: role_permissions.permission_id > permissions.id [delete: cascade]
+Ref: user_careers.user_id > users.id [delete: cascade]
+Ref: user_careers.career_id > careers.id [delete: cascade]
+Ref: career_heads.user_id > users.id [delete: cascade]
+Ref: students.user_id > users.id [delete: cascade]
+Ref: students.advisor_id > advisors.id [delete: set null]
+Ref: student_blocks.student_id > students.id [delete: cascade]
+Ref: student_blocks.blocked_by > users.id [delete: restrict]
+Ref: student_blocks.unblocked_by > users.id [delete: restrict]
+Ref: advisors.user_id > users.id [delete: cascade]
+Ref: advisor_departments.advisor_id > advisors.id [delete: cascade]
+Ref: agreement_companies.agreement_id > company_agreements.id [delete: cascade]
+Ref: agreement_companies.company_id > companies.id [delete: cascade]
+Ref: projects.student_id > students.id [delete: cascade]
+Ref: projects.advisor_id > advisors.id [delete: no action]
+Ref: projects.company_id > companies.id [delete: restrict]
+Ref: project_objectives.project_id > projects.id [delete: cascade]
+Ref: weekly_activities.project_id > projects.id [delete: cascade]
+Ref: weekly_progress.activity_id > weekly_activities.id [delete: cascade]
+Ref: documents.project_id > projects.id [delete: cascade]
+Ref: evaluations.project_id > projects.id [delete: cascade]
+Ref: advisory_sessions.project_id > projects.id [delete: cascade]
+Ref: advisory_sessions.advisor_id > advisors.id [delete: no action]
+Ref: advisory_sessions.document_id > documents.id [delete: set null]
+Ref: notifications.career_id > careers.id [delete: set null]
+Ref: notifications.sender_id > users.id [delete: restrict]
+Ref: notifications.target_user_id > users.id [delete: set null]
+Ref: user_notification_reads.notification_id > notifications.id [delete: cascade]
+Ref: user_notification_reads.user_id > users.id [delete: cascade]
+Ref: official_template_versions.official_template_id > official_templates.id [delete: cascade]

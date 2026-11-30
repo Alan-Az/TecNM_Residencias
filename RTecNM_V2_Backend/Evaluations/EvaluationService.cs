@@ -264,9 +264,9 @@ public class EvaluationService : IEvaluationService
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Manejo resiliente
+            Console.Error.WriteLine($"[EvaluationService] Error no crítico al encolar notificación de asesoría: {ex.Message}");
         }
 
         return Result<AdvisorySessionResponseDto>.Success(MapSessionToDto(created));

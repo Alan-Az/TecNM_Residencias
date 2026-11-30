@@ -15,29 +15,7 @@ NC='\033[0m' # No Color
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
-
-echo -e "${CYAN}======================================================================${NC}"
-echo -e "${CYAN}  🏛️  TecNM Residencias - Despliegue en Servidor (Ubuntu 24.04.4 LTS) ${NC}"
-echo -e "${CYAN}======================================================================${NC}"
-
-# 1. Verificación de Docker y Docker Compose
-echo -e "\n${CYAN}1. Verificando requerimientos del sistema...${NC}"
-
-if ! command -v docker &> /dev/null; then
-    echo -e "${RED}❌ Docker no está instalado en este sistema Ubuntu.${NC}"
-    echo -e "${YELLOW}👉 Para instalar Docker en Ubuntu Server 24.04, ejecuta:${NC}"
-    echo "   sudo apt update && sudo apt install -y docker.io docker-compose-v2"
-    echo "   sudo usermod -aG docker \$USER"
-    exit 1
-fi
-
-if ! docker compose version &> /dev/null; then
-    echo -e "${RED}❌ Docker Compose plugin no está disponible.${NC}"
-    echo -e "${YELLOW}👉 Para instalarlo, ejecuta: sudo apt install -y docker-compose-v2${NC}"
-    exit 1
-fi
-
-echo -e "   ${GREEN}✅ Docker y Docker Compose detectados correctamente.${NC}"
+source "$SCRIPT_DIR/scripts/lib/deps.sh"
 
 SKIP_PROMPT=false
 for arg in "$@"; do
@@ -45,6 +23,21 @@ for arg in "$@"; do
         SKIP_PROMPT=true
     fi
 done
+export SKIP_PROMPT
+
+echo -e "${CYAN}======================================================================${NC}"
+echo -e "${CYAN}  🏛️  TecNM Residencias - Despliegue en Servidor (Ubuntu / Debian)    ${NC}"
+echo -e "${CYAN}======================================================================${NC}"
+
+# 1. Verificación de Docker y Docker Compose (sin asumir instalación previa)
+echo -e "\n${CYAN}1. Verificando requerimientos del sistema...${NC}"
+ensure_dependency "docker" "Docker" "docker"
+ensure_docker_compose
+if ! command -v lsof >/dev/null 2>&1 && ! command -v fuser >/dev/null 2>&1; then
+    ensure_dependency "lsof" "lsof (verificación de puertos)" "lsof"
+fi
+
+echo -e "   ${GREEN}✅ Docker y Docker Compose detectados correctamente.${NC}"
 
 # 2. Verificación de disponibilidad de puertos con confirmación previa
 echo -e "\n${CYAN}2. Verificando disponibilidad de puertos (5085, 5185, 5439)...${NC}"

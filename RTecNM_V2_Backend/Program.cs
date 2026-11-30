@@ -35,14 +35,20 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(optio
 });
 
 builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSignalR();
+
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? new[] { "http://localhost:5085", "http://localhost:8080", "http://residencias.tecnm-monclova.local" };
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
     {
-        policy.AllowAnyOrigin()
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
-              .AllowAnyMethod();
+              .AllowAnyMethod()
+              .AllowCredentials();
     });
 });
 
@@ -72,6 +78,19 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(jwtSettings.Secret)),
         ClockSkew = TimeSpan.Zero
+    };
+    options.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var accessToken = context.Request.Query["access_token"];
+            var path = context.HttpContext.Request.Path;
+            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+            {
+                context.Token = accessToken;
+            }
+            return Task.CompletedTask;
+        }
     };
 });
 
@@ -133,6 +152,46 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<NotificationHub>("/hubs/notifications");
+
+// Endpoint OpenAPI 3.0 dinámico sin dependencias externas (IFF-1019)
+app.MapGet("/api/v1/openapi.json", (Microsoft.AspNetCore.Mvc.ApiExplorer.IApiDescriptionGroupCollectionProvider apiExplorer) =>
+{
+    var paths = new Dictionary<string, Dictionary<string, object>>();
+    foreach (var group in apiExplorer.ApiDescriptionGroups.Items)
+    {
+        foreach (var desc in group.Items)
+        {
+            var route = "/" + (desc.RelativePath ?? string.Empty).TrimStart('/');
+            var method = (desc.HttpMethod ?? "GET").ToLowerInvariant();
+            if (!paths.TryGetValue(route, out var methods))
+            {
+                methods = new Dictionary<string, object>();
+                paths[route] = methods;
+            }
+            methods[method] = new
+            {
+                summary = desc.ActionDescriptor.DisplayName,
+                tags = new[] { desc.ActionDescriptor.RouteValues.TryGetValue("controller", out var c) ? c : "API" },
+                responses = new Dictionary<string, object>
+                {
+                    ["200"] = new { description = "OK" }
+                }
+            };
+        }
+    }
+
+    return Results.Ok(new
+    {
+        openapi = "3.0.3",
+        info = new
+        {
+            title = "TecNM Campus Monclova - API de Residencias Profesionales",
+            version = "v2.0"
+        },
+        paths
+    });
+}).AllowAnonymous();
 
 using (var scope = app.Services.CreateScope())
 {

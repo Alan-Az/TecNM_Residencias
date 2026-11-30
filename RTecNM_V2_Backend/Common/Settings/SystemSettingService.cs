@@ -192,8 +192,9 @@ public class SystemSettingService : ISystemSettingService
             {
                 htmlContent = ConvertWordDocumentToHtmlWithExactStyles(memoryStream);
             }
-            catch
+            catch (Exception ex)
             {
+                Console.Error.WriteLine($"[SystemSettingService] Fallback a Mammoth al convertir DOCX: {ex.Message}");
                 // Fallback to Mammoth if OpenXml stream parsing encounters complex non-standard elements
                 memoryStream.Position = 0;
                 var converter = new DocumentConverter();

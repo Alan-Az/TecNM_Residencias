@@ -16,6 +16,7 @@ NC='\033[0m'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
+source "$SCRIPT_DIR/scripts/lib/deps.sh"
 
 echo -e "${CYAN}======================================================================${NC}"
 echo -e "${CYAN}  🏛️  TecNM Residencias - Actualización Segura en Servidor de Producción${NC}"
@@ -35,18 +36,12 @@ for arg in "$@"; do
             ;;
     esac
 done
+export SKIP_PROMPT
 
-# 1. Comprobar herramientas requeridas
+# 1. Comprobar herramientas requeridas (sin asumir instalación previa)
 echo -e "\n${CYAN}[1/6] Verificando Docker y Docker Compose...${NC}"
-if ! command -v docker &> /dev/null; then
-    echo -e "${RED}❌ Docker no está instalado o no está en el PATH.${NC}"
-    exit 1
-fi
-
-if ! docker compose version &> /dev/null; then
-    echo -e "${RED}❌ Docker Compose plugin no está disponible.${NC}"
-    exit 1
-fi
+ensure_dependency "docker" "Docker" "docker"
+ensure_docker_compose
 echo -e "   ${GREEN}✅ Entorno Docker validado.${NC}"
 
 # 2. Respaldo Preventivo de Base de Datos PostgreSQL
@@ -55,8 +50,21 @@ BACKUP_DIR="${SCRIPT_DIR}/backups"
 mkdir -p "$BACKUP_DIR"
 
 DB_CONTAINER="residencia-v2-db"
-DB_NAME="postgre_recidencias"
-DB_USER="residency_user"
+if [ -f "${SCRIPT_DIR}/.env" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+        if [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            key="${BASH_REMATCH[1]}"
+            val="${BASH_REMATCH[2]}"
+            val="${val#\"}" ; val="${val%\"}"
+            val="${val#\'}" ; val="${val%\'}"
+            export "${key}=${val}"
+        fi
+    done < "${SCRIPT_DIR}/.env"
+fi
+DB_NAME="${DB_NAME:-postgre_recidencias}"
+DB_USER="${DB_USER:-residency_user}"
 
 if [ "$SKIP_BACKUP" = false ]; then
     if docker ps --format '{{.Names}}' | grep -Eq "^${DB_CONTAINER}\$"; then

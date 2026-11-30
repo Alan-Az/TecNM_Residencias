@@ -31,9 +31,9 @@ public static class PresentationLetterPdfService
                 var replacedHtml = ReplaceTemplateVariables(templateHtml, data);
                 return GeneratePdfFromHtml(replacedHtml);
             }
-            catch
+            catch (Exception ex)
             {
-                // Fallback to default layout if dynamic parsing fails
+                Console.Error.WriteLine($"[PresentationLetterPdfService] Error al generar PDF con plantilla HTML, usando plantilla por defecto: {ex.Message}");
             }
         }
 
@@ -257,7 +257,8 @@ public static class PresentationLetterPdfService
         if (!string.IsNullOrEmpty(fontFamily)) span.FontFamily(fontFamily);
         if (!string.IsNullOrEmpty(colorHex) && colorHex.StartsWith("#"))
         {
-            try { span.FontColor(Color.FromHex(colorHex)); } catch { }
+            try { span.FontColor(Color.FromHex(colorHex)); }
+            catch (Exception ex) { Console.Error.WriteLine($"[PresentationLetterPdfService] Color hex inválido '{colorHex}': {ex.Message}"); }
         }
     }
 

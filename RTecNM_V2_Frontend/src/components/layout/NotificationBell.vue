@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import apiClient from '@/services/api'
+import { createNotificationHubConnection } from '@/services/notificationHub'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -11,6 +12,7 @@ const isOpen = ref(false)
 const isLoading = ref(false)
 const notifications = ref([])
 let pollTimer = null
+let hubConnection = null
 
 const pendingCount = computed(() => notifications.value.length)
 
@@ -103,13 +105,24 @@ onMounted(() => {
   loadNotifications()
   document.addEventListener('click', handleClickOutside)
   document.addEventListener('keydown', handleKeydown)
-  pollTimer = setInterval(loadNotifications, 60000) // Actualizar cada 60s
+  pollTimer = setInterval(loadNotifications, 60000) // Respaldo cada 60s
+  if (authStore.isAuthenticated) {
+    hubConnection = createNotificationHubConnection(
+      () => authStore.token,
+      (incoming) => {
+        if (!notifications.value.some((n) => n.id === incoming.id)) {
+          notifications.value = [incoming, ...notifications.value]
+        }
+      }
+    )
+  }
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', handleClickOutside)
   document.removeEventListener('keydown', handleKeydown)
   if (pollTimer) clearInterval(pollTimer)
+  hubConnection?.stop()
 })
 </script>
 

@@ -106,5 +106,8 @@ PostgreSQL **no** crea índices automáticamente sobre columnas `FOREIGN KEY`, p
 ## 5. Desacoplamiento Multibase, Migraciones en Caliente y Alta Disponibilidad
 
 - **Llaves foráneas lógicas (`sso_subject_id`, `institutional_identifier`, `auth_provider`)**: Permiten interoperar con `TecNM_LoginControl` sin acoplamiento físico entre bases de datos distintas (un fallo o mantenimiento en el servidor central no bloquea transacciones locales).
+- **Tablas sin `FOREIGN KEY` físico por diseño vs. FKs completadas (`07_add_missing_foreign_keys.sql`)**:
+  - `audit_logs` y `system_settings` permanecen sin `FOREIGN KEY` de forma intencional: `audit_logs` es una bitácora polimórfica e inmutable (no debe perder registros si se borra una fila origen), y `system_settings` es un almacén clave-valor global.
+  - Las relaciones `students.career_id → careers(id)`, `career_heads.career_id → careers(id)`, `official_templates.created_by → users(id)` y `official_template_versions.uploaded_by → users(id)` se formalizaron de forma idempotente en `docs/database/migrations/07_add_missing_foreign_keys.sql` y en `docs/database/diagrama_entidad_relacion.dbml`.
 - **Migraciones aditivas e idempotentes**: Scripts con `IF NOT EXISTS` y bloques `DO $$` aplicados automáticamente por `update-server.sh` y `setup-local-postgres.sh`, permitiendo actualizar producción en caliente sin pérdida de datos.
 - **Respaldo, Restauración y Replicación**: Implementados en `database/scripts/backup-db.sh`, `restore-db.sh` y `setup-replication.sh` (`wal_level = replica`, `hot_standby = on`), detallados en `docs/database/disaster-recovery-and-replication.md`.

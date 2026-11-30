@@ -43,7 +43,7 @@ TableGroup sistema {
 Table users {
   id bigint [pk, increment]
   email varchar(150) [not null, unique]
-  password_hash varchar(255) // Nullable en la migración 06 para identidad federada; EF aún lo modela requerido.
+  password_hash varchar(255)
   role varchar(50) [not null]
   avatar_path varchar(255)
   is_admin boolean [not null, default: false]
@@ -52,10 +52,10 @@ Table users {
   last_name varchar(100)
   last_name_2 varchar(100)
   control_number varchar(20)
-  career_id bigint // Referencia lógica; no tiene FK configurada.
-  sso_subject_id varchar(128) // Añadido por migración SQL 06; aún no está en la entidad EF User.
-  institutional_identifier varchar(50) // Añadido por migración SQL 06.
-  auth_provider varchar(30) [not null, default: 'local'] // Añadido por migración SQL 06.
+  career_id bigint
+  sso_subject_id varchar(128)
+  institutional_identifier varchar(50)
+  auth_provider varchar(30) [not null, default: 'local']
   is_active boolean [not null, default: true]
   is_visible boolean [not null, default: true]
   display_order integer [not null, default: 0]
@@ -67,8 +67,8 @@ Table users {
   deleted_at timestamptz
 
   Indexes {
-    (sso_subject_id) [unique, note: 'Índice parcial: solo cuando no es NULL']
-    (institutional_identifier) [note: 'Índice parcial: solo cuando no es NULL']
+    (sso_subject_id) [unique]
+    (institutional_identifier)
   }
 }
 
@@ -180,7 +180,7 @@ Table user_careers {
 Table career_heads {
   id bigint [pk, increment]
   user_id bigint [not null, unique]
-  career_id bigint [not null] // Referencia lógica; no tiene FK configurada.
+  career_id bigint [not null]
   full_name varchar(150) [not null]
   title varchar(50)
   phone varchar(20)
@@ -205,7 +205,7 @@ Table students {
   curp varchar(20)
   gender varchar(20)
   phone varchar(30)
-  career_id bigint [not null] // Referencia lógica; no tiene FK configurada.
+  career_id bigint [not null]
   academic_period_id integer
   advisor_id bigint
   advisor_assigned_at timestamptz
@@ -250,7 +250,7 @@ Table student_blocks {
 Table advisors {
   id bigint [pk, increment]
   user_id bigint [not null]
-  department_id bigint [not null] // No existe tabla departments en el proyecto.
+  department_id bigint [not null]
   advisor_type varchar(50) [not null, default: 'Internal']
   full_name varchar(200) [not null]
   title varchar(100)
@@ -269,7 +269,7 @@ Table advisors {
 Table advisor_departments {
   id bigint [pk, increment]
   advisor_id bigint [not null]
-  department_id bigint [not null] // Sin tabla departments para referenciar.
+  department_id bigint [not null]
   is_active boolean [not null, default: true]
   is_visible boolean [not null, default: true]
   display_order integer [not null, default: 0]
@@ -286,7 +286,7 @@ Table careers {
   code varchar(50) [not null]
   name varchar(200) [not null]
   acronym varchar(20) [not null]
-  department_id bigint // Sin tabla departments para referenciar.
+  department_id bigint
   is_active boolean [not null, default: true]
   is_visible boolean [not null, default: true]
   display_order integer [not null, default: 0]
@@ -475,7 +475,7 @@ Table documents {
 Table evaluations {
   id bigint [pk, increment]
   project_id bigint [not null]
-  evaluator_id bigint [not null] // Usuario evaluador sin FK declarada.
+  evaluator_id bigint [not null]
   evaluation_period varchar(30) [not null]
   score numeric(5,2) [not null]
   feedback text
@@ -502,7 +502,7 @@ Table advisory_sessions {
   review_status varchar(30) [not null, default: 'pending']
   review_notes text
   reviewed_at timestamptz
-  reviewed_by bigint // Usuario revisor sin FK declarada.
+  reviewed_by bigint
   is_active boolean [not null, default: true]
   is_visible boolean [not null, default: true]
   display_order integer [not null, default: 0]

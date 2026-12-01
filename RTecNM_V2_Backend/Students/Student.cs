@@ -28,6 +28,8 @@ public class Student : BaseEntity
     public DateTime? Formato30Deadline { get; set; }
     public bool HasSocialService { get; set; } = false;
     public bool HasSpecialRequirements { get; set; } = false;
+    public bool HasRequiredSemester { get; set; }
+    public Guid? LoginControlUserId { get; set; }
 
     public User? User { get; set; }
     public Advisor? Advisor { get; set; }

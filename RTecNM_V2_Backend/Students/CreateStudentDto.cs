@@ -15,4 +15,5 @@ public class CreateStudentDto
     public bool HasComplementaryActivities { get; set; } = false;
     public bool HasSocialService { get; set; } = false;
     public bool HasSpecialRequirements { get; set; } = false;
+    public bool HasRequiredSemester { get; set; }
 }

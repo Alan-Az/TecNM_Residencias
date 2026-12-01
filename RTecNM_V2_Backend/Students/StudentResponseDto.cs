@@ -36,6 +36,7 @@ public class StudentResponseDto
     public bool HasComplementaryActivities { get; set; }
     public bool HasSocialService { get; set; }
     public bool HasSpecialRequirements { get; set; }
+    public bool HasRequiredSemester { get; set; }
 
     public bool IsBlocked { get; set; }
     public string? BlockReason { get; set; }

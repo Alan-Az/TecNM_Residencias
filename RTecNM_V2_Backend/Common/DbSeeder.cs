@@ -13,8 +13,8 @@ public static class DbSeeder
     // Bootstrap del sistema: catálogos RBAC imprescindibles (módulos, permisos,
     // roles y sus asignaciones) más el usuario administrador inicial.
     // Se ejecuta SIEMPRE, incluida producción.
-    //   admin@monclova.tecnm.mx / contraseña configurable vía Seed:AdminPassword
-    public static async Task BootstrapSystemAsync(AppDbContext db, string adminPassword)
+    //   admin@monclova.tecnm.mx: acceso mediante LoginControl
+    public static async Task BootstrapSystemAsync(AppDbContext db)
     {
         // 0. Compatibilidad de esquema de columnas existentes
         await EnsureSchemaCompatibilityAsync(db);
@@ -277,7 +277,7 @@ public static class DbSeeder
             adminUser = new User
             {
                 Email = "admin@monclova.tecnm.mx",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword),
+
                 Role = UserRole.Admin,
                 IsAdmin = true,
                 IsActive = true,
@@ -291,23 +291,16 @@ public static class DbSeeder
             db.UserRoles.Add(new UserRoleAssignment { UserId = adminUser.Id, RoleId = adminRole.Id, IsActive = true });
             await db.SaveChangesAsync();
         }
-        else if (!BCrypt.Net.BCrypt.Verify(adminPassword, adminUser.PasswordHash))
-        {
-            adminUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword);
-            adminUser.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
-        }
 
         // Sembrado del Jefe de Carrera por Defecto (ISC)
         const string jefeEmail = "jefe.sistemas@monclova.tecnm.mx";
-        const string jefePassword = "JefeSistemas2026!";
         var jefeUser = await db.Users.FirstOrDefaultAsync(u => u.Email == jefeEmail);
         if (jefeUser is null)
         {
             jefeUser = new User
             {
                 Email = jefeEmail,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(jefePassword),
+
                 Role = UserRole.CareerHead,
                 IsAdmin = false,
                 IsActive = true,
@@ -338,11 +331,6 @@ public static class DbSeeder
         }
         else
         {
-            if (!BCrypt.Net.BCrypt.Verify(jefePassword, jefeUser.PasswordHash))
-            {
-                jefeUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(jefePassword);
-                jefeUser.UpdatedAt = DateTime.UtcNow;
-            }
             if (jefeUser.Role != UserRole.CareerHead)
             {
                 jefeUser.Role = UserRole.CareerHead;
@@ -387,7 +375,7 @@ public static class DbSeeder
                 u = new User
                 {
                     Email = staff.Email,
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("Tecnm2026!"),
+
                     Role = staff.Role,
                     IsAdmin = false,
                     IsActive = true,
@@ -966,7 +954,7 @@ public static class DbSeeder
             studentUser = new User
             {
                 Email = "juan.perez@monclova.tecnm.mx",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("20680123"),
+
                 Role = UserRole.Student,
                 IsAdmin = false,
                 IsActive = true,
@@ -999,12 +987,6 @@ public static class DbSeeder
             db.Students.Add(studentProfile);
             await db.SaveChangesAsync();
         }
-        else if (!BCrypt.Net.BCrypt.Verify("20680123", studentUser.PasswordHash))
-        {
-            studentUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword("20680123");
-            studentUser.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
-        }
 
         var advisorUser = await db.Users.FirstOrDefaultAsync(u => u.Email == "fernando.rivera@monclova.tecnm.mx");
         if (advisorUser is null)
@@ -1012,7 +994,7 @@ public static class DbSeeder
             advisorUser = new User
             {
                 Email = "fernando.rivera@monclova.tecnm.mx",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("Advisor2026!"),
+
                 Role = UserRole.Advisor,
                 IsAdmin = false,
                 IsActive = true,
@@ -1039,11 +1021,6 @@ public static class DbSeeder
                 UpdatedAt = DateTime.UtcNow
             };
             db.Advisors.Add(advisorProfile);
-            await db.SaveChangesAsync();
-        }
-        else if (!BCrypt.Net.BCrypt.Verify("Advisor2026!", advisorUser.PasswordHash))
-        {
-            advisorUser.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
         }
 
@@ -1074,7 +1051,7 @@ public static class DbSeeder
             jefeUser = new User
             {
                 Email = "jefe.sistemas@monclova.tecnm.mx",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("JefeSistemas2026!"),
+
                 Role = UserRole.CareerHead,
                 IsAdmin = false,
                 IsActive = true,
@@ -1103,12 +1080,6 @@ public static class DbSeeder
                 UpdatedAt = DateTime.UtcNow
             };
             db.CareerHeads.Add(careerHeadProfile);
-            await db.SaveChangesAsync();
-        }
-        else if (!BCrypt.Net.BCrypt.Verify("JefeSistemas2026!", jefeUser.PasswordHash))
-        {
-            jefeUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword("JefeSistemas2026!");
-            jefeUser.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
         }
 

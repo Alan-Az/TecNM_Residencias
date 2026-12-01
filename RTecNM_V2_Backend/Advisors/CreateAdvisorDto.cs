@@ -2,7 +2,6 @@ namespace TecNM.Residency.Advisors;
 
 public record CreateAdvisorDto(
     string Email,
-    string? Password,
     long DepartmentId,
     AdvisorType AdvisorType,
     string? FullName = null,

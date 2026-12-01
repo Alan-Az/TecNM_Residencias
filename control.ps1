@@ -19,7 +19,8 @@ if (-not (Test-Path $BackupDir)) { New-Item -ItemType Directory -Path $BackupDir
 $EnvConfig = @{
     DB_NAME           = "postgre_recidencias"
     DB_USER           = "residency_user"
-    DB_PASSWORD       = "SecurePassword2026!"
+    DB_PASSWORD       = ""
+    JWT_SECRET        = ""
     DB_EXTERNAL_PORT  = "5439"
     BACKEND_PORT      = "5185"
     FRONTEND_PORT     = "5085"
@@ -152,10 +153,12 @@ function Apply-MigrationsDocker {
         if ($LASTEXITCODE -eq 0) { break }
         Start-Sleep -Seconds 1
     }
+    if ($LASTEXITCODE -ne 0) { throw "PostgreSQL no está disponible para aplicar migraciones." }
     $migDir = Join-Path $ScriptDir "docs\database\migrations"
     if (Test-Path $migDir) {
         Get-ChildItem -Path $migDir -Filter "*.sql" | Sort-Object Name | ForEach-Object {
-            Get-Content $_.FullName -Raw | docker exec -i $DbContainer psql -U $DbUser -d $DbName 2>$null | Out-Null
+            Get-Content $_.FullName -Raw | docker exec -i $DbContainer psql -v ON_ERROR_STOP=1 -U $DbUser -d $DbName
+            if ($LASTEXITCODE -ne 0) { throw "Falló la migración $($_.Name); no se aplicarán las siguientes." }
         }
     }
     Write-Host "   ✅ Migraciones verificadas." -ForegroundColor Green
@@ -189,6 +192,7 @@ function Stop-ConflictingDb {
 
 function Start-DbInMode {
     param([string]$DbMode)
+    if ([string]::IsNullOrWhiteSpace($DbPass)) { throw "Configura DB_PASSWORD en .env antes de iniciar la base." }
     Stop-ConflictingDb $DbMode
     if ($DbMode -eq "docker") {
         Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
@@ -202,6 +206,9 @@ function Start-DbInMode {
 
 function Start-BackendInMode {
     param([string]$BeMode, [string]$DbMode)
+    if ([string]::IsNullOrWhiteSpace($DbPass) -or [string]::IsNullOrWhiteSpace($EnvConfig["JWT_SECRET"])) {
+        throw "Configura DB_PASSWORD y JWT_SECRET en .env antes de iniciar el backend."
+    }
     if ($BeMode -eq "docker") {
         Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
         if ($DbMode -eq "local") {
@@ -219,6 +226,7 @@ function Start-BackendInMode {
         Stop-LocalPid (Join-Path $RunDir "backend.pid") "Backend"
         Write-Host "[Backend] Iniciando Backend .NET local -> 127.0.0.1:$DbPort ($DbMode)..." -ForegroundColor Yellow
         $env:ConnectionStrings__DefaultConnection = "Host=127.0.0.1;Port=$DbPort;Database=$DbName;Username=$DbUser;Password=$DbPass"
+        $env:Jwt__Secret = $EnvConfig["JWT_SECRET"]
         $p = Start-Process -FilePath "dotnet" -ArgumentList "run --project `"$ScriptDir\RTecNM_V2_Backend\TecNM.Residency.csproj`" --launch-profile http" -PassThru
         $p.Id | Out-File (Join-Path $RunDir "backend.pid")
     }

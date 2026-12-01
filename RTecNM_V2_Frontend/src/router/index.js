@@ -276,13 +276,18 @@ router.beforeEach((to, from, next) => {
   const authStore = useAuthStore()
 
   // Si ya está autenticado e intenta ir al login, redirigir al dashboard
-  if (to.meta.isPublic && authStore.isAuthenticated) {
+  if (to.meta.isPublic && authStore.hasValidSession()) {
     return next({ path: '/dashboard' })
   }
 
   // Si la ruta requiere autenticación y el usuario no está logueado
-  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    return next({ path: '/auth/login', query: { redirect: to.fullPath } })
+  if (!to.meta.isPublic && !authStore.hasValidSession()) {
+    window.location.replace(import.meta.env.VITE_LOGIN_CONTROL_URL || 'https://localhost:5175')
+    return next(false)
+  }
+  if (to.path === '/auth/login' && !authStore.hasValidSession() && to.query.central !== '1') {
+    window.location.replace(import.meta.env.VITE_LOGIN_CONTROL_URL || 'https://localhost:5175')
+    return next(false)
   }
 
   // Si la ruta requiere roles específicos

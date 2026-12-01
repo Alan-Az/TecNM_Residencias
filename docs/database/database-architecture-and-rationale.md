@@ -8,7 +8,7 @@
 ## 1. Modelo Relacional y Decisiones de Diseño (3FN)
 
 ### 1.1 Identidad, Control de Acceso (RBAC) y Alcance por Carrera
-- **`users`**: Entidad central de acceso (`id`, `email`, `password_hash`, `role`, `is_admin`, `control_number`, `career_id`, `sso_subject_id`, `institutional_identifier`, `auth_provider`).
+- **`users`**: Perfil local y permisos de Residencias (`id`, `email`, `role`, `is_admin`, `control_number`, `career_id`, `sso_subject_id`, `institutional_identifier`, `auth_provider`). La autenticación y las contraseñas personales corresponden a LoginControl.
 - **`roles`**, **`modules`**, **`permissions`**: Catálogos normalizados para RBAC granular.
 - **`role_permissions`** (N:M) y **`user_roles`** (N:M):
   - **Razón de ser**: Un usuario puede requerir múltiples roles o permisos específicos sin duplicar columnas ni usar arreglos de texto sin integridad referencial.

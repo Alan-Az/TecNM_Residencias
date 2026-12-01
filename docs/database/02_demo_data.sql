@@ -11,12 +11,10 @@ BEGIN;
 -- 1. Usuarios Demo (Estudiante y Asesor)
 -- ------------------------------------------------------------------------------
 
--- Estudiante: juan.perez@monclova.tecnm.mx (Contraseña: 20680123)
--- Hash BCrypt para '20680123': $2a$11$w1pQ6b.u20kX/aC1qQWcZeB7e.B9pP9qZ0R0t0u0v0w0x0y0z0
-INSERT INTO users (email, password_hash, role, is_admin, is_active)
+-- Estudiante: juan.perez@monclova.tecnm.mx
+INSERT INTO users (email, role, is_admin, is_active)
 VALUES (
     'juan.perez@monclova.tecnm.mx',
-    '$2a$11$w1pQ6b.u20kX/aC1qQWcZeB7e.B9pP9qZ0R0t0u0v0w0x0y0z0',
     'Student',
     false,
     true
@@ -45,12 +43,10 @@ FROM users u
 WHERE u.email = 'juan.perez@monclova.tecnm.mx'
 ON CONFLICT (control_number) DO NOTHING;
 
--- Asesor: fernando.rivera@monclova.tecnm.mx (Contraseña: Advisor2026!)
--- Hash BCrypt para 'Advisor2026!': $2a$11$X0y1z2a3b4c5d6e7f8g9h0i1j2k3l4m5n6o7p8q9r0s1t2u3v4w5x
-INSERT INTO users (email, password_hash, role, is_admin, is_active)
+-- Asesor: fernando.rivera@monclova.tecnm.mx
+INSERT INTO users (email, role, is_admin, is_active)
 VALUES (
     'fernando.rivera@monclova.tecnm.mx',
-    '$2a$11$X0y1z2a3b4c5d6e7f8g9h0i1j2k3l4m5n6o7p8q9r0s1t2u3v4w5x',
     'Advisor',
     false,
     true

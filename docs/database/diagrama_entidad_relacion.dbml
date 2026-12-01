@@ -43,7 +43,6 @@ TableGroup sistema {
 Table users {
   id bigint [pk, increment]
   email varchar(150) [not null, unique]
-  password_hash varchar(255)
   role varchar(50) [not null]
   avatar_path varchar(255)
   is_admin boolean [not null, default: false]

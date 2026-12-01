@@ -35,6 +35,22 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(optio
 });
 
 builder.Services.AddControllers();
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient("LoginControl").ConfigurePrimaryHttpMessageHandler(() =>
+{
+    var pin = builder.Configuration["LoginControl:CertificateSha256"]?.Replace(":", "").Trim();
+    var handler = new HttpClientHandler { AllowAutoRedirect = false };
+    if (!string.IsNullOrEmpty(pin))
+    {
+        handler.ServerCertificateCustomValidationCallback = (_, certificate, _, errors) =>
+            errors == System.Net.Security.SslPolicyErrors.None ||
+            (certificate != null && pin.Length == 64 &&
+             string.Equals(certificate.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256), pin, StringComparison.OrdinalIgnoreCase) &&
+             DateTime.UtcNow >= certificate.NotBefore.ToUniversalTime() && DateTime.UtcNow <= certificate.NotAfter.ToUniversalTime());
+    }
+    return handler;
+});
+builder.Services.AddSingleton<CentralSessionValidator>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSignalR();
 
@@ -55,9 +71,14 @@ builder.Services.AddCors(options =>
 builder.Services.Configure<JwtSettings>(
     builder.Configuration.GetSection("Jwt"));
 
-builder.Services.AddDbContext<AppDbContext>(options =>
+if (!JwtSecretPolicy.IsValid(builder.Configuration["Jwt:Secret"]))
+    throw new InvalidOperationException("Configura una clave JWT propia de al menos 32 bytes; no se permiten valores de ejemplo.");
+
+builder.Services.AddScoped<AuditSessionInterceptor>();
+builder.Services.AddDbContext<AppDbContext>((sp, options) =>
     options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection")));
+        builder.Configuration.GetConnectionString("DefaultConnection"))
+           .AddInterceptors(sp.GetRequiredService<AuditSessionInterceptor>()));
 
 builder.Services.AddAuthentication(options =>
 {
@@ -81,6 +102,12 @@ builder.Services.AddAuthentication(options =>
     };
     options.Events = new JwtBearerEvents
     {
+        OnTokenValidated = async context =>
+        {
+            var validator = context.HttpContext.RequestServices.GetRequiredService<CentralSessionValidator>();
+            if (context.Principal == null || !await validator.IsValidAsync(context.Principal, context.HttpContext.RequestAborted))
+                context.Fail("La sesión central no está vigente o no está disponible.");
+        },
         OnMessageReceived = context =>
         {
             var accessToken = context.Request.Query["access_token"];
@@ -94,7 +121,8 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+    options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
@@ -152,7 +180,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHub<NotificationHub>("/hubs/notifications");
+app.MapHub<NotificationHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
 
 // Endpoint OpenAPI 3.0 dinámico sin dependencias externas (IFF-1019)
 app.MapGet("/api/v1/openapi.json", (Microsoft.AspNetCore.Mvc.ApiExplorer.IApiDescriptionGroupCollectionProvider apiExplorer) =>
@@ -191,7 +219,7 @@ app.MapGet("/api/v1/openapi.json", (Microsoft.AspNetCore.Mvc.ApiExplorer.IApiDes
         },
         paths
     });
-}).AllowAnonymous();
+});
 
 using (var scope = app.Services.CreateScope())
 {
@@ -205,14 +233,7 @@ using (var scope = app.Services.CreateScope())
     try
     {
         // Bootstrap de catálogos RBAC y admin inicial: corre SIEMPRE (producción incluida).
-        var adminPassword = app.Configuration["Seed:AdminPassword"];
-        if (string.IsNullOrWhiteSpace(adminPassword))
-        {
-            adminPassword = "Admin2026!";
-            if (!app.Environment.IsDevelopment())
-                Console.WriteLine("[Seed Warning] 'Seed:AdminPassword' no configurada; usando contraseña por defecto para el admin inicial.");
-        }
-        await DbSeeder.BootstrapSystemAsync(dbContext, adminPassword);
+        await DbSeeder.BootstrapSystemAsync(dbContext);
 
         // Remediación idempotente de acreditaciones InnovaTec completadas indebidamente
         await AccreditationRemediation.RemediateAutocompletedAccreditationsAsync(dbContext, app.Logger);
@@ -255,4 +276,3 @@ app.Lifetime.ApplicationStarted.Register(() =>
 });
 
 app.Run();
-

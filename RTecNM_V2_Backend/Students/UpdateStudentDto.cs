@@ -13,4 +13,5 @@ public class UpdateStudentDto
     public bool HasComplementaryActivities { get; set; }
     public bool HasSocialService { get; set; }
     public bool HasSpecialRequirements { get; set; }
+    public bool HasRequiredSemester { get; set; }
 }

@@ -502,6 +502,10 @@ public class SystemSettingService : ISystemSettingService
         setting30.UpdatedAt = now;
         setting30.UpdatedBy = userId;
 
+        await using var transaction = _context.Database.IsRelational()
+            ? await _context.Database.BeginTransactionAsync()
+            : null;
+
         await _context.SaveChangesAsync();
 
         // Propagar globalmente a estudiantes activos
@@ -526,6 +530,9 @@ public class SystemSettingService : ISystemSettingService
             await _context.Database.ExecuteSqlRawAsync(
                 "UPDATE students SET formato_30_deadline = NULL WHERE is_active = true");
         }
+
+        if (transaction != null)
+            await transaction.CommitAsync();
 
         return Result<bool>.Success(true);
     }

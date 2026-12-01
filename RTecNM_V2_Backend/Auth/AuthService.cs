@@ -21,25 +21,50 @@ public class AuthService : IAuthService
         _jwtSettings = jwtSettings.Value;
     }
 
-    public async Task<Result<AuthTokenResponseDto>> LoginAsync(LoginRequestDto dto)
+    public async Task<Result<AuthTokenResponseDto>> CentralStudentLoginAsync(Guid centralId, string? googleEmail, string? microsoftEmail, Guid sessionId, DateTimeOffset sessionExpiresAt)
     {
-        var user = await _authRepository.GetByEmailAsync(dto.Email);
-
-        if (user is null)
-            return Result<AuthTokenResponseDto>.Failure("Credenciales invalidas", 401);
-
-        if (!user.IsActive)
-            return Result<AuthTokenResponseDto>.Failure("Cuenta desactivada. Contacte a la administracion", 403);
-
-        if (!VerifyPassword(dto.Password, user.PasswordHash))
-            return Result<AuthTokenResponseDto>.Failure("Credenciales invalidas", 401);
-
-        if (IsLegacyPasswordHash(user.PasswordHash))
+        if (sessionId == Guid.Empty || sessionExpiresAt <= DateTimeOffset.UtcNow) return Result<AuthTokenResponseDto>.Failure("Sesión central inválida.", 403);
+        if (centralId == Guid.Empty) return Result<AuthTokenResponseDto>.Failure("Identidad inválida.", 403);
+        var emails = new[] { googleEmail, microsoftEmail }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim().ToLowerInvariant()).Distinct().ToArray();
+        var linked = await _context.Students.Include(s => s.User).Include(s => s.Blocks).SingleOrDefaultAsync(s => s.LoginControlUserId == centralId);
+        if (linked == null)
         {
-            var newHash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
-            await _authRepository.UpdatePasswordHashAsync(user.Id, newHash);
+            var users = await _context.Users.Where(u => emails.Contains(u.Email.ToLower())).Take(2).ToListAsync();
+            if (users.Count != 1 || !users[0].IsActive)
+                return Result<AuthTokenResponseDto>.Failure("No existe un usuario autorizado o su identidad requiere revisión.", 403);
+            if (users[0].Role != UserRole.Student)
+                return await CreateSessionAsync(users[0], centralId, sessionId, sessionExpiresAt);
         }
+        var student = linked;
+        if (student == null)
+        {
+            var matches = await _context.Students.Include(s => s.User).Include(s => s.Blocks)
+                .Where(s => s.User != null && emails.Contains(s.User.Email.ToLower())).Take(2).ToListAsync();
+            if (matches.Count != 1 || matches[0].LoginControlUserId != null)
+                return Result<AuthTokenResponseDto>.Failure("No existe un alumno autorizado o su identidad requiere revisión.", 403);
+            student = matches[0];
+        }
+        if (!student.IsActive || student.User == null || !student.User.IsActive || student.User.Role != UserRole.Student)
+            return Result<AuthTokenResponseDto>.Failure("Alumno sin acceso autorizado.", 403);
+        var pending = new List<string>();
+        if (!student.HasComplementaryActivities) pending.Add("Actividades Complementarias");
+        if (!student.HasSocialService) pending.Add("Servicio Social");
+        if (!student.HasSpecialRequirements) pending.Add("Especiales");
+        if (!student.HasRequiredSemester) pending.Add("Semestre requerido");
+        if (pending.Count > 0) return Result<AuthTokenResponseDto>.Failure("Requisitos pendientes: " + string.Join(", ", pending), 403);
+        var block = student.Blocks.FirstOrDefault(b => b.IsActive);
+        if (block != null) return Result<AuthTokenResponseDto>.Failure(block.Reason, 403);
+        if (student.LoginControlUserId == null)
+        {
+            student.LoginControlUserId = centralId;
+            try { await _context.SaveChangesAsync(); }
+            catch (DbUpdateException) { return Result<AuthTokenResponseDto>.Failure("La identidad requiere revisión administrativa.", 409); }
+        }
+        return await CreateSessionAsync(student.User, centralId, sessionId, sessionExpiresAt);
+    }
 
+    private async Task<Result<AuthTokenResponseDto>> CreateSessionAsync(User user, Guid centralId, Guid sessionId, DateTimeOffset sessionExpiresAt)
+    {
         if (user.Role == UserRole.Admin)
         {
             user.IsAdmin = true;
@@ -154,8 +179,12 @@ public class AuthService : IAuthService
         }
 
         var permissions = await GetUserPermissionSlugsAsync(user);
-        var token = GenerateJwtToken(user, permissions, careerId, coordinatorCareerIds, advisorId);
-        var expiresIn = (int)TimeSpan.FromMinutes(_jwtSettings.ExpirationMinutes).TotalSeconds;
+        var now = DateTimeOffset.UtcNow;
+        var configuredExpiry = now.AddMinutes(_jwtSettings.ExpirationMinutes);
+        var expiresAt = sessionExpiresAt < configuredExpiry ? sessionExpiresAt : configuredExpiry;
+        var expiresIn = (int)(expiresAt - now).TotalSeconds;
+        if (expiresIn < 1) return Result<AuthTokenResponseDto>.Failure("La sesión central venció. Inicia sesión nuevamente.", 403);
+        var token = GenerateJwtToken(user, permissions, centralId, sessionId, sessionExpiresAt, expiresAt, careerId, coordinatorCareerIds, advisorId);
 
         var roleCode = user.Role switch
         {
@@ -260,34 +289,7 @@ public class AuthService : IAuthService
         return perms;
     }
 
-    private bool VerifyPassword(string password, string hash)
-    {
-        if (IsLegacyPasswordHash(hash))
-            return VerifyLegacyPassword(password, hash);
-
-        return BCrypt.Net.BCrypt.Verify(password, hash);
-    }
-
-    private bool IsLegacyPasswordHash(string hash)
-    {
-        return hash.StartsWith("$legacy_sha256$");
-    }
-
-    private bool VerifyLegacyPassword(string password, string hash)
-    {
-        var parts = hash.Split('$');
-        if (parts.Length < 3) return false;
-
-        var storedHash = parts[2];
-        using var sha256 = System.Security.Cryptography.SHA256.Create();
-        var inputBytes = Encoding.UTF8.GetBytes(password);
-        var hashBytes = sha256.ComputeHash(inputBytes);
-        var computedHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
-
-        return storedHash == computedHash;
-    }
-
-    private string GenerateJwtToken(User user, List<string> permissions, long? careerId = null, List<long>? careerIds = null, long? advisorId = null)
+    private string GenerateJwtToken(User user, List<string> permissions, Guid centralId, Guid sessionId, DateTimeOffset sessionExpiresAt, DateTimeOffset expiresAt, long? careerId = null, List<long>? careerIds = null, long? advisorId = null)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Secret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -301,6 +303,9 @@ public class AuthService : IAuthService
 
         var claimsList = new List<Claim>
         {
+            new("central_user_id", centralId.ToString()),
+            new("central_session_id", sessionId.ToString()),
+            new("central_session_expires_at", sessionExpiresAt.ToUnixTimeSeconds().ToString()),
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Email, user.Email),
             new(ClaimTypes.Role, roleCode),
@@ -350,7 +355,7 @@ public class AuthService : IAuthService
             issuer: _jwtSettings.Issuer,
             audience: _jwtSettings.Audience,
             claims: claimsList,
-            expires: DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes),
+            expires: expiresAt.UtcDateTime,
             signingCredentials: credentials
         );
 

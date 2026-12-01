@@ -155,6 +155,12 @@ docker-compose up -d postgres
 ```
 *PostgreSQL escuchará en `localhost:5439` con la base de datos `postgre_recidencias`.*
 
+Para integrar alumnos con LoginControl local, registra el módulo con URL `http://localhost:8080/api/v1/auth/central/callback` cuando uses el proxy de Compose, o el puerto del frontend que utilices, y asigna los usuarios autorizados. En el `.env` de Residencias configura `LOGIN_CONTROL_MODULE_ID` y `LOGIN_CONTROL_API_KEY` con los valores entregados por LoginControl, y configura las URL indicadas en `.env.example`. El navegador usa `LOGIN_CONTROL_AUTHORIZE_URL` y el backend usa `LOGIN_CONTROL_EXCHANGE_URL`; sus valores de ejemplo corresponden a LoginControl en los puertos 5175 y 7001. Si utiliza el certificado autofirmado local, copia su huella SHA-256 a `LOGIN_CONTROL_CERTIFICATE_SHA256` con `openssl x509 -in ../TecNM_LoginControl/.docker/certs/localhost.crt -noout -fingerprint -sha256`; actualízala si se reemplaza el certificado. Sin huella se exige un certificado confiable. Recrea los backends después de modificar sus configuraciones. Los puertos Compose están limitados al equipo local; consulta [despliegue local y verificación](docs/operations/local-deployment-verification.md).
+
+Aplica primero `docs/database/migrations/20261201_login_control_identity.sql` sobre una copia respaldada. La migración conserva los datos y marca el semestre como no verificado; un administrador debe revisar los requisitos de cada alumno. El correo importado en Residencias debe coincidir con uno de los correos devueltos por LoginControl. Todo el personal y alumnado ingresa mediante LoginControl y debe tener un usuario activo con correo coincidente en Residencias. El acceso de alumnos además requiere servicio social, actividades complementarias, requisitos especiales y semestre verificado. El inicio de sesión local fue retirado.
+
+Para ejecutar también LoginControl, mantén su PostgreSQL nativo en `5432` y usa su base `tecnm_logincontrol`; el PostgreSQL de Residencias en Docker publica `5439` y usa `postgre_recidencias`. El panel de Residencias no detiene PostgreSQL nativo al iniciar Docker. Si se usa PostgreSQL nativo para ambos proyectos, configura `DB_EXTERNAL_PORT` en el `.env` de Residencias con el puerto existente (normalmente `5432`) y conserva las bases separadas. El instalador no cambia el puerto del servidor existente. No cargues los SQL de ambos proyectos en la misma base.
+
 #### 2. Iniciar Backend Web API (C# .NET 10 en Host)
 
 ```bash

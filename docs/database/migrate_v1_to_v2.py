@@ -7,7 +7,7 @@ Tech Stack: C# .NET 10 | EF Core 10 | PostgreSQL 18
 Features:
 - Parses legacy SQL dump or connects to live legacy DB.
 - Converts latin1 encoding to UTF8.
-- Upgrades legacy plaintext/MD5 passwords to BCrypt / C# Identity format.
+- Omits legacy user credentials; LoginControl manages authentication.
 - Unpivots 26-week activities (semana1A..semana26A) into weekly_progress table.
 - Unpivots evaluations (calificacionR1..RF) into evaluations table.
 - Unpivots files (tramitesgestion, solicitud) into documents table.
@@ -18,7 +18,6 @@ import sys
 import os
 import re
 import argparse
-import hashlib
 
 def sanitize_string(val):
     if val is None:
@@ -34,13 +33,6 @@ def sanitize_string(val):
         except Exception:
             return val
     return str(val)
-
-def hash_password_fallback(password):
-    if not password:
-        password = "ChangeMe2026!"
-    # Using SHA-256 string representation compatible with C# legacy password upgrade handler
-    hashed = hashlib.sha256(password.encode('utf-8')).hexdigest()
-    return f"$legacy_sha256${hashed}"
 
 class LegacyMigrator:
     def __init__(self, dump_path=None):
@@ -110,12 +102,11 @@ class LegacyMigrator:
         )
 
         # Default Admin Users
-        pass_hash = hash_password_fallback("Admin2026@")
         statements.append(
-            f"INSERT INTO users (id, email, password_hash, role, is_active, is_visible) VALUES\n"
-            f"(1, 'admin@cdserdan.tecnm.mx', '{pass_hash}', 'admin', true, true),\n"
-            f"(2, 'juan.perez@student.tecnm.mx', '{pass_hash}', 'student', true, true),\n"
-            f"(3, 'fernando.rivera@advisor.tecnm.mx', '{pass_hash}', 'advisor', true, true);\n"
+            "INSERT INTO users (id, email, role, is_active, is_visible) VALUES\n"
+            "(1, 'admin@cdserdan.tecnm.mx', 'admin', true, true),\n"
+            "(2, 'juan.perez@student.tecnm.mx', 'student', true, true),\n"
+            "(3, 'fernando.rivera@advisor.tecnm.mx', 'advisor', true, true);\n"
         )
 
         statements.append("\nSET session_replication_role = 'origin';\n")

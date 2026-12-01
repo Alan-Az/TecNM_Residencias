@@ -423,12 +423,9 @@ public class StudentService : IStudentService
         if (existingUser is not null)
             return Result<StudentResponseDto>.Failure("El correo electrónico ya está registrado", 400);
 
-        // Default initial password is ControlNumber
-        var defaultPasswordHash = BCrypt.Net.BCrypt.HashPassword(cleanControlNum);
         var newUser = new User
         {
             Email = cleanEmail,
-            PasswordHash = defaultPasswordHash,
             Role = UserRole.Student,
             IsActive = true,
             CreatedBy = _currentUser.UserId
@@ -453,6 +450,7 @@ public class StudentService : IStudentService
             HasComplementaryActivities = dto.HasComplementaryActivities,
             HasSocialService = dto.HasSocialService,
             HasSpecialRequirements = dto.HasSpecialRequirements,
+            HasRequiredSemester = dto.HasRequiredSemester,
             IsActive = true,
             CreatedBy = _currentUser.UserId,
             User = createdUser
@@ -486,6 +484,8 @@ public class StudentService : IStudentService
             failedRequirements.Add("Servicio Social");
         if (!student.HasSpecialRequirements)
             failedRequirements.Add("Especiales");
+        if (!student.HasRequiredSemester)
+            failedRequirements.Add("Semestre requerido");
 
         var activeBlock = await _studentRepository.GetActiveBlockAsync(student.Id);
 
@@ -539,6 +539,7 @@ public class StudentService : IStudentService
         student.HasComplementaryActivities = dto.HasComplementaryActivities;
         student.HasSocialService = dto.HasSocialService;
         student.HasSpecialRequirements = dto.HasSpecialRequirements;
+        student.HasRequiredSemester = dto.HasRequiredSemester;
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
             student.CareerId = _currentUser.CareerId.Value;
@@ -963,6 +964,16 @@ public class StudentService : IStudentService
             var socColPresent = HasRequirementColumnInFile(row, "Servicio Social", "ServicioSocial", "HasSocialService");
             var specColPresent = HasRequirementColumnInFile(row, "Especiales", "Requisitos Especiales", "RequisitosEspeciales", "Cursos Especiales", "HasSpecialRequirements");
 
+            var semesterColPresent = HasRequirementColumnInFile(row, "Semestre Requerido", "Semestre Verificado", "HasRequiredSemester");
+            var semesterRaw = GetRequirementColumnValue(row, "Semestre Requerido", "Semestre Verificado", "HasRequiredSemester");
+            var (isSemesterValid, reqSemester) = TryParseRequirement(semesterRaw, false);
+            if (!isSemesterValid)
+            {
+                result.ErrorCount++;
+                result.Errors.Add($"Fila {rowNum}: Semestre Requerido debe ser 1 (Sí) o 0 (No).");
+                continue;
+            }
+
             var compRaw = GetRequirementColumnValue(row, "Actividades Complementarias", "ActividadesComplementarias", "Complementarias", "ActComplementarias", "HasComplementaryActivities");
             var socRaw = GetRequirementColumnValue(row, "Servicio Social", "ServicioSocial", "HasSocialService");
             var specRaw = GetRequirementColumnValue(row, "Especiales", "Requisitos Especiales", "RequisitosEspeciales", "Cursos Especiales", "HasSpecialRequirements");
@@ -1012,6 +1023,7 @@ public class StudentService : IStudentService
                 if (compColPresent) existingStudent.HasComplementaryActivities = reqComp;
                 if (socColPresent) existingStudent.HasSocialService = reqSoc;
                 if (specColPresent) existingStudent.HasSpecialRequirements = reqSpec;
+                if (semesterColPresent) existingStudent.HasRequiredSemester = reqSemester;
 
                 if (existingStudent.User != null && !string.Equals(existingStudent.User.Email, cleanEmail, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1040,12 +1052,10 @@ public class StudentService : IStudentService
                 continue;
             }
 
-            var defaultPasswordHash = BCrypt.Net.BCrypt.HashPassword(cleanControlNum);
             var newUser = new User
             {
                 Email = cleanEmail,
-                PasswordHash = defaultPasswordHash,
-                Role = UserRole.Student,
+                    Role = UserRole.Student,
                 IsActive = true,
                 CreatedBy = _currentUser.UserId
             };
@@ -1067,6 +1077,7 @@ public class StudentService : IStudentService
                 HasComplementaryActivities = compColPresent ? reqComp : false,
                 HasSocialService = socColPresent ? reqSoc : false,
                 HasSpecialRequirements = specColPresent ? reqSpec : false,
+                HasRequiredSemester = semesterColPresent ? reqSemester : false,
                 IsActive = true,
                 CreatedBy = _currentUser.UserId,
                 User = createdUser
@@ -1613,6 +1624,7 @@ public class StudentService : IStudentService
             HasComplementaryActivities = student.HasComplementaryActivities,
             HasSocialService = student.HasSocialService,
             HasSpecialRequirements = student.HasSpecialRequirements,
+            HasRequiredSemester = student.HasRequiredSemester,
 
             IsBlocked = activeBlock != null,
             BlockReason = activeBlock?.Reason,

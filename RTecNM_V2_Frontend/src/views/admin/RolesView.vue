@@ -71,7 +71,6 @@ const userForm = ref({
   lastName: '',
   lastName2: '',
   email: '',
-  password: '',
   roleId: '',
   careerId: 4,
   careerIds: [],
@@ -349,8 +348,7 @@ function openCreateUserModal() {
     lastName: '',
     lastName2: '',
     email: '',
-    password: '',
-    roleId: '',
+      roleId: '',
     careerId: 4,
     careerIds: [],
     phone: '',
@@ -397,8 +395,7 @@ function openEditUserModal(u) {
     lastName,
     lastName2,
     email: u.email,
-    password: '',
-    roleId: currentRoleId,
+      roleId: currentRoleId,
     careerId: u.careerId || u.departmentId || 4,
     careerIds: initialCareerIds,
     phone: u.phone || '',
@@ -440,8 +437,7 @@ async function handleSaveUser() {
     (!userForm.value.firstName.trim() ||
       !userForm.value.lastName.trim() ||
       !userForm.value.controlNumber.trim() ||
-      !userForm.value.phone.trim() ||
-      !userForm.value.password)
+      !userForm.value.phone.trim())
   ) {
     userFormError.value =
       'Todos los campos con asterisco son obligatorios para registrar un nuevo usuario.'
@@ -477,12 +473,6 @@ async function handleSaveUser() {
     academicPeriodId: userForm.value.academicPeriodId ? parseInt(userForm.value.academicPeriodId, 10) : 1,
     departmentId: primaryCareerId,
     advisorType: 1,
-  }
-
-  if (isEdit) {
-    if (userForm.value.password) payload.newPassword = userForm.value.password
-  } else {
-    payload.password = userForm.value.password
   }
 
   const url = isEdit ? `/v1/roles/users/${userForm.value.userId}` : '/v1/roles/users'
@@ -1199,23 +1189,6 @@ onMounted(async () => {
                 class="tecnm-form-control"
                 placeholder="ejemplo@monclova.tecnm.mx"
                 required
-              />
-            </div>
-
-            <div class="tecnm-form-group">
-              <label
-                for="userPasswordInput"
-                class="tecnm-label"
-              >
-                {{ userForm.userId ? 'Nueva Contraseña (opcional)' : 'Contraseña de Acceso *' }}
-              </label>
-              <input
-                id="userPasswordInput"
-                v-model="userForm.password"
-                type="password"
-                class="tecnm-form-control"
-                placeholder="••••••••"
-                :required="!userForm.userId"
               />
             </div>
 

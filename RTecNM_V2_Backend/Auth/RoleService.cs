@@ -312,8 +312,8 @@ public class RoleService : IRoleService
 
     public async Task<Result<UserRoleManagementDto>> CreateUserAsync(CreateUserManagementDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.Password))
-            return Result<UserRoleManagementDto>.Failure("El correo y la contraseña son obligatorios", 400);
+        if (string.IsNullOrWhiteSpace(dto.Email))
+            return Result<UserRoleManagementDto>.Failure("El correo es obligatorio", 400);
 
         dto.FirstName = StringSanitizer.SanitizeText(dto.FirstName);
         dto.LastName = StringSanitizer.SanitizeText(dto.LastName);
@@ -357,7 +357,6 @@ public class RoleService : IRoleService
             var user = new User
             {
                 Email = cleanEmail,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
                 Role = baseUserRole,
                 IsAdmin = isSuperAdmin,
                 IsActive = true,
@@ -523,8 +522,6 @@ public class RoleService : IRoleService
         if (!string.IsNullOrWhiteSpace(dto.ControlNumber)) user.ControlNumber = dto.ControlNumber.Trim();
         if (dto.CareerId.HasValue && dto.CareerId.Value > 0) user.CareerId = dto.CareerId.Value;
 
-        if (!string.IsNullOrWhiteSpace(dto.NewPassword))
-            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.NewPassword);
 
         user.UpdatedAt = DateTime.UtcNow;
         user.UpdatedBy = _currentUser.UserId;

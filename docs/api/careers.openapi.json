@@ -1,0 +1,56 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Residencias: consulta del catálogo de carreras",
+    "version": "1.0.0",
+    "description": "Contrato acotado de una operación existente. No describe el resto de la API."
+  },
+  "paths": {
+    "/api/v1/careers/all": {
+      "get": {
+        "operationId": "getAllCareers",
+        "summary": "Consultar el catálogo de carreras",
+        "description": "Devuelve carreras activas ordenadas por nombre; includeInactive=true incluye también inactivas. Requiere sesión autenticada de Residencias.",
+        "security": [{"residenciasBearer": []}],
+        "parameters": [{
+          "name": "includeInactive",
+          "in": "query",
+          "required": false,
+          "description": "Incluir carreras inactivas.",
+          "schema": {"type": "boolean", "default": false}
+        }],
+        "responses": {
+          "200": {
+            "description": "Lista de carreras, posiblemente vacía.",
+            "content": {"application/json": {"schema": {
+              "type": "array", "items": {"$ref": "#/components/schemas/Career"}
+            }}}
+          },
+          "400": {"description": "Parámetro booleano inválido."},
+          "401": {"description": "Sin credencial válida o sesión requerida no válida."}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "residenciasBearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+    },
+    "schemas": {
+      "Career": {
+        "type": "object",
+        "required": ["id", "code", "name", "acronym", "departmentId", "isActive", "createdAt", "updatedAt"],
+        "properties": {
+          "id": {"type": "integer", "format": "int64"},
+          "code": {"type": "string"},
+          "name": {"type": "string"},
+          "acronym": {"type": "string"},
+          "departmentId": {"type": "integer", "format": "int64", "nullable": true},
+          "isActive": {"type": "boolean"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "updatedAt": {"type": "string", "format": "date-time"}
+        }
+      }
+    }
+  }
+}

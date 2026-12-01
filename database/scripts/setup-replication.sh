@@ -16,7 +16,7 @@ PRIMARY_HOST="${PRIMARY_HOST:-127.0.0.1}"
 PRIMARY_PORT="${PRIMARY_PORT:-5439}"
 REPLICA_PORT="${REPLICA_PORT:-5440}"
 REPL_USER="${REPL_USER:-replicator}"
-REPL_PASSWORD="${REPL_PASSWORD:-ReplicaPassword2026!}"
+REPL_PASSWORD="${REPL_PASSWORD:-}"
 REPLICA_DATA_DIR="${REPLICA_DATA_DIR:-/var/lib/postgresql/replica_data}"
 SKIP_PROMPT=false
 INIT_REPLICA=false
@@ -28,6 +28,11 @@ for arg in "$@"; do
     esac
 done
 export SKIP_PROMPT
+
+if [ -z "$REPL_PASSWORD" ]; then
+    echo 'Configura REPL_PASSWORD antes de preparar la replicación.' >&2
+    exit 1
+fi
 
 echo -e "${CYAN}======================================================================${NC}"
 echo -e "${CYAN}  🔁 TecNM Residencias - Configuración de Replicación Maestro-Esclavo${NC}"

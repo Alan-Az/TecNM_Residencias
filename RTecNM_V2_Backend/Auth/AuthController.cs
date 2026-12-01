@@ -14,17 +14,6 @@ public class AuthController : ControllerBase
         _authService = authService;
     }
 
-    [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequestDto dto)
-    {
-        var result = await _authService.LoginAsync(dto);
-
-        if (!result.IsSuccess)
-            return StatusCode(result.StatusCode ?? 400, new { message = result.ErrorMessage });
-
-        return Ok(result.Data);
-    }
-
     [Authorize]
     [HttpPost("logout")]
     public IActionResult Logout()

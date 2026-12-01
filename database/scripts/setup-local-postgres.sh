@@ -16,7 +16,7 @@ source "$REPO_ROOT/scripts/lib/deps.sh"
 
 DB_NAME="${DB_NAME:-postgre_recidencias}"
 DB_USER="${DB_USER:-residency_user}"
-DB_PASSWORD="${DB_PASSWORD:-SecurePassword2026!}"
+DB_PASSWORD="${DB_PASSWORD:-}"
 DB_PORT="${DB_EXTERNAL_PORT:-${DB_PORT:-5439}}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 if [ "$DB_HOST" = "host.docker.internal" ] || [ "$DB_HOST" = "postgres" ]; then
@@ -33,6 +33,11 @@ for arg in "$@"; do
     esac
 done
 export SKIP_PROMPT
+
+if [ -z "$DB_PASSWORD" ]; then
+    echo 'Configura DB_PASSWORD antes de preparar PostgreSQL.' >&2
+    exit 1
+fi
 
 echo -e "${CYAN}======================================================================${NC}"
 echo -e "${CYAN}  🐘 TecNM Residencias - Configuración de PostgreSQL Nativo (Local)${NC}"
@@ -94,6 +99,12 @@ if [ -z "$ACTIVE_PORT" ]; then
 fi
 echo -e "   ${CYAN}ℹ️  PostgreSQL nativo detectado en puerto ${ACTIVE_PORT}.${NC}"
 
+if [ "$ACTIVE_PORT" != "$DB_PORT" ]; then
+    echo -e "${RED}❌ PostgreSQL ya usa el puerto ${ACTIVE_PORT}. No se cambiará su configuración porque podría afectar otras aplicaciones.${NC}"
+    echo -e "   Para usar esta instancia con Residencias, configura DB_EXTERNAL_PORT=${ACTIVE_PORT} en .env y vuelve a ejecutar el panel."
+    exit 1
+fi
+
 # 5. Configurar puerto objetivo (5439) y autenticación local si es necesario
 PG_CONF="$(run_privileged su - postgres -c "psql -p ${ACTIVE_PORT} -tAc \"SHOW config_file;\"" | tr -d '[:space:]')"
 PG_HBA="$(run_privileged su - postgres -c "psql -p ${ACTIVE_PORT} -tAc \"SHOW hba_file;\"" | tr -d '[:space:]')"
@@ -101,16 +112,6 @@ PG_HBA="$(run_privileged su - postgres -c "psql -p ${ACTIVE_PORT} -tAc \"SHOW hb
 NEEDS_RESTART=false
 
 if [ -n "$PG_CONF" ] && run_privileged test -f "$PG_CONF"; then
-    CURRENT_PORT="$(run_privileged su - postgres -c "psql -p ${ACTIVE_PORT} -tAc \"SHOW port;\"" | tr -d '[:space:]')"
-    if [ "$CURRENT_PORT" != "$DB_PORT" ]; then
-        echo -e "\n${YELLOW}⚙️  Configurando PostgreSQL en puerto ${DB_PORT} (actual: ${CURRENT_PORT})...${NC}"
-        if run_privileged grep -Eq "^#?port\s*=" "$PG_CONF"; then
-            run_privileged sed -i -E "s/^#?port\s*=.*/port = ${DB_PORT}/" "$PG_CONF"
-        else
-            echo "port = ${DB_PORT}" | run_privileged tee -a "$PG_CONF" >/dev/null
-        fi
-        NEEDS_RESTART=true
-    fi
     # Permitir conexiones desde Docker bridge (host.docker.internal) además de localhost
     if ! run_privileged grep -Eq "^listen_addresses\s*=\s*'\*'" "$PG_CONF"; then
         if run_privileged grep -Eq "^#?listen_addresses\s*=" "$PG_CONF"; then
@@ -178,8 +179,7 @@ if [ "$ROLE_EXISTS" != "1" ]; then
     run_privileged su - postgres -c "psql -p ${DB_PORT} -c \"CREATE ROLE ${DB_USER} WITH LOGIN PASSWORD '${DB_PASSWORD}';\""
     echo -e "   ${GREEN}✅ Rol '${DB_USER}' creado.${NC}"
 else
-    run_privileged su - postgres -c "psql -p ${DB_PORT} -c \"ALTER ROLE ${DB_USER} WITH PASSWORD '${DB_PASSWORD}';\"" >/dev/null
-    echo -e "   ${GREEN}✅ Rol '${DB_USER}' verificado.${NC}"
+    echo -e "   ${GREEN}✅ Rol '${DB_USER}' existente; se conserva su contraseña.${NC}"
 fi
 
 DB_EXISTS="$(run_privileged su - postgres -c "psql -p ${DB_PORT} -tAc \"SELECT 1 FROM pg_database WHERE datname='${DB_NAME}';\"" | tr -d '[:space:]')"
@@ -216,7 +216,11 @@ ADDITIVE_SCRIPTS=(
 
 for sql_file in "${ADDITIVE_SCRIPTS[@]}"; do
     if [ -f "$sql_file" ]; then
-        psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -f "$sql_file" >/dev/null 2>&1 || true
+        echo "Aplicando $(basename "$sql_file")..."
+        if ! psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$sql_file"; then
+            echo "Falló $(basename "$sql_file"). Se detuvo el proceso; revisa el estado de la base." >&2
+            exit 1
+        fi
     fi
 done
 

@@ -13,7 +13,7 @@ source "$REPO_ROOT/scripts/lib/deps.sh"
 
 DB_NAME="${DB_NAME:-postgre_recidencias}"
 DB_USER="${DB_USER:-residency_user}"
-DB_PASSWORD="${DB_PASSWORD:-SecurePassword2026!}"
+DB_PASSWORD="${DB_PASSWORD:-${PGPASSWORD:-}}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5439}"
 # Los nombres internos de Docker no resuelven en el host local
@@ -39,6 +39,9 @@ export SKIP_PROMPT
 mkdir -p "$BACKUP_DIR"
 TIMESTAMP="$(date +"%Y%m%d_%H%M%S")"
 BACKUP_FILE="${BACKUP_DIR}/backup_${DB_NAME}_${TIMESTAMP}.sql.gz"
+umask 077
+BACKUP_TEMP="$(mktemp "${BACKUP_DIR}/.backup_${DB_NAME}_XXXXXXXX.tmp")"
+trap 'rm -f -- "$BACKUP_TEMP"' EXIT
 
 ensure_dependency "gzip" "gzip" "gzip"
 
@@ -62,14 +65,26 @@ if [ "$MODE" = "docker" ]; then
         exit 1
     fi
     echo -e "   ${YELLOW}⏳ Generando respaldo comprimido desde contenedor ${DB_CONTAINER}...${NC}"
-    docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" --clean --if-exists | gzip > "$BACKUP_FILE"
+    docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" --clean --if-exists | gzip > "$BACKUP_TEMP"
 else
     ensure_dependency "pg_dump" "PostgreSQL Client (pg_dump)" "postgresql"
-    export PGPASSWORD="$DB_PASSWORD"
+    if [ -n "$DB_PASSWORD" ]; then export PGPASSWORD="$DB_PASSWORD"; fi
     echo -e "   ${YELLOW}⏳ Generando respaldo comprimido desde PostgreSQL local (${DB_HOST}:${DB_PORT})...${NC}"
-    pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --clean --if-exists | gzip > "$BACKUP_FILE"
+    pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --clean --if-exists | gzip > "$BACKUP_TEMP"
     unset PGPASSWORD
 fi
+
+gzip -t "$BACKUP_TEMP"
+if [ "$(gzip -dc "$BACKUP_TEMP" | wc -c)" -eq 0 ]; then
+    echo 'El respaldo está vacío; no se publicará.' >&2
+    exit 1
+fi
+# No reemplazar un respaldo previo generado en el mismo segundo.
+if ! ln -- "$BACKUP_TEMP" "$BACKUP_FILE"; then
+    echo "No se pudo publicar el respaldo; ya podría existir: $BACKUP_FILE" >&2
+    exit 1
+fi
+rm -f -- "$BACKUP_TEMP"
 
 BACKUP_SIZE="$(du -h "$BACKUP_FILE" | awk '{print $1}')"
 echo -e "   ${GREEN}✅ Respaldo creado:${NC} ${WHITE}${BACKUP_FILE}${NC} (${BACKUP_SIZE})"

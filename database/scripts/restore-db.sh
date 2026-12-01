@@ -14,7 +14,7 @@ source "$REPO_ROOT/scripts/lib/deps.sh"
 
 DB_NAME="${DB_NAME:-postgre_recidencias}"
 DB_USER="${DB_USER:-residency_user}"
-DB_PASSWORD="${DB_PASSWORD:-SecurePassword2026!}"
+DB_PASSWORD="${DB_PASSWORD:-${PGPASSWORD:-}}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5439}"
 if [ "$DB_HOST" = "host.docker.internal" ] || [ "$DB_HOST" = "postgres" ]; then
@@ -41,7 +41,20 @@ done
 export SKIP_PROMPT
 
 if [ -z "$BACKUP_FILE" ] || [ ! -f "$BACKUP_FILE" ]; then
-    echo -e "${RED}❌ Uso: $0 <ruta_al_respaldo.sql[.gz]> [--local|--docker] [-y]${NC}"
+    echo -e "${RED}❌ Uso: $0 <respaldo.sql|respaldo.sql.gz|respaldo.dump> [--local|--docker] [-y]${NC}"
+    exit 1
+fi
+
+FORMAT=sql
+if [ "$(head -c 5 "$BACKUP_FILE")" = PGDMP ]; then
+    FORMAT=custom
+    command -v pg_restore >/dev/null || { echo 'Falta pg_restore para verificar el respaldo.' >&2; exit 1; }
+    pg_restore --list "$BACKUP_FILE" >/dev/null || { echo 'El respaldo personalizado no se puede leer.' >&2; exit 1; }
+elif [[ "$BACKUP_FILE" == *.gz ]]; then
+    command -v gzip >/dev/null || { echo 'Falta gzip para verificar el respaldo.' >&2; exit 1; }
+    gzip -t "$BACKUP_FILE" || { echo 'El respaldo comprimido está dañado.' >&2; exit 1; }
+elif [[ "$BACKUP_FILE" != *.sql ]]; then
+    echo 'Formato de respaldo no reconocido.' >&2
     exit 1
 fi
 
@@ -59,7 +72,11 @@ echo -e "${CYAN}================================================================
 echo -e "   📄 Archivo : ${WHITE}${BACKUP_FILE}${NC}"
 echo -e "   🎯 Destino : ${WHITE}${DB_NAME} (${MODE})${NC}"
 
-if [ "$SKIP_PROMPT" = false ] && [ -t 0 ]; then
+if [ "$SKIP_PROMPT" = false ]; then
+    if [ ! -t 0 ]; then
+        echo 'Se requiere confirmación interactiva o la opción -y.' >&2
+        exit 1
+    fi
     echo -e "\n${YELLOW}⚠️  ADVERTENCIA: La restauración sobrescribirá los datos actuales en '${DB_NAME}'.${NC}"
     read -r -p "👉 ¿Confirmas restaurar este respaldo? [s/N]: " confirm
     case "$confirm" in
@@ -80,12 +97,19 @@ restore_stream() {
     fi
 }
 
-if [ "$MODE" = "docker" ]; then
+if [ "$FORMAT" = "custom" ] && [ "$MODE" = "docker" ]; then
+    ensure_dependency "docker" "Docker" "docker"
+    docker exec -i "$DB_CONTAINER" pg_restore --clean --if-exists --exit-on-error --single-transaction -U "$DB_USER" -d "$DB_NAME" < "$BACKUP_FILE"
+elif [ "$FORMAT" = "custom" ]; then
+    if [ -n "$DB_PASSWORD" ]; then export PGPASSWORD="$DB_PASSWORD"; fi
+    pg_restore --clean --if-exists --exit-on-error --single-transaction -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" "$BACKUP_FILE"
+    unset PGPASSWORD
+elif [ "$MODE" = "docker" ]; then
     ensure_dependency "docker" "Docker" "docker"
     restore_stream | docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1
 else
     ensure_dependency "psql" "PostgreSQL Client (psql)" "postgresql"
-    export PGPASSWORD="$DB_PASSWORD"
+    if [ -n "$DB_PASSWORD" ]; then export PGPASSWORD="$DB_PASSWORD"; fi
     restore_stream | psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1
     unset PGPASSWORD
 fi

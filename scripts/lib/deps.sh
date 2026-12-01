@@ -229,3 +229,51 @@ ensure_docker_compose() {
     echo -e "   ${GREEN}✅ Docker Compose instalado correctamente.${NC}"
     return 0
 }
+
+# Garantizar JWT_SECRET válido (>= 32 bytes y no valor de ejemplo) en .env
+ensure_jwt_secret() {
+    local env_file="${1:-.env}"
+    [ -f "$env_file" ] || return 0
+    local current=""
+    current=$(python3 -c '
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+for line in p.read_text().splitlines():
+    s = line.strip()
+    if s.startswith("JWT_SECRET="):
+        print(s.split("=", 1)[1].strip().strip("\"").strip("\x27"))
+        break
+' "$env_file")
+    case "$current" in
+        ""|"CHANGE_ME_VIA_ENV_MIN_32_CHARACTERS_LONG"|"CAMBIA_ESTE_SECRETO_JWT_MINIMO_32_CARACTERES_2026"|"super_secret_jwt_key_min_32_chars_long_2026_tecnm"|"dev_local_jwt_secret_key_min_32_chars_long_2026_tecnm"|"dev_local_jwt_secret_min_32_chars_long_2026")
+            current=""
+            ;;
+    esac
+    if [ "${#current}" -ge 32 ]; then
+        export JWT_SECRET="$current"
+        return 0
+    fi
+    local generated
+    generated=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
+    python3 -c '
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+secret = sys.argv[2]
+lines = p.read_text().splitlines()
+updated = False
+out = []
+for line in lines:
+    if line.strip().startswith("JWT_SECRET="):
+        out.append(f"JWT_SECRET={secret}")
+        updated = True
+    else:
+        out.append(line)
+if not updated:
+    out.append(f"JWT_SECRET={secret}")
+p.write_text("\n".join(out) + "\n")
+' "$env_file" "$generated"
+    export JWT_SECRET="$generated"
+    echo -e "   ${GREEN}🔐 JWT_SECRET generado automáticamente en ${env_file}.${NC}"
+}

@@ -30,7 +30,7 @@ fi
 
 DB_NAME="${DB_NAME:-postgre_recidencias}"
 DB_USER="${DB_USER:-residency_user}"
-DB_PASSWORD="${DB_PASSWORD:-SecurePassword2026!}"
+DB_PASSWORD="${DB_PASSWORD:-}"
 DB_EXTERNAL_PORT="${DB_EXTERNAL_PORT:-5439}"
 BACKEND_PORT="${BACKEND_PORT:-5185}"
 FRONTEND_PORT="${FRONTEND_PORT:-5085}"
@@ -147,12 +147,7 @@ ask_service_mode() {
 
 stop_conflicting_db() {
     local target_mode="$1"
-    if [ "$target_mode" = "docker" ]; then
-        if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet postgresql 2>/dev/null; then
-            echo -e "   ${YELLOW}🔄 Deteniendo PostgreSQL nativo para liberar el puerto ${DB_EXTERNAL_PORT} para Docker...${NC}"
-            run_privileged systemctl stop postgresql
-        fi
-    else
+    if [ "$target_mode" != "docker" ]; then
         if is_container_running "$DB_CONTAINER"; then
             echo -e "   ${YELLOW}🔄 Deteniendo contenedor '${DB_CONTAINER}' para usar PostgreSQL local en puerto ${DB_EXTERNAL_PORT}...${NC}"
             dc_cmd stop postgres
@@ -188,6 +183,7 @@ sync_env_db_target() {
 
 start_db_in_mode() {
     local db_mode="$1"
+    [[ -n "$DB_PASSWORD" ]] || { echo 'Configura DB_PASSWORD en .env antes de iniciar la base.' >&2; return 1; }
     stop_conflicting_db "$db_mode"
     sync_env_db_target "$db_mode"
     if [ "$db_mode" = "docker" ]; then
@@ -205,6 +201,8 @@ start_db_in_mode() {
 start_backend_in_mode() {
     local be_mode="$1"
     local db_mode="$2"
+    ensure_jwt_secret "$SCRIPT_DIR/.env"
+    [[ -n "$DB_PASSWORD" && -n "${JWT_SECRET:-}" ]] || { echo 'Configura DB_PASSWORD y JWT_SECRET en .env antes de iniciar el backend.' >&2; return 1; }
     sync_env_db_target "$db_mode"
     if [ "$be_mode" = "docker" ]; then
         ensure_dependency "docker" "Docker" "docker"
@@ -223,7 +221,7 @@ start_backend_in_mode() {
         stop_local_pid "$PID_DIR/backend.pid" "Backend"
         DOTNET_ROLL_FORWARD=Major \
         ConnectionStrings__DefaultConnection="Host=127.0.0.1;Port=${DB_EXTERNAL_PORT};Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASSWORD}" \
-        Jwt__Secret="${JWT_SECRET:-dev_local_jwt_secret_min_32_chars_long_2026}" \
+        Jwt__Secret="$JWT_SECRET" \
         nohup dotnet run --project "$SCRIPT_DIR/RTecNM_V2_Backend/TecNM.Residency.csproj" --launch-profile http \
             > "$PID_DIR/backend.log" 2>&1 &
         echo $! > "$PID_DIR/backend.pid"
@@ -272,7 +270,11 @@ apply_migrations_docker() {
     if [ -d "$SCRIPT_DIR/docs/database/migrations" ]; then
         for mig_file in "$SCRIPT_DIR"/docs/database/migrations/*.sql; do
             if [ -f "$mig_file" ]; then
-                docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" < "$mig_file" >/dev/null 2>&1 || true
+                echo "Aplicando $(basename "$mig_file")..."
+                if ! docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$mig_file"; then
+                    echo "Falló la migración $(basename "$mig_file"). Se detuvo el proceso; revisa el estado de la base." >&2
+                    return 1
+                fi
             fi
         done
     fi

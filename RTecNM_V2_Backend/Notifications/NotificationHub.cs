@@ -1,11 +1,12 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using TecNM.Residency.Auth;
 
 namespace TecNM.Residency.Notifications;
 
 [Authorize]
-public class NotificationHub : Hub
+public class NotificationHub(CentralSessionValidator validator) : Hub
 {
     public override async Task OnConnectedAsync()
     {
@@ -28,6 +29,17 @@ public class NotificationHub : Hub
             }
         }
 
+        var context = Context;
+        var user = context.User;
+        if (user == null)
+        {
+            context.Abort();
+            return;
+        }
+
+        _ = ConnectionSessionMonitor.RunAsync(
+            ct => validator.IsValidAsync(user, ct), context.Abort,
+            TimeSpan.FromSeconds(30), context.ConnectionAborted);
         await base.OnConnectedAsync();
     }
 }

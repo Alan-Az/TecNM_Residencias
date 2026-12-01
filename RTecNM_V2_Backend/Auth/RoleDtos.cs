@@ -114,7 +114,6 @@ public class ToggleAdminDto
 public class CreateUserManagementDto
 {
     public string Email { get; set; } = string.Empty;
-    public string Password { get; set; } = string.Empty;
     public long RoleId { get; set; }
 
     // Student fields
@@ -139,7 +138,6 @@ public class CreateUserManagementDto
 public class UpdateUserManagementDto
 {
     public string Email { get; set; } = string.Empty;
-    public string? NewPassword { get; set; }
     public long RoleId { get; set; }
 
     // Student fields

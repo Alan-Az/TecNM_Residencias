@@ -5,7 +5,6 @@ usando `pdftotext -layout` y genera un script SQL idempotente (y/o lo ejecuta en
 """
 
 import argparse
-import hashlib
 import re
 import subprocess
 import sys
@@ -143,8 +142,6 @@ def generate_sql(students: list[dict]) -> str:
 
     for s in students:
         ctrl = sql_str(s["control_number"])
-        legacy_hash = "$legacy_sha256$" + hashlib.sha256(s["control_number"].encode("utf-8")).hexdigest().lower()
-        pw_hash = sql_str(legacy_hash)
         email = sql_str(s["email"])
         fn = sql_str(s["first_name"])
         ln1 = sql_str(s["last_name_1"])
@@ -164,10 +161,10 @@ BEGIN
     SELECT id INTO v_user_id FROM users WHERE LOWER(email) = LOWER({email}) LIMIT 1;
     IF v_user_id IS NULL THEN
         INSERT INTO users (
-            email, password_hash, role, is_admin, is_active, is_visible,
+            email, role, is_admin, is_active, is_visible,
             first_name, last_name, last_name_2, control_number, career_id
         ) VALUES (
-            {email}, {pw_hash}, 'student', FALSE, {active}, TRUE,
+            {email}, 'student', FALSE, {active}, TRUE,
             {fn}, {ln1}, {ln2}, {ctrl}, {career_id}
         )
         RETURNING id INTO v_user_id;

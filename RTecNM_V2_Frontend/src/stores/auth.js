@@ -17,7 +17,18 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   // --- Getters / Computeds ---
-  const isAuthenticated = computed(() => Boolean(token.value && user.value))
+  function hasValidSession() {
+    if (!token.value || !user.value) return false
+    try {
+      const payload = token.value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+      const { exp } = JSON.parse(atob(payload))
+      return Number.isFinite(exp) && exp * 1000 > Date.now()
+    } catch {
+      return false
+    }
+  }
+
+  const isAuthenticated = computed(() => hasValidSession())
 
   const currentRole = computed(() => {
     return (user.value?.role || '').toLowerCase().replace('_', '')
@@ -315,20 +326,12 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function login(email, password) {
-    const response = await apiClient.post('/v1/auth/login', { email, password })
-    const data = response.data
-
+  async function completeCentralLogin() {
+    const { data } = await apiClient.post('/v1/auth/central/complete')
     token.value = data.token
     user.value = data.user
-
     sessionStorage.setItem('authToken', data.token)
     sessionStorage.setItem('authUser', JSON.stringify(data.user))
-
-    if (!data.user?.fullName) {
-      await fetchUserProfile()
-    }
-
     return data
   }
 
@@ -348,6 +351,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     user,
     isAuthenticated,
+    hasValidSession,
     currentRole,
     permissions,
     isAdmin,
@@ -370,7 +374,7 @@ export const useAuthStore = defineStore('auth', () => {
     canGrade,
     canCreateProposal,
     fetchUserProfile,
-    login,
+    completeCentralLogin,
     logout,
   }
 })

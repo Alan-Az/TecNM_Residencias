@@ -67,6 +67,16 @@ BEGIN
         v_record_id := COALESCE(v_old->>'id', v_old->>'user_id', v_old->>'control_number');
     END IF;
 
+    -- Mantener los nombres de campos modificados, pero nunca sus secretos.
+    IF v_old IS NOT NULL THEN
+        SELECT COALESCE(jsonb_object_agg(key, CASE WHEN key ~* '(password|passwd|secret|token|credential|api_key)' THEN '"[REDACTADO]"'::jsonb ELSE value END), '{}'::jsonb)
+        INTO v_old FROM jsonb_each(v_old);
+    END IF;
+    IF v_new IS NOT NULL THEN
+        SELECT COALESCE(jsonb_object_agg(key, CASE WHEN key ~* '(password|passwd|secret|token|credential|api_key)' THEN '"[REDACTADO]"'::jsonb ELSE value END), '{}'::jsonb)
+        INTO v_new FROM jsonb_each(v_new);
+    END IF;
+
     INSERT INTO audit_logs (
         table_name,
         operation,

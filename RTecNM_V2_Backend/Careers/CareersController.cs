@@ -17,7 +17,6 @@ public class CareersController : ControllerBase
     }
 
     [HttpGet]
-    [AllowAnonymous]
     public async Task<IActionResult> GetPaged([FromQuery] PaginationQuery query, [FromQuery] string? status, [FromQuery] bool includeInactive = false)
     {
         var result = await _careerService.GetPagedAsync(query, status, includeInactive);
@@ -28,7 +27,6 @@ public class CareersController : ControllerBase
     }
 
     [HttpGet("all")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetAll([FromQuery] bool includeInactive = false)
     {
         var result = await _careerService.GetAllAsync(includeInactive);
@@ -39,7 +37,6 @@ public class CareersController : ControllerBase
     }
 
     [HttpGet("{id:long}")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetById(long id)
     {
         var result = await _careerService.GetByIdAsync(id);

@@ -276,7 +276,6 @@ function openCreateModal() {
   selectedUserInitial.value = null
   form.value = {
     email: '',
-    password: '',
     firstName: '',
     lastName: '',
     title: '',
@@ -303,8 +302,7 @@ async function openEditModal(advisor) {
 
     form.value = {
       email: a.userEmail || a.email || '',
-      password: '',
-      firstName: firstName,
+        firstName: firstName,
       lastName: lastName,
       title: a.title || '',
       departmentId: a.departmentId || 1,
@@ -363,7 +361,6 @@ async function handleSubmit() {
     } else {
       await apiClient.post('/v1/advisors', {
         email: form.value.email.trim().toLowerCase(),
-        password: form.value.password?.trim() || undefined,
         firstName: form.value.firstName.trim(),
         lastName: form.value.lastName.trim(),
         fullName: computedFullName,
@@ -791,19 +788,6 @@ onMounted(() => {
                 required
               />
               <small class="tecnm-form-hint">Cuenta de acceso con la que el asesor iniciará sesión. Se le asignará el rol de asesor.</small>
-            </div>
-
-            <div v-if="!isEditMode" class="tecnm-form-group">
-              <label for="advisorPassword" class="tecnm-label">Contraseña Inicial</label>
-              <input
-                id="advisorPassword"
-                v-model="form.password"
-                type="password"
-                class="tecnm-form-control"
-                placeholder="Opcional (Por defecto: Docente2026!)"
-                :disabled="isSubmitting"
-              />
-              <small class="tecnm-form-hint">Opcional. Si se deja vacía, se asignará la contraseña institucional: Docente2026!</small>
             </div>
 
             <div class="tecnm-form-group">

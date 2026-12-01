@@ -90,6 +90,7 @@ const form = ref({
   hasComplementaryActivities: false,
   hasSocialService: false,
   hasSpecialRequirements: false,
+  hasRequiredSemester: false,
 })
 
 const canCreate = computed(() => {
@@ -353,6 +354,7 @@ function openCreateModal() {
     hasComplementaryActivities: false,
     hasSocialService: false,
     hasSpecialRequirements: false,
+  hasRequiredSemester: false,
   }
   formError.value = ''
   isModalOpen.value = true
@@ -388,6 +390,7 @@ async function openEditModal(student) {
       hasComplementaryActivities: s.hasComplementaryActivities || false,
       hasSocialService: s.hasSocialService || false,
       hasSpecialRequirements: s.hasSpecialRequirements || false,
+      hasRequiredSemester: s.hasRequiredSemester || false,
     }
     formError.value = ''
     isModalOpen.value = true
@@ -438,6 +441,7 @@ async function handleSubmit() {
         hasComplementaryActivities: form.value.hasComplementaryActivities,
         hasSocialService: form.value.hasSocialService,
         hasSpecialRequirements: form.value.hasSpecialRequirements,
+        hasRequiredSemester: form.value.hasRequiredSemester,
       })
       showAlert('Estudiante actualizado exitosamente.', 'success')
     } else {
@@ -455,6 +459,7 @@ async function handleSubmit() {
         hasComplementaryActivities: form.value.hasComplementaryActivities,
         hasSocialService: form.value.hasSocialService,
         hasSpecialRequirements: form.value.hasSpecialRequirements,
+        hasRequiredSemester: form.value.hasRequiredSemester,
       })
       showAlert('Estudiante registrado exitosamente.', 'success')
     }
@@ -1225,6 +1230,10 @@ onMounted(() => {
                       :disabled="isSubmitting"
                     />
                     <span class="tecnm-checkbox-text">Servicio Social</span>
+                  </label>
+                  <label class="tecnm-checkbox-label">
+                    <input type="checkbox" v-model="form.hasRequiredSemester" class="tecnm-checkbox-input" :disabled="isSubmitting" />
+                    <span class="tecnm-checkbox-text">Semestre requerido verificado</span>
                   </label>
                   <label class="tecnm-checkbox-label">
                     <input

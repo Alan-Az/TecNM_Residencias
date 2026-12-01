@@ -145,6 +145,7 @@ echo -e "   ${GREEN}✅ Frontend compilado exitosamente.${NC}"
 
 # 4. Actualización en caliente de contenedores (Zero Downtime / Hot Swap)
 echo -e "\n${CYAN}[4/6] Aplicando actualización a los contenedores en producción...${NC}"
+ensure_jwt_secret "${SCRIPT_DIR}/.env"
 
 # Asegurar que Postgres esté arriba si no lo estaba (sin re-crear volumen)
 docker compose up -d postgres
@@ -154,34 +155,34 @@ if [ -d "${SCRIPT_DIR}/docs/database/migrations" ]; then
     for mig_file in "${SCRIPT_DIR}"/docs/database/migrations/*.sql; do
         if [ -f "$mig_file" ]; then
             echo -e "   ${CYAN}🗄️  Aplicando migración $(basename "$mig_file") en PostgreSQL...${NC}"
-            docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" < "$mig_file" > /dev/null 2>&1 || true
+            docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$mig_file" || { echo "Falló la migración $(basename "$mig_file"). Se detuvo la actualización." >&2; exit 1; }
         fi
     done
 fi
 
 if [ -f "${SCRIPT_DIR}/docs/database/add_document_deadlines_to_students.sql" ]; then
     echo -e "   ${CYAN}🗄️  Asegurando columnas de fechas límite en PostgreSQL...${NC}"
-    docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/add_document_deadlines_to_students.sql" > /dev/null 2>&1 || true
+    docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/add_document_deadlines_to_students.sql" || { echo "Falló add_document_deadlines_to_students.sql. Se detuvo la actualización." >&2; exit 1; }
 fi
 
 if [ -f "${SCRIPT_DIR}/docs/database/add_notifications_and_user_search.sql" ]; then
     echo -e "   ${CYAN}🗄️  Asegurando tablas de notificaciones y vistas de búsqueda en PostgreSQL...${NC}"
-    docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/add_notifications_and_user_search.sql" > /dev/null 2>&1 || true
+    docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/add_notifications_and_user_search.sql" || { echo "Falló add_notifications_and_user_search.sql. Se detuvo la actualización." >&2; exit 1; }
 fi
 
 if [ -f "${SCRIPT_DIR}/docs/database/confirm_active_project_solicitudes.sql" ]; then
     echo -e "   ${CYAN}🗄️  Confirmando solicitudes de anteproyectos activos en PostgreSQL...${NC}"
-    docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/confirm_active_project_solicitudes.sql" > /dev/null 2>&1 || true
+    docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/confirm_active_project_solicitudes.sql" || { echo "Falló confirm_active_project_solicitudes.sql. Se detuvo la actualización." >&2; exit 1; }
 fi
 
 if [ -f "${SCRIPT_DIR}/docs/database/reclassify_carta_aceptacion.sql" ]; then
     echo -e "   ${CYAN}🗄️  Reclasificando cartas de aceptación en PostgreSQL...${NC}"
-    docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/reclassify_carta_aceptacion.sql" > /dev/null 2>&1 || true
+    docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/reclassify_carta_aceptacion.sql" || { echo "Falló reclassify_carta_aceptacion.sql. Se detuvo la actualización." >&2; exit 1; }
 fi
 
 if [ -f "${SCRIPT_DIR}/docs/database/add_activities_and_advisory_extensions.sql" ]; then
     echo -e "   ${CYAN}🗄️  Asegurando extensiones de cronograma y asesorías en PostgreSQL...${NC}"
-    docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/add_activities_and_advisory_extensions.sql" > /dev/null 2>&1 || true
+    docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "${SCRIPT_DIR}/docs/database/add_activities_and_advisory_extensions.sql" || { echo "Falló add_activities_and_advisory_extensions.sql. Se detuvo la actualización." >&2; exit 1; }
 fi
 
 # Recrear backend con la nueva imagen preservando volúmenes de uploads

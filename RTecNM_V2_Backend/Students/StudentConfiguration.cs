@@ -103,6 +103,10 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
             .HasDefaultValue(false)
             .IsRequired();
 
+        builder.Property(s => s.HasRequiredSemester).HasColumnName("has_required_semester").HasDefaultValue(false);
+        builder.Property(s => s.LoginControlUserId).HasColumnName("login_control_user_id").IsConcurrencyToken();
+        builder.HasIndex(s => s.LoginControlUserId).IsUnique().HasFilter("login_control_user_id IS NOT NULL");
+
         builder.Property(s => s.IsActive)
             .HasColumnName("is_active")
             .HasDefaultValue(true)

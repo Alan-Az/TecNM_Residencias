@@ -121,7 +121,7 @@ public class RoleService : IRoleService
         {
             var dto = MapUserToDto(u);
 
-            var student = await _roleRepository.GetStudentByUserIdAsync(u.Id);
+            var student = await _roleRepository.GetStudentByEmailAsync(u.Email);
             if (student != null)
             {
                 dto.ControlNumber = student.ControlNumber ?? dto.ControlNumber;
@@ -132,7 +132,7 @@ public class RoleService : IRoleService
                 dto.AcademicPeriodId = student.AcademicPeriodId;
             }
 
-            var advisor = await _roleRepository.GetAdvisorByUserIdAsync(u.Id);
+            var advisor = await _roleRepository.GetAdvisorByEmailAsync(u.Email);
             if (advisor != null)
             {
                 dto.FullName = advisor.FullName ?? dto.FullName;
@@ -148,7 +148,7 @@ public class RoleService : IRoleService
                 }
             }
 
-            var careerHead = await _roleRepository.GetCareerHeadByUserIdAsync(u.Id);
+            var careerHead = await _roleRepository.GetCareerHeadByEmailAsync(u.Email);
             if (careerHead != null)
             {
                 dto.FullName = careerHead.FullName ?? dto.FullName;
@@ -169,7 +169,7 @@ public class RoleService : IRoleService
                 dto.CareerName = GetCareerName(effCareerId.Value);
             }
 
-            var userCareers = await _roleRepository.GetUserCareerIdsAsync(u.Id);
+            var userCareers = await _roleRepository.GetUserCareerIdsAsync(u.Email);
             if (userCareers.Any())
             {
                 dto.CareerIds = userCareers;
@@ -332,25 +332,7 @@ public class RoleService : IRoleService
 
         try
         {
-            var user = new User
-            {
-                Email = cleanEmail,
-                Role = baseUserRole,
-                IsAdmin = isSuperAdmin,
-                IsActive = true,
-                IsVisible = true,
-                DisplayOrder = 0,
-                FirstName = dto.FirstName?.Trim(),
-                LastName = dto.LastName?.Trim(),
-                LastName2 = dto.LastName2?.Trim(),
-                ControlNumber = dto.ControlNumber?.Trim(),
-                CareerId = dto.CareerId,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-                CreatedBy = _currentUser.UserId
-            };
-
-            var created = await _roleRepository.CreateUserAsync(user, new List<long> { dto.RoleId }, _currentUser.UserId);
+            var created = await _roleRepository.CreateUserAsync(cleanEmail, isSuperAdmin, new List<long> { dto.RoleId }, _currentUser.UserId);
 
             var advisorFullName = dto.FullName;
             if (string.IsNullOrWhiteSpace(advisorFullName) && (!string.IsNullOrWhiteSpace(dto.FirstName) || !string.IsNullOrWhiteSpace(dto.LastName)))
@@ -360,23 +342,23 @@ public class RoleService : IRoleService
 
             if (baseUserRole == UserRole.Student)
             {
-                await _roleRepository.EnsureStudentProfileAsync(created.Id, created.Email, dto.ControlNumber, dto.FirstName, dto.LastName, dto.LastName2, dto.CareerId, dto.AcademicPeriodId, _currentUser.UserId, _currentUser.UserId);
+                await _roleRepository.EnsureStudentProfileAsync(created.Email, dto.ControlNumber, dto.FirstName, dto.LastName, dto.LastName2, dto.CareerId, dto.AcademicPeriodId, _currentUser.UserId, _currentUser.UserId);
             }
 
             if (baseUserRole == UserRole.Advisor || baseUserRole == UserRole.Academic)
             {
-                await _roleRepository.EnsureAdvisorProfileAsync(created.Id, created.Email, advisorFullName, dto.Title, dto.DepartmentId, dto.AdvisorType, _currentUser.UserId, _currentUser.UserId);
+                await _roleRepository.EnsureAdvisorProfileAsync(created.Email, advisorFullName, dto.Title, dto.DepartmentId, dto.AdvisorType, _currentUser.UserId, _currentUser.UserId);
             }
 
             if (baseUserRole == UserRole.CareerHead)
             {
-                await _roleRepository.EnsureCareerHeadProfileAsync(created.Id, created.Email, advisorFullName, dto.Title, dto.CareerId ?? 1, _currentUser.UserId, _currentUser.UserId);
+                await _roleRepository.EnsureCareerHeadProfileAsync(created.Email, advisorFullName, dto.Title, dto.CareerId ?? 1, _currentUser.UserId, _currentUser.UserId);
             }
 
-            await _roleRepository.CleanupProfilesForUserAsync(created.Id, baseUserRole);
+            await _roleRepository.CleanupProfilesForEmailAsync(created.Email, baseUserRole);
 
             var responseDto = MapUserToDto(created);
-            var createdStudent = await _roleRepository.GetStudentByUserIdAsync(created.Id);
+            var createdStudent = await _roleRepository.GetStudentByEmailAsync(created.Email);
             if (createdStudent != null)
             {
                 responseDto.ControlNumber = createdStudent.ControlNumber;
@@ -386,7 +368,7 @@ public class RoleService : IRoleService
                 responseDto.CareerId = createdStudent.CareerId;
                 responseDto.AcademicPeriodId = createdStudent.AcademicPeriodId;
             }
-            var createdAdvisor = await _roleRepository.GetAdvisorByUserIdAsync(created.Id);
+            var createdAdvisor = await _roleRepository.GetAdvisorByEmailAsync(created.Email);
             if (createdAdvisor != null)
             {
                 responseDto.FullName = createdAdvisor.FullName;
@@ -401,7 +383,7 @@ public class RoleService : IRoleService
                     if (parts.Length > 1) responseDto.LastName = parts[1];
                 }
             }
-            var createdCareerHead = await _roleRepository.GetCareerHeadByUserIdAsync(created.Id);
+            var createdCareerHead = await _roleRepository.GetCareerHeadByEmailAsync(created.Email);
             if (createdCareerHead != null)
             {
                 responseDto.FullName = createdCareerHead.FullName;
@@ -423,7 +405,7 @@ public class RoleService : IRoleService
                     : (dto.CareerId.HasValue ? new List<long> { dto.CareerId.Value } : new List<long>());
                 if (cids.Any())
                 {
-                    await _roleRepository.SyncUserCareersAsync(created.Id, cids, _currentUser.UserId);
+                    await _roleRepository.SyncUserCareersAsync(created.Email, cids, _currentUser.UserId);
                     responseDto.CareerIds = cids;
                     responseDto.CareerNames = cids.Select(cid => GetCareerName(cid)).Where(n => !string.IsNullOrEmpty(n)).ToList();
                     responseDto.CareerName = string.Join(", ", responseDto.CareerNames);
@@ -444,6 +426,7 @@ public class RoleService : IRoleService
         if (user == null)
             return Result<UserRoleManagementDto>.Failure("Usuario no encontrado", 404);
 
+        var originalEmail = user.Email;
         if (!string.IsNullOrWhiteSpace(dto.Email) && !dto.Email.Trim().Equals(user.Email, StringComparison.OrdinalIgnoreCase))
         {
             var emailVerification = await _emailVerificationService.ValidateAndVerifyEmailAsync(dto.Email);
@@ -451,7 +434,7 @@ public class RoleService : IRoleService
                 return Result<UserRoleManagementDto>.Failure(emailVerification.ErrorMessage!, emailVerification.StatusCode ?? 400);
 
             var cleanEmail = emailVerification.Data!;
-            var emailUsed = await _roleRepository.IsEmailInUseAsync(cleanEmail, userId);
+            var emailUsed = await _roleRepository.IsEmailInUseAsync(cleanEmail, originalEmail);
             if (emailUsed)
                 return Result<UserRoleManagementDto>.Failure("El correo electrónico ya se encuentra registrado por otro usuario.", 400);
             user.Email = cleanEmail;
@@ -461,7 +444,7 @@ public class RoleService : IRoleService
         {
             var cleanControlNum = StringSanitizer.SanitizeControlNumber(dto.ControlNumber);
             dto.ControlNumber = cleanControlNum;
-            var controlNumUsed = await _roleRepository.IsControlNumberInUseAsync(cleanControlNum, userId);
+            var controlNumUsed = await _roleRepository.IsControlNumberInUseAsync(cleanControlNum, originalEmail);
             if (controlNumUsed)
                 return Result<UserRoleManagementDto>.Failure("El número de control ya se encuentra registrado por otro estudiante.", 400);
         }
@@ -481,20 +464,13 @@ public class RoleService : IRoleService
             }
         }
 
-        user.FirstName = dto.FirstName?.Trim();
-        user.LastName = dto.LastName?.Trim();
-        user.LastName2 = dto.LastName2?.Trim();
-        if (!string.IsNullOrWhiteSpace(dto.ControlNumber)) user.ControlNumber = dto.ControlNumber.Trim();
-        if (dto.CareerId.HasValue && dto.CareerId.Value > 0) user.CareerId = dto.CareerId.Value;
-
-
         user.UpdatedAt = DateTime.UtcNow;
         user.UpdatedBy = _currentUser.UserId;
 
         try
         {
-            var roleIdsList = dto.RoleId > 0 ? new List<long> { dto.RoleId } : null;
-            var updated = await _roleRepository.UpdateUserAsync(user, roleIdsList!, _currentUser.UserId);
+            var roleIdsList = dto.RoleId > 0 ? new List<long> { dto.RoleId } : user.UserRoles.Select(ur => ur.RoleId).ToList();
+            var updated = await _roleRepository.UpdateUserAsync(userId, user.Email, user.IsAdmin, roleIdsList, _currentUser.UserId);
 
             var advisorFullName = dto.FullName;
             if (string.IsNullOrWhiteSpace(advisorFullName) && (!string.IsNullOrWhiteSpace(dto.FirstName) || !string.IsNullOrWhiteSpace(dto.LastName)))
@@ -504,33 +480,33 @@ public class RoleService : IRoleService
 
             if (updated.Role == UserRole.Student)
             {
-                await _roleRepository.EnsureStudentProfileAsync(updated.Id, updated.Email, dto.ControlNumber, dto.FirstName, dto.LastName, dto.LastName2, dto.CareerId, dto.AcademicPeriodId, _currentUser.UserId, _currentUser.UserId);
+                await _roleRepository.EnsureStudentProfileAsync(updated.Email, dto.ControlNumber, dto.FirstName, dto.LastName, dto.LastName2, dto.CareerId, dto.AcademicPeriodId, _currentUser.UserId, _currentUser.UserId);
             }
 
             if (updated.Role == UserRole.Advisor || updated.Role == UserRole.Academic)
             {
-                await _roleRepository.EnsureAdvisorProfileAsync(updated.Id, updated.Email, advisorFullName, dto.Title, dto.DepartmentId, dto.AdvisorType, _currentUser.UserId, _currentUser.UserId);
+                await _roleRepository.EnsureAdvisorProfileAsync(updated.Email, advisorFullName, dto.Title, dto.DepartmentId, dto.AdvisorType, _currentUser.UserId, _currentUser.UserId);
             }
 
             if (updated.Role == UserRole.CareerHead)
             {
-                await _roleRepository.EnsureCareerHeadProfileAsync(updated.Id, updated.Email, advisorFullName, dto.Title, dto.CareerId ?? 1, _currentUser.UserId, _currentUser.UserId);
+                await _roleRepository.EnsureCareerHeadProfileAsync(updated.Email, advisorFullName, dto.Title, dto.CareerId ?? 1, _currentUser.UserId, _currentUser.UserId);
             }
 
             if (updated.Role == UserRole.Coordinator || dto.CareerIds != null)
             {
                 var careersToSync = dto.CareerIds ?? (dto.CareerId.HasValue && dto.CareerId.Value > 0 ? new List<long> { dto.CareerId.Value } : new List<long>());
-                await _roleRepository.SyncUserCareersAsync(updated.Id, careersToSync, _currentUser.UserId);
+                await _roleRepository.SyncUserCareersAsync(updated.Email, careersToSync, _currentUser.UserId);
             }
 
-            await _roleRepository.CleanupProfilesForUserAsync(updated.Id, updated.Role);
+            await _roleRepository.CleanupProfilesForEmailAsync(updated.Email, updated.Role);
 
             var responseDto = MapUserToDto(updated);
             if (updated.Role == UserRole.Coordinator)
             {
-                responseDto.CareerIds = await _roleRepository.GetUserCareerIdsAsync(updated.Id);
+                responseDto.CareerIds = await _roleRepository.GetUserCareerIdsAsync(updated.Email);
             }
-            var updatedStudent = await _roleRepository.GetStudentByUserIdAsync(updated.Id);
+            var updatedStudent = await _roleRepository.GetStudentByEmailAsync(updated.Email);
             if (updatedStudent != null)
             {
                 responseDto.ControlNumber = updatedStudent.ControlNumber;
@@ -540,7 +516,7 @@ public class RoleService : IRoleService
                 responseDto.CareerId = updatedStudent.CareerId;
                 responseDto.AcademicPeriodId = updatedStudent.AcademicPeriodId;
             }
-            var updatedAdvisor = await _roleRepository.GetAdvisorByUserIdAsync(updated.Id);
+            var updatedAdvisor = await _roleRepository.GetAdvisorByEmailAsync(updated.Email);
             if (updatedAdvisor != null)
             {
                 responseDto.FullName = updatedAdvisor.FullName;
@@ -555,7 +531,7 @@ public class RoleService : IRoleService
                     if (parts.Length > 1) responseDto.LastName = parts[1];
                 }
             }
-            var updatedCareerHead = await _roleRepository.GetCareerHeadByUserIdAsync(updated.Id);
+            var updatedCareerHead = await _roleRepository.GetCareerHeadByEmailAsync(updated.Email);
             if (updatedCareerHead != null)
             {
                 responseDto.FullName = updatedCareerHead.FullName;
@@ -591,7 +567,7 @@ public class RoleService : IRoleService
         _ => UserRole.Student
     };
 
-    private static UserRoleManagementDto MapUserToDto(User u) => new UserRoleManagementDto
+    private static UserRoleManagementDto MapUserToDto(FederatedUserRecord u) => new UserRoleManagementDto
     {
         UserId = u.Id,
         Email = u.Email,
@@ -600,12 +576,6 @@ public class RoleService : IRoleService
         IsActive = u.IsActive,
         IsVisible = u.IsVisible,
         DisplayOrder = u.DisplayOrder,
-        FirstName = u.FirstName,
-        LastName = u.LastName,
-        LastName2 = u.LastName2,
-        ControlNumber = u.ControlNumber,
-        CareerId = u.CareerId,
-        FullName = !string.IsNullOrWhiteSpace(u.FirstName) ? $"{u.FirstName} {u.LastName} {u.LastName2}".Trim() : null,
         CreatedAt = u.CreatedAt,
         UpdatedAt = u.UpdatedAt,
         CreatedBy = u.CreatedBy,

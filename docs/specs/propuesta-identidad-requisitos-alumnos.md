@@ -1,7 +1,7 @@
 # Propuesta Arquitectónica: Identidad Federada, Padrón de Alumnos y Validación de Requisitos Interdepartamental
 
 **Proyecto:** TecNM Campus Monclova — Sistema de Residencias Profesionales (`TecNM_Residencias`)  
-**Estado:** Documento de análisis y alineación (pendiente de aprobación con docente / equipos de otros módulos)
+**Estado:** Aprobada e implementada (identidad federada sin tabla `users`, requisitos normalizados en 3FN y cliente B2B servidor-a-servidor)
 
 ---
 

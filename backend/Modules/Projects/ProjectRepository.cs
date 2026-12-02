@@ -19,7 +19,6 @@ public class ProjectRepository : IProjectRepository
         _context.Projects
             .Include(p => p.Objectives)
             .Include(p => p.Student)
-                .ThenInclude(s => s!.User)
             .Include(p => p.Advisor)
             .Include(p => p.Company);
 
@@ -30,7 +29,7 @@ public class ProjectRepository : IProjectRepository
 
         if (project != null && _currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue && project.Student != null && project.Student.CareerId != _currentUser.CareerId.Value)
         {
-            var isMyAdvised = project.AdvisorId.HasValue && _context.Advisors.Any(a => a.UserId == _currentUser.UserId && a.Id == project.AdvisorId.Value);
+            var isMyAdvised = project.AdvisorId.HasValue && _context.Advisors.Any(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower() && a.Id == project.AdvisorId.Value);
             if (!isMyAdvised)
                 return null;
         }
@@ -95,7 +94,7 @@ public class ProjectRepository : IProjectRepository
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
-            var myAdvisorId = _context.Advisors.Where(a => a.UserId == _currentUser.UserId).Select(a => (long?)a.Id).FirstOrDefault();
+            var myAdvisorId = _context.Advisors.Where(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower()).Select(a => (long?)a.Id).FirstOrDefault();
             if (careerId.HasValue && careerId.Value > 0)
             {
                 q = q.Where(p => p.Student != null && p.Student.CareerId == careerId.Value);
@@ -246,7 +245,7 @@ public class ProjectRepository : IProjectRepository
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
-            var myAdvisorId = _context.Advisors.Where(a => a.UserId == _currentUser.UserId).Select(a => (long?)a.Id).FirstOrDefault();
+            var myAdvisorId = _context.Advisors.Where(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower()).Select(a => (long?)a.Id).FirstOrDefault();
             if (careerId.HasValue && careerId.Value > 0)
             {
                 q = q.Where(p => p.Student != null && p.Student.CareerId == careerId.Value);
@@ -319,7 +318,7 @@ public class ProjectRepository : IProjectRepository
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
-            var myAdvisorId = _context.Advisors.Where(a => a.UserId == _currentUser.UserId).Select(a => (long?)a.Id).FirstOrDefault();
+            var myAdvisorId = _context.Advisors.Where(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower()).Select(a => (long?)a.Id).FirstOrDefault();
             if (myAdvisorId.HasValue)
                 q = q.Where(p => (p.Student != null && p.Student.CareerId == _currentUser.CareerId.Value) || p.AdvisorId == myAdvisorId.Value);
             else

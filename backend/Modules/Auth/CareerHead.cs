@@ -4,10 +4,10 @@ namespace TecNM.Residency.Auth;
 
 public class CareerHead : BaseEntity
 {
-    public long UserId { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public Guid? LoginControlUserId { get; set; }
+    public string? EmployeeCode { get; set; }
     public long CareerId { get; set; }
     public string FullName { get; set; } = string.Empty;
     public string? Title { get; set; }
-
-    public User? User { get; set; }
 }

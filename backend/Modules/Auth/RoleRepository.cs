@@ -142,103 +142,122 @@ public class RoleRepository : IRoleRepository
             .ToListAsync();
     }
 
-    public async Task<PaginatedResult<User>> GetUsersForManagementPagedAsync(PaginationQuery query, string? roleFilter, string? search, bool includeInactive = false)
+    public async Task<PaginatedResult<FederatedUserRecord>> GetUsersForManagementPagedAsync(PaginationQuery query, string? roleFilter, string? search, bool includeInactive = false)
     {
-        IQueryable<User> q = _context.Users
-            .Include(u => u.UserRoles)
-                .ThenInclude(ur => ur.Role);
+        var all = await BuildFederatedRecordsAsync(roleFilter, search, includeInactive);
 
-        if (!includeInactive)
-            q = q.Where(u => u.IsActive);
-
-        if (!string.IsNullOrWhiteSpace(search))
+        var ordered = (query.SortBy ?? "Email").ToLowerInvariant() switch
         {
-            var term = search.Trim().ToLowerInvariant();
-            q = q.Where(u => u.Email.ToLower().Contains(term)
-                || (u.ControlNumber != null && u.ControlNumber.ToLower().Contains(term))
-                || ((u.FirstName + " " + (u.LastName ?? "") + " " + (u.LastName2 ?? "")).ToLower().Contains(term))
-                || _context.Students.Any(s => s.UserId == u.Id && (((s.FirstName + " " + s.LastName + " " + (s.LastName2 ?? "")).ToLower().Contains(term)) || s.ControlNumber.ToLower().Contains(term)))
-                || _context.Advisors.Any(a => a.UserId == u.Id && a.FullName.ToLower().Contains(term))
-                || _context.CareerHeads.Any(c => c.UserId == u.Id && c.FullName.ToLower().Contains(term)));
-        }
+            "createdat" => string.Equals(query.SortDir, "desc", StringComparison.OrdinalIgnoreCase)
+                ? all.OrderByDescending(u => u.CreatedAt).ToList()
+                : all.OrderBy(u => u.CreatedAt).ToList(),
+            _ => string.Equals(query.SortDir, "desc", StringComparison.OrdinalIgnoreCase)
+                ? all.OrderByDescending(u => u.Email).ToList()
+                : all.OrderBy(u => u.Email).ToList()
+        };
 
-        if (roleFilter == "with_role")
-            q = q.Where(u => u.UserRoles.Any(ur => ur.IsActive));
-        else if (roleFilter == "without_role")
-            q = q.Where(u => !u.UserRoles.Any(ur => ur.IsActive));
-        else if (!string.IsNullOrWhiteSpace(roleFilter) && roleFilter != "all")
-        {
-            var rf = roleFilter.Trim().ToLowerInvariant();
-            var enumVal = MapStringToUserRole(rf);
-            if (enumVal.HasValue)
-            {
-                var roleEnum = enumVal.Value;
-                q = q.Where(u => u.UserRoles.Any(ur => ur.IsActive && ur.Role != null && (ur.Role.Code.ToLower() == rf || ur.Role.Name.ToLower().Contains(rf)))
-                    || u.Role == roleEnum);
-            }
-            else
-            {
-                q = q.Where(u => u.UserRoles.Any(ur => ur.IsActive && ur.Role != null && (ur.Role.Code.ToLower() == rf || ur.Role.Name.ToLower().Contains(rf))));
-            }
-        }
+        var totalCount = ordered.Count;
+        var pageNumber = query.PageNumber < 1 ? 1 : query.PageNumber;
+        var pageSize = query.PageSize < 1 ? 10 : query.PageSize;
+        var items = ordered.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList();
 
-        q = q.ApplySort(query.SortBy, query.SortDir,
-            new[] { "Email", "CreatedAt" },
-            "Email");
-
-        return await q.ToPaginatedAsync(query.PageNumber, query.PageSize);
+        return PaginatedResult<FederatedUserRecord>.Create(items, totalCount, pageNumber, pageSize);
     }
 
-    public async Task<List<User>> GetUsersForManagementListAsync(string? roleFilter, string? search, bool includeInactive = false)
+    public async Task<List<FederatedUserRecord>> GetUsersForManagementListAsync(string? roleFilter, string? search, bool includeInactive = false)
     {
-        IQueryable<User> q = _context.Users
-            .Include(u => u.UserRoles)
-                .ThenInclude(ur => ur.Role);
+        return await BuildFederatedRecordsAsync(roleFilter, search, includeInactive);
+    }
+
+    private async Task<List<FederatedUserRecord>> BuildFederatedRecordsAsync(string? roleFilter, string? search, bool includeInactive)
+    {
+        var assignments = await _context.UserRoles
+            .Include(ur => ur.Role)
+            .AsNoTracking()
+            .ToListAsync();
 
         if (!includeInactive)
-            q = q.Where(u => u.IsActive);
+            assignments = assignments.Where(ur => ur.IsActive).ToList();
+
+        var students = await _context.Students.AsNoTracking().ToListAsync();
+        var advisors = await _context.Advisors.AsNoTracking().ToListAsync();
+        var careerHeads = await _context.CareerHeads.AsNoTracking().ToListAsync();
+
+        var studentByEmail = students.GroupBy(s => s.Email.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var advisorByEmail = advisors.GroupBy(a => a.Email.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var chByEmail = careerHeads.GroupBy(c => c.Email.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
+
+        var records = assignments
+            .GroupBy(ur => ur.Email.ToLowerInvariant())
+            .Select(g =>
+            {
+                var first = g.OrderBy(x => x.Id).First();
+                var primaryRoleCode = g.OrderByDescending(x => x.IsAdmin || (x.Role?.Code == "admin")).FirstOrDefault()?.Role?.Code ?? "student";
+                return new FederatedUserRecord
+                {
+                    Id = first.Id,
+                    Email = first.Email,
+                    Role = MapStringToUserRole(primaryRoleCode) ?? UserRole.Student,
+                    IsAdmin = g.Any(x => x.IsAdmin || (x.Role?.Code == "admin")),
+                    IsActive = g.Any(x => x.IsActive),
+                    IsVisible = true,
+                    DisplayOrder = 0,
+                    CreatedAt = g.Min(x => x.CreatedAt),
+                    UpdatedAt = g.Max(x => x.UpdatedAt),
+                    CreatedBy = first.CreatedBy,
+                    UpdatedBy = first.UpdatedBy,
+                    DeletedBy = first.DeletedBy,
+                    DeletedAt = first.DeletedAt,
+                    UserRoles = g.ToList()
+                };
+            })
+            .ToList();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
-            q = q.Where(u => u.Email.ToLower().Contains(term)
-                || (u.ControlNumber != null && u.ControlNumber.ToLower().Contains(term))
-                || ((u.FirstName + " " + (u.LastName ?? "") + " " + (u.LastName2 ?? "")).ToLower().Contains(term))
-                || _context.Students.Any(s => s.UserId == u.Id && (((s.FirstName + " " + s.LastName + " " + (s.LastName2 ?? "")).ToLower().Contains(term)) || s.ControlNumber.ToLower().Contains(term)))
-                || _context.Advisors.Any(a => a.UserId == u.Id && a.FullName.ToLower().Contains(term))
-                || _context.CareerHeads.Any(c => c.UserId == u.Id && c.FullName.ToLower().Contains(term)));
+            records = records.Where(u =>
+            {
+                var emailKey = u.Email.ToLowerInvariant();
+                if (emailKey.Contains(term)) return true;
+                if (studentByEmail.TryGetValue(emailKey, out var st) &&
+                    ($"{st.FirstName} {st.LastName} {st.LastName2}".ToLowerInvariant().Contains(term) || st.ControlNumber.ToLowerInvariant().Contains(term)))
+                    return true;
+                if (advisorByEmail.TryGetValue(emailKey, out var adv) && adv.FullName.ToLowerInvariant().Contains(term))
+                    return true;
+                if (chByEmail.TryGetValue(emailKey, out var ch) && ch.FullName.ToLowerInvariant().Contains(term))
+                    return true;
+                return false;
+            }).ToList();
         }
 
         if (roleFilter == "with_role")
-            q = q.Where(u => u.UserRoles.Any(ur => ur.IsActive));
+            records = records.Where(u => u.UserRoles.Any(ur => ur.IsActive)).ToList();
         else if (roleFilter == "without_role")
-            q = q.Where(u => !u.UserRoles.Any(ur => ur.IsActive));
+            records = records.Where(u => !u.UserRoles.Any(ur => ur.IsActive)).ToList();
         else if (!string.IsNullOrWhiteSpace(roleFilter) && roleFilter != "all")
         {
             var rf = roleFilter.Trim().ToLowerInvariant();
             var enumVal = MapStringToUserRole(rf);
-            if (enumVal.HasValue)
-            {
-                var roleEnum = enumVal.Value;
-                q = q.Where(u => u.UserRoles.Any(ur => ur.IsActive && ur.Role != null && (ur.Role.Code.ToLower() == rf || ur.Role.Name.ToLower().Contains(rf)))
-                    || u.Role == roleEnum);
-            }
-            else
-            {
-                q = q.Where(u => u.UserRoles.Any(ur => ur.IsActive && ur.Role != null && (ur.Role.Code.ToLower() == rf || ur.Role.Name.ToLower().Contains(rf))));
-            }
+            records = records.Where(u =>
+                u.UserRoles.Any(ur => ur.IsActive && ur.Role != null && (ur.Role.Code.ToLower() == rf || ur.Role.Name.ToLower().Contains(rf)))
+                || (enumVal.HasValue && u.Role == enumVal.Value)).ToList();
         }
 
-        return await q.ToListAsync();
+        return records.OrderBy(r => r.Email).ToList();
     }
 
     public async Task<bool> AssignUserRolesAsync(long userId, List<long> roleIds, long performedByUserId)
     {
-        var user = await _context.Users.FindAsync(userId);
-        if (user == null || !user.IsActive) return false;
+        var anchor = await _context.UserRoles.FindAsync(userId);
+        if (anchor == null) return false;
+
+        var email = anchor.Email;
+        var lower = email.Trim().ToLowerInvariant();
+        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.Email.ToLower() == lower && ur.IsAdmin);
 
         var existingAssignments = await _context.UserRoles
-            .Where(ur => ur.UserId == userId)
+            .Where(ur => ur.Email.ToLower() == lower)
             .ToListAsync();
 
         _context.UserRoles.RemoveRange(existingAssignments);
@@ -255,7 +274,9 @@ public class RoleRepository : IRoleRepository
             {
                 _context.UserRoles.Add(new UserRoleAssignment
                 {
-                    UserId = userId,
+                    Email = email,
+                    LoginControlUserId = anchor.LoginControlUserId,
+                    IsAdmin = isAdmin,
                     RoleId = roleId,
                     IsActive = true,
                     CreatedAt = DateTime.UtcNow,
@@ -272,95 +293,155 @@ public class RoleRepository : IRoleRepository
 
     public async Task<bool> ToggleUserAdminStatusAsync(long userId, bool isAdmin, long updatedByUserId)
     {
-        var user = await _context.Users.FindAsync(userId);
-        if (user == null || !user.IsActive) return false;
+        var anchor = await _context.UserRoles.FindAsync(userId);
+        if (anchor == null || !anchor.IsActive) return false;
 
-        user.IsAdmin = isAdmin;
-        user.UpdatedAt = DateTime.UtcNow;
-        user.UpdatedBy = updatedByUserId;
-        _context.Users.Update(user);
+        var lower = anchor.Email.Trim().ToLowerInvariant();
+        var rows = await _context.UserRoles.Where(ur => ur.Email.ToLower() == lower).ToListAsync();
+        foreach (var row in rows)
+        {
+            row.IsAdmin = isAdmin;
+            row.UpdatedAt = DateTime.UtcNow;
+            row.UpdatedBy = updatedByUserId;
+        }
         await _context.SaveChangesAsync();
         return true;
     }
 
-    public async Task<User?> GetUserByIdAsync(long userId)
+    public async Task<FederatedUserRecord?> GetUserByIdAsync(long userId)
     {
-        return await _context.Users
-            .Include(u => u.UserRoles)
-                .ThenInclude(ur => ur.Role)
-            .FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
+        var anchor = await _context.UserRoles.AsNoTracking().FirstOrDefaultAsync(ur => ur.Id == userId);
+        if (anchor == null) return null;
+
+        var lower = anchor.Email.Trim().ToLowerInvariant();
+        var rows = await _context.UserRoles
+            .Include(ur => ur.Role)
+            .AsNoTracking()
+            .Where(ur => ur.Email.ToLower() == lower && ur.IsActive)
+            .ToListAsync();
+
+        if (rows.Count == 0) return null;
+
+        var first = rows.OrderBy(x => x.Id).First();
+        var primaryCode = rows.OrderByDescending(x => x.IsAdmin || (x.Role?.Code == "admin")).FirstOrDefault()?.Role?.Code ?? "student";
+
+        return new FederatedUserRecord
+        {
+            Id = first.Id,
+            Email = first.Email,
+            Role = MapStringToUserRole(primaryCode) ?? UserRole.Student,
+            IsAdmin = rows.Any(x => x.IsAdmin || (x.Role?.Code == "admin")),
+            IsActive = true,
+            CreatedAt = rows.Min(x => x.CreatedAt),
+            UpdatedAt = rows.Max(x => x.UpdatedAt),
+            UserRoles = rows
+        };
     }
 
-    public async Task<User> CreateUserAsync(User user, List<long> roleIds, long performedByUserId)
+    public async Task<FederatedUserRecord> CreateUserAsync(string email, bool isAdmin, List<long> roleIds, long performedByUserId)
     {
-        _context.Users.Add(user);
-        await _context.SaveChangesAsync();
+        var cleanEmail = email.Trim().ToLowerInvariant();
+        var validRoleIds = await _context.Roles
+            .Where(r => roleIds.Contains(r.Id) && r.IsActive)
+            .Select(r => r.Id)
+            .ToListAsync();
 
-        if (roleIds.Count > 0)
+        long firstId = 0;
+        foreach (var roleId in validRoleIds)
         {
-            await AssignUserRolesAsync(user.Id, roleIds, performedByUserId);
+            var entry = new UserRoleAssignment
+            {
+                Email = cleanEmail,
+                IsAdmin = isAdmin,
+                RoleId = roleId,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow,
+                CreatedBy = performedByUserId
+            };
+            _context.UserRoles.Add(entry);
+            await _context.SaveChangesAsync();
+            if (firstId == 0) firstId = entry.Id;
         }
 
-        return await GetUserByIdAsync(user.Id) ?? user;
+        return await GetUserByIdAsync(firstId) ?? new FederatedUserRecord { Id = firstId, Email = cleanEmail, IsAdmin = isAdmin, IsActive = true };
     }
 
-    public async Task<User> UpdateUserAsync(User user, List<long> roleIds, long performedByUserId)
+    public async Task<FederatedUserRecord> UpdateUserAsync(long userId, string email, bool isAdmin, List<long> roleIds, long performedByUserId)
     {
-        _context.Users.Update(user);
-        await _context.SaveChangesAsync();
+        var anchor = await _context.UserRoles.FindAsync(userId);
+        var oldEmail = (anchor?.Email ?? email).Trim().ToLowerInvariant();
+        var cleanEmail = email.Trim().ToLowerInvariant();
 
-        if (roleIds != null)
+        if (oldEmail != cleanEmail)
         {
-            await AssignUserRolesAsync(user.Id, roleIds, performedByUserId);
+            var st = await _context.Students.FirstOrDefaultAsync(s => s.Email.ToLower() == oldEmail);
+            if (st != null) st.Email = cleanEmail;
+            var adv = await _context.Advisors.FirstOrDefaultAsync(a => a.Email.ToLower() == oldEmail);
+            if (adv != null) adv.Email = cleanEmail;
+            var ch = await _context.CareerHeads.FirstOrDefaultAsync(c => c.Email.ToLower() == oldEmail);
+            if (ch != null) ch.Email = cleanEmail;
+            var ucs = await _context.UserCareers.Where(uc => uc.Email.ToLower() == oldEmail).ToListAsync();
+            foreach (var uc in ucs) uc.Email = cleanEmail;
         }
 
-        return await GetUserByIdAsync(user.Id) ?? user;
+        var existing = await _context.UserRoles.Where(ur => ur.Email.ToLower() == oldEmail || ur.Email.ToLower() == cleanEmail).ToListAsync();
+        _context.UserRoles.RemoveRange(existing);
+        await _context.SaveChangesAsync();
+
+        return await CreateUserAsync(cleanEmail, isAdmin, roleIds, performedByUserId);
     }
 
-    public async Task<Student?> GetStudentByUserIdAsync(long userId)
+    public async Task<Student?> GetStudentByEmailAsync(string email)
     {
-        return await _context.Students.FirstOrDefaultAsync(s => s.UserId == userId && s.IsActive);
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        return await _context.Students.FirstOrDefaultAsync(s => s.Email.ToLower() == lower && s.IsActive);
     }
 
-    public async Task<Advisor?> GetAdvisorByUserIdAsync(long userId)
+    public async Task<Advisor?> GetAdvisorByEmailAsync(string email)
     {
-        return await _context.Advisors.FirstOrDefaultAsync(a => a.UserId == userId && a.IsActive);
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        return await _context.Advisors.FirstOrDefaultAsync(a => a.Email.ToLower() == lower && a.IsActive);
     }
 
-    public async Task<CareerHead?> GetCareerHeadByUserIdAsync(long userId)
+    public async Task<CareerHead?> GetCareerHeadByEmailAsync(string email)
     {
-        return await _context.CareerHeads.FirstOrDefaultAsync(c => c.UserId == userId && c.IsActive);
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        return await _context.CareerHeads.FirstOrDefaultAsync(c => c.Email.ToLower() == lower && c.IsActive);
     }
 
-    public async Task<bool> IsEmailInUseAsync(string email, long? excludeUserId = null)
+    public async Task<bool> IsEmailInUseAsync(string email, string? excludeEmail = null)
     {
         var cleanEmail = (email ?? "").Trim().ToLowerInvariant();
-        return await _context.Users.AnyAsync(u => u.Email.ToLower() == cleanEmail && (!excludeUserId.HasValue || u.Id != excludeUserId.Value));
+        var cleanExclude = excludeEmail?.Trim().ToLowerInvariant();
+        if (cleanExclude != null && cleanEmail == cleanExclude) return false;
+
+        return await _context.UserRoles.AnyAsync(ur => ur.Email.ToLower() == cleanEmail && ur.IsActive)
+            || await _context.Students.AnyAsync(s => s.Email.ToLower() == cleanEmail && s.IsActive)
+            || await _context.Advisors.AnyAsync(a => a.Email.ToLower() == cleanEmail && a.IsActive)
+            || await _context.CareerHeads.AnyAsync(c => c.Email.ToLower() == cleanEmail && c.IsActive);
     }
 
-    public async Task<bool> IsControlNumberInUseAsync(string controlNumber, long? excludeUserId = null)
+    public async Task<bool> IsControlNumberInUseAsync(string controlNumber, string? excludeEmail = null)
     {
         var cleanControlNum = StringSanitizer.SanitizeControlNumber(controlNumber);
         if (string.IsNullOrEmpty(cleanControlNum)) return false;
-        return await _context.Students.AnyAsync(s => s.ControlNumber.ToUpper() == cleanControlNum && (!excludeUserId.HasValue || s.UserId != excludeUserId.Value));
+        var cleanExclude = excludeEmail?.Trim().ToLowerInvariant();
+        return await _context.Students.AnyAsync(s => s.ControlNumber.ToUpper() == cleanControlNum && (cleanExclude == null || s.Email.ToLower() != cleanExclude));
     }
 
-    public async Task EnsureUserRoleAsync(long userId, string roleCode, long performedByUserId)
+    public async Task EnsureUserRoleAsync(string email, string roleCode, long performedByUserId)
     {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
-        if (user == null) return;
-
-        var role = await _context.Roles
-            .FirstOrDefaultAsync(r => r.Code.ToLower() == roleCode.ToLower() && r.IsActive);
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code.ToLower() == roleCode.ToLower() && r.IsActive);
         if (role == null) return;
 
-        var existing = await _context.UserRoles
-            .FirstOrDefaultAsync(ur => ur.UserId == userId && ur.RoleId == role.Id);
+        var existing = await _context.UserRoles.FirstOrDefaultAsync(ur => ur.Email.ToLower() == lower && ur.RoleId == role.Id);
         if (existing != null) return;
 
         _context.UserRoles.Add(new UserRoleAssignment
         {
-            UserId = userId,
+            Email = lower,
             RoleId = role.Id,
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
@@ -372,10 +453,12 @@ public class RoleRepository : IRoleRepository
 
     public async Task<List<UserOptionDto>> GetUserOptionsAsync()
     {
-        return await _context.Users
-            .Where(u => u.IsActive && !_context.Advisors.Any(a => a.UserId == u.Id))
+        var advisorEmails = await _context.Advisors.Select(a => a.Email.ToLower()).ToListAsync();
+        return await _context.UserRoles
+            .Where(ur => ur.IsActive && !advisorEmails.Contains(ur.Email.ToLower()))
+            .GroupBy(ur => ur.Email.ToLower())
+            .Select(g => new UserOptionDto { Id = g.Min(x => x.Id), Email = g.Key })
             .OrderBy(u => u.Email)
-            .Select(u => new UserOptionDto { Id = u.Id, Email = u.Email })
             .ToListAsync();
     }
 
@@ -399,45 +482,26 @@ public class RoleRepository : IRoleRepository
         return await q.Take(1000).ToListAsync();
     }
 
-    public async Task<List<User>> GetAllUsersForExportAsync(string? search, string? roleFilter, string? sortBy, string? sortDir, bool includeInactive = false)
+    public async Task<List<FederatedUserRecord>> GetAllUsersForExportAsync(string? search, string? roleFilter, string? sortBy, string? sortDir, bool includeInactive = false)
     {
-        IQueryable<User> q = _context.Users
-            .Include(u => u.UserRoles)
-                .ThenInclude(ur => ur.Role)
-            .AsNoTracking();
-
-        if (!includeInactive)
-            q = q.Where(u => u.IsActive);
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim().ToLowerInvariant();
-            q = q.Where(u => u.Email.ToLower().Contains(term));
-        }
-
-        if (roleFilter == "with_role")
-            q = q.Where(u => u.UserRoles.Any(ur => ur.IsActive));
-        else if (roleFilter == "without_role")
-            q = q.Where(u => !u.UserRoles.Any(ur => ur.IsActive));
-
-        q = q.ApplySort(sortBy, sortDir,
-            new[] { "Email", "CreatedAt" },
-            "Email");
-
-        return await q.Take(1000).ToListAsync();
+        var list = await BuildFederatedRecordsAsync(roleFilter, search, includeInactive);
+        return list.Take(1000).ToList();
     }
 
-    public async Task EnsureStudentProfileAsync(long userId, string email, string? controlNum, string? firstName, string? lastName, string? lastName2, long? careerId, int? academicPeriodId, long? createdByUserId, long? updatedByUserId)
+    public async Task EnsureStudentProfileAsync(string email, string? controlNum, string? firstName, string? lastName, string? lastName2, long? careerId, int? academicPeriodId, long? createdByUserId, long? updatedByUserId)
     {
-        var existingStudent = await _context.Students.FirstOrDefaultAsync(s => s.UserId == userId);
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        var existingStudent = await _context.Students.FirstOrDefaultAsync(s => s.Email.ToLower() == lower);
         var namePart = StringSanitizer.SanitizeEmail(email).Split('@')[0];
-        var finalControlNum = !string.IsNullOrWhiteSpace(controlNum) ? StringSanitizer.SanitizeControlNumber(controlNum) : ("26" + userId.ToString("D6"));
+        var finalControlNum = !string.IsNullOrWhiteSpace(controlNum)
+            ? StringSanitizer.SanitizeControlNumber(controlNum)
+            : ("26" + Math.Abs(lower.GetHashCode() % 1000000).ToString("D6"));
 
         if (existingStudent == null)
         {
             _context.Students.Add(new Student
             {
-                UserId = userId,
+                Email = lower,
                 ControlNumber = finalControlNum,
                 FirstName = !string.IsNullOrWhiteSpace(firstName) ? StringSanitizer.SanitizeText(firstName) : namePart,
                 LastName = !string.IsNullOrWhiteSpace(lastName) ? StringSanitizer.SanitizeText(lastName) : "Alumno",
@@ -466,10 +530,11 @@ public class RoleRepository : IRoleRepository
         await _context.SaveChangesAsync();
     }
 
-    public async Task EnsureAdvisorProfileAsync(long userId, string email, string? fullName, string? title, long? departmentId, int? advisorType, long? createdByUserId, long? updatedByUserId)
+    public async Task EnsureAdvisorProfileAsync(string email, string? fullName, string? title, long? departmentId, int? advisorType, long? createdByUserId, long? updatedByUserId)
     {
-        var existingAdvisor = await _context.Advisors.FirstOrDefaultAsync(a => a.UserId == userId);
-        var namePart = (email ?? "").Split('@')[0];
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        var existingAdvisor = await _context.Advisors.FirstOrDefaultAsync(a => a.Email.ToLower() == lower);
+        var namePart = lower.Split('@')[0];
 
         long savedAdvisorId = 0;
         long savedDeptId = departmentId > 0 ? departmentId.Value : 1;
@@ -478,7 +543,7 @@ public class RoleRepository : IRoleRepository
         {
             var newAdvisor = new Advisor
             {
-                UserId = userId,
+                Email = lower,
                 FullName = !string.IsNullOrWhiteSpace(fullName) ? fullName.Trim() : namePart,
                 Title = !string.IsNullOrWhiteSpace(title) ? title.Trim() : "Asesor Académico",
                 DepartmentId = savedDeptId,
@@ -524,10 +589,11 @@ public class RoleRepository : IRoleRepository
         }
     }
 
-    public async Task EnsureCareerHeadProfileAsync(long userId, string email, string? fullName, string? title, long careerId, long? createdByUserId, long? updatedByUserId)
+    public async Task EnsureCareerHeadProfileAsync(string email, string? fullName, string? title, long careerId, long? createdByUserId, long? updatedByUserId)
     {
-        var existing = await _context.CareerHeads.FirstOrDefaultAsync(c => c.UserId == userId);
-        var namePart = (email ?? "").Split('@')[0];
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        var existing = await _context.CareerHeads.FirstOrDefaultAsync(c => c.Email.ToLower() == lower);
+        var namePart = lower.Split('@')[0];
         string resolvedFullName;
         string resolvedTitle;
         long resolvedCareerId = careerId > 0 ? careerId : 1;
@@ -539,7 +605,7 @@ public class RoleRepository : IRoleRepository
 
             _context.CareerHeads.Add(new CareerHead
             {
-                UserId = userId,
+                Email = lower,
                 FullName = resolvedFullName,
                 Title = resolvedTitle,
                 CareerId = resolvedCareerId,
@@ -565,10 +631,8 @@ public class RoleRepository : IRoleRepository
         }
         await _context.SaveChangesAsync();
 
-        // Garantizar perfil dual en tabla advisors para asignación y seguimiento de residentes
         await EnsureAdvisorProfileAsync(
-            userId,
-            email ?? string.Empty,
+            lower,
             resolvedFullName,
             resolvedTitle,
             resolvedCareerId,
@@ -577,70 +641,58 @@ public class RoleRepository : IRoleRepository
             updatedByUserId);
     }
 
-    public async Task CleanupProfilesForUserAsync(long userId, UserRole role)
+    public async Task CleanupProfilesForEmailAsync(string email, UserRole role)
     {
+        var lower = (email ?? "").Trim().ToLowerInvariant();
         if (role != UserRole.Advisor && role != UserRole.Academic && role != UserRole.CareerHead)
         {
-            var advisors = await _context.Advisors.Where(a => a.UserId == userId).ToListAsync();
-            if (advisors.Any())
-            {
-                _context.Advisors.RemoveRange(advisors);
-            }
+            var advisors = await _context.Advisors.Where(a => a.Email.ToLower() == lower).ToListAsync();
+            if (advisors.Any()) _context.Advisors.RemoveRange(advisors);
         }
 
         if (role != UserRole.Student)
         {
-            var students = await _context.Students.Where(s => s.UserId == userId).ToListAsync();
-            if (students.Any())
-            {
-                _context.Students.RemoveRange(students);
-            }
+            var students = await _context.Students.Where(s => s.Email.ToLower() == lower).ToListAsync();
+            if (students.Any()) _context.Students.RemoveRange(students);
         }
 
         if (role != UserRole.CareerHead)
         {
-            var careerHeads = await _context.CareerHeads.Where(c => c.UserId == userId).ToListAsync();
-            if (careerHeads.Any())
-            {
-                _context.CareerHeads.RemoveRange(careerHeads);
-            }
+            var careerHeads = await _context.CareerHeads.Where(c => c.Email.ToLower() == lower).ToListAsync();
+            if (careerHeads.Any()) _context.CareerHeads.RemoveRange(careerHeads);
         }
 
         if (role != UserRole.Coordinator)
         {
-            var userCareers = await _context.UserCareers.Where(uc => uc.UserId == userId).ToListAsync();
-            if (userCareers.Any())
-            {
-                _context.UserCareers.RemoveRange(userCareers);
-            }
+            var userCareers = await _context.UserCareers.Where(uc => uc.Email.ToLower() == lower).ToListAsync();
+            if (userCareers.Any()) _context.UserCareers.RemoveRange(userCareers);
         }
 
         await _context.SaveChangesAsync();
     }
 
-    public async Task<List<long>> GetUserCareerIdsAsync(long userId)
+    public async Task<List<long>> GetUserCareerIdsAsync(string email)
     {
+        var lower = (email ?? "").Trim().ToLowerInvariant();
         return await _context.UserCareers
             .AsNoTracking()
-            .Where(uc => uc.UserId == userId && uc.IsActive)
+            .Where(uc => uc.Email.ToLower() == lower && uc.IsActive)
             .Select(uc => uc.CareerId)
             .ToListAsync();
     }
 
-    public async Task SyncUserCareersAsync(long userId, List<long> careerIds, long performedByUserId)
+    public async Task SyncUserCareersAsync(string email, List<long> careerIds, long performedByUserId)
     {
-        var existing = await _context.UserCareers.Where(uc => uc.UserId == userId).ToListAsync();
-        if (existing.Any())
-        {
-            _context.UserCareers.RemoveRange(existing);
-        }
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        var existing = await _context.UserCareers.Where(uc => uc.Email.ToLower() == lower).ToListAsync();
+        if (existing.Any()) _context.UserCareers.RemoveRange(existing);
 
         var distinct = careerIds.Where(cid => cid > 0).Distinct().ToList();
         foreach (var cid in distinct)
         {
             _context.UserCareers.Add(new UserCareer
             {
-                UserId = userId,
+                Email = lower,
                 CareerId = cid,
                 IsActive = true,
                 IsVisible = true,

@@ -133,5 +133,89 @@ public class SearchRegistry
                 new() { Name = "contact_email", DisplayName = "Correo Contacto", Type = "Text", IsSearchable = true }
             }
         });
+
+        // 5. CAREERS
+        RegisterSource(new SearchSourceConfig
+        {
+            Key = "CAREERS",
+            DisplayName = "Carreras",
+            ViewName = "vw_search_careers",
+            KeyColumn = "id",
+            Columns = new List<SearchColumnMetadataDto>
+            {
+                new() { Name = "id", DisplayName = "ID", Type = "Integer", IsSearchable = false },
+                new() { Name = "code", DisplayName = "Clave", Type = "Text", IsSearchable = true },
+                new() { Name = "acronym", DisplayName = "Acrónimo", Type = "Text", IsSearchable = true },
+                new() { Name = "name", DisplayName = "Nombre", Type = "Text", IsSearchable = true }
+            }
+        });
+
+        // 6. ROLES
+        RegisterSource(new SearchSourceConfig
+        {
+            Key = "ROLES",
+            DisplayName = "Roles y Permisos",
+            ViewName = "vw_search_roles",
+            KeyColumn = "id",
+            Columns = new List<SearchColumnMetadataDto>
+            {
+                new() { Name = "id", DisplayName = "ID", Type = "Integer", IsSearchable = false },
+                new() { Name = "code", DisplayName = "Código", Type = "Text", IsSearchable = true },
+                new() { Name = "name", DisplayName = "Nombre", Type = "Text", IsSearchable = true },
+                new() { Name = "description", DisplayName = "Descripción", Type = "Text", IsSearchable = true }
+            }
+        });
+
+        // 7. OFFICIAL_TEMPLATES
+        RegisterSource(new SearchSourceConfig
+        {
+            Key = "OFFICIAL_TEMPLATES",
+            DisplayName = "Formatos Oficiales",
+            ViewName = "vw_search_official_templates",
+            KeyColumn = "id",
+            Columns = new List<SearchColumnMetadataDto>
+            {
+                new() { Name = "id", DisplayName = "ID", Type = "Integer", IsSearchable = false },
+                new() { Name = "code", DisplayName = "Código", Type = "Text", IsSearchable = true },
+                new() { Name = "name", DisplayName = "Nombre", Type = "Text", IsSearchable = true },
+                new() { Name = "category", DisplayName = "Categoría", Type = "Text", IsSearchable = true },
+                new() { Name = "description", DisplayName = "Descripción", Type = "Text", IsSearchable = true }
+            }
+        });
+
+        // 8. DOCUMENTS
+        RegisterSource(new SearchSourceConfig
+        {
+            Key = "DOCUMENTS",
+            DisplayName = "Documentos Digitales",
+            ViewName = "vw_search_documents",
+            KeyColumn = "id",
+            Columns = new List<SearchColumnMetadataDto>
+            {
+                new() { Name = "id", DisplayName = "ID", Type = "Integer", IsSearchable = false },
+                new() { Name = "file_name", DisplayName = "Archivo", Type = "Text", IsSearchable = true },
+                new() { Name = "document_type", DisplayName = "Tipo", Type = "Text", IsSearchable = true },
+                new() { Name = "status", DisplayName = "Estatus", Type = "Text", IsSearchable = true },
+                new() { Name = "student_name", DisplayName = "Estudiante", Type = "Text", IsSearchable = true },
+                new() { Name = "control_number", DisplayName = "No. Control", Type = "Text", IsSearchable = true }
+            }
+        });
+
+        // 9. NOTIFICATIONS
+        RegisterSource(new SearchSourceConfig
+        {
+            Key = "NOTIFICATIONS",
+            DisplayName = "Avisos y Notificaciones",
+            ViewName = "vw_search_notifications",
+            KeyColumn = "id",
+            Columns = new List<SearchColumnMetadataDto>
+            {
+                new() { Name = "id", DisplayName = "ID", Type = "Integer", IsSearchable = false },
+                new() { Name = "title", DisplayName = "Título", Type = "Text", IsSearchable = true },
+                new() { Name = "description", DisplayName = "Descripción", Type = "Text", IsSearchable = true },
+                new() { Name = "target_roles", DisplayName = "Roles", Type = "Text", IsSearchable = true },
+                new() { Name = "type", DisplayName = "Tipo", Type = "Text", IsSearchable = true }
+            }
+        });
     }
 }

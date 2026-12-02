@@ -270,55 +270,61 @@ public static class DbSeeder
         }
         await db.SaveChangesAsync();
 
-        // 5. Sembrado de Usuarios por Defecto (si no existen)
-        var adminUser = await db.Users.FirstOrDefaultAsync(u => u.Email == "admin@monclova.tecnm.mx");
-        if (adminUser is null)
+        // 5. Sembrado de Requisitos Elegibles (3FN)
+        var reqCatalog = new[]
         {
-            adminUser = new User
+            ("SOCIAL_SERVICE", "Servicio Social", "Liberación oficial de Servicio Social.", 1),
+            ("COMPLEMENTARY_ACTIVITIES", "Actividades Complementarias", "Créditos de actividades complementarias cumplidos.", 2),
+            ("NO_SPECIAL_COURSES", "Sin Cursos Especiales", "No contar con materias pendientes en curso especial.", 3),
+            ("REQUIRED_SEMESTER", "Semestre / Créditos Requeridos", "Cumplir con el avance reticular requerido para residencias.", 4)
+        };
+        foreach (var (code, name, desc, order) in reqCatalog)
+        {
+            if (!await db.EligibilityRequirements.AnyAsync(r => r.Code == code))
             {
-                Email = "admin@monclova.tecnm.mx",
+                db.EligibilityRequirements.Add(new Students.EligibilityRequirement
+                {
+                    Code = code,
+                    Name = name,
+                    Description = desc,
+                    IsActive = true,
+                    DisplayOrder = order,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                });
+            }
+        }
+        await db.SaveChangesAsync();
 
-                Role = UserRole.Admin,
-                IsAdmin = true,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            db.Users.Add(adminUser);
-            await db.SaveChangesAsync();
-
-            var adminRole = existingRoles.First(r => r.Code == "admin");
-            db.UserRoles.Add(new UserRoleAssignment { UserId = adminUser.Id, RoleId = adminRole.Id, IsActive = true });
-            await db.SaveChangesAsync();
+        // 5b. Sembrado de Asignaciones de Rol y Perfiles Institucionales (Identidad Federada sin tabla users)
+        async Task EnsureRoleForEmailAsync(string email, string roleCode, bool isAdmin)
+        {
+            var clean = email.Trim().ToLowerInvariant();
+            var role = existingRoles.FirstOrDefault(r => r.Code == roleCode);
+            if (role is null) return;
+            if (!await db.UserRoles.AnyAsync(ur => ur.Email.ToLower() == clean && ur.RoleId == role.Id))
+            {
+                db.UserRoles.Add(new UserRoleAssignment
+                {
+                    Email = clean,
+                    RoleId = role.Id,
+                    IsAdmin = isAdmin,
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                });
+            }
         }
 
-        // Sembrado del Jefe de Carrera por Defecto (ISC)
+        await EnsureRoleForEmailAsync("admin@monclova.tecnm.mx", "admin", true);
+
         const string jefeEmail = "jefe.sistemas@monclova.tecnm.mx";
-        var jefeUser = await db.Users.FirstOrDefaultAsync(u => u.Email == jefeEmail);
-        if (jefeUser is null)
+        await EnsureRoleForEmailAsync(jefeEmail, "jefecarrera", false);
+        if (!await db.CareerHeads.AnyAsync(ch => ch.Email.ToLower() == jefeEmail))
         {
-            jefeUser = new User
-            {
-                Email = jefeEmail,
-
-                Role = UserRole.CareerHead,
-                IsAdmin = false,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            db.Users.Add(jefeUser);
-            await db.SaveChangesAsync();
-
-            var jefeRole = existingRoles.FirstOrDefault(r => r.Code == "jefecarrera");
-            if (jefeRole != null)
-            {
-                db.UserRoles.Add(new UserRoleAssignment { UserId = jefeUser.Id, RoleId = jefeRole.Id, IsActive = true });
-            }
-
             db.CareerHeads.Add(new CareerHead
             {
-                UserId = jefeUser.Id,
+                Email = jefeEmail,
                 CareerId = 4, // Ing. en Energías Renovables
                 FullName = "M.C. Roberto Carlos Riojas",
                 Title = "Jefe de Carrera IER",
@@ -326,122 +332,35 @@ public static class DbSeeder
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             });
-            await db.SaveChangesAsync();
-        }
-        else
-        {
-            if (jefeUser.Role != UserRole.CareerHead)
-            {
-                jefeUser.Role = UserRole.CareerHead;
-            }
-            await db.SaveChangesAsync();
-
-            var existingProfile = await db.CareerHeads.FirstOrDefaultAsync(ch => ch.UserId == jefeUser.Id);
-            if (existingProfile is null)
-            {
-                db.CareerHeads.Add(new CareerHead
-                {
-                    UserId = jefeUser.Id,
-                    CareerId = 4,
-                    FullName = "M.C. Roberto Carlos Riojas",
-                    Title = "Jefe de Carrera IER",
-                    IsActive = true,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                });
-                await db.SaveChangesAsync();
-            }
         }
 
-        // Sembrado de Jefes de Carrera institucionales y Vinculación
         var institutionalStaff = new[]
         {
-            new { Email = "hector.gm@monclova.tecnm.mx", Role = UserRole.CareerHead, CareerId = (long?)1, FullName = "Héctor Aguilera Mancilla", Title = "Ing." },
-            new { Email = "maria.gp@monclova.tecnm.mx", Role = UserRole.CareerHead, CareerId = (long?)4, FullName = "María Antonieta García Plata", Title = "Ing." },
-            new { Email = "edith.ml@monclova.tecnm.mx", Role = UserRole.CareerHead, CareerId = (long?)2, FullName = "Edith Margoth Meléndez López", Title = "Ing." },
-            new { Email = "guillermo.rr@monclova.tecnm.mx", Role = UserRole.CareerHead, CareerId = (long?)5, FullName = "Guillermo Riojas Rodríguez", Title = "Ing." },
-            new { Email = "ruth.mg@monclova.tecnm.mx", Role = UserRole.CareerHead, CareerId = (long?)7, FullName = "Ruth Margarita Martínez García", Title = "Ing." },
-            new { Email = "veronica.mv@monclova.tecnm.mx", Role = UserRole.CareerHead, CareerId = (long?)6, FullName = "Verónica Martínez Vela", Title = "Ing." },
-            new { Email = "rocio.mendoza@monclova.tecnm.mx", Role = UserRole.Vinculacion, CareerId = (long?)null, FullName = "Rocío del Carmen Mendoza Riojas", Title = "Lic." }
+            new { Email = "hector.gm@monclova.tecnm.mx", RoleCode = "jefecarrera", CareerId = (long?)1, FullName = "Héctor Aguilera Mancilla", Title = "Ing." },
+            new { Email = "maria.gp@monclova.tecnm.mx", RoleCode = "jefecarrera", CareerId = (long?)4, FullName = "María Antonieta García Plata", Title = "Ing." },
+            new { Email = "edith.ml@monclova.tecnm.mx", RoleCode = "jefecarrera", CareerId = (long?)2, FullName = "Edith Margoth Meléndez López", Title = "Ing." },
+            new { Email = "guillermo.rr@monclova.tecnm.mx", RoleCode = "jefecarrera", CareerId = (long?)5, FullName = "Guillermo Riojas Rodríguez", Title = "Ing." },
+            new { Email = "ruth.mg@monclova.tecnm.mx", RoleCode = "jefecarrera", CareerId = (long?)7, FullName = "Ruth Margarita Martínez García", Title = "Ing." },
+            new { Email = "veronica.mv@monclova.tecnm.mx", RoleCode = "jefecarrera", CareerId = (long?)6, FullName = "Verónica Martínez Vela", Title = "Ing." },
+            new { Email = "rocio.mendoza@monclova.tecnm.mx", RoleCode = "vinculacion", CareerId = (long?)null, FullName = "Rocío del Carmen Mendoza Riojas", Title = "Lic." }
         };
 
         foreach (var staff in institutionalStaff)
         {
-            var u = await db.Users.FirstOrDefaultAsync(x => x.Email == staff.Email);
-            if (u is null)
+            await EnsureRoleForEmailAsync(staff.Email, staff.RoleCode, false);
+            if (staff.CareerId.HasValue && !await db.CareerHeads.AnyAsync(ch => ch.Email.ToLower() == staff.Email))
             {
-                u = new User
+                db.CareerHeads.Add(new CareerHead
                 {
                     Email = staff.Email,
-
-                    Role = staff.Role,
-                    IsAdmin = false,
-                    IsActive = true,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                };
-                db.Users.Add(u);
-                await db.SaveChangesAsync();
-            }
-
-            if (staff.CareerId.HasValue)
-            {
-                var chProfile = await db.CareerHeads.FirstOrDefaultAsync(ch => ch.UserId == u.Id);
-                if (chProfile is null)
-                {
-                    db.CareerHeads.Add(new CareerHead
-                    {
-                        UserId = u.Id,
-                        CareerId = staff.CareerId.Value,
-                        FullName = staff.FullName,
-                        Title = staff.Title,
-                        IsActive = true,
-                        CreatedAt = DateTime.UtcNow,
-                        UpdatedAt = DateTime.UtcNow
-                    });
-                    await db.SaveChangesAsync();
-                }
-            }
-        }
-
-        // 6. Reconciliación idempotente de asignaciones rol-usuario
-        var allUsers = await db.Users.Where(u => u.IsActive).ToListAsync();
-
-        foreach (var user in allUsers)
-        {
-            var roleCode = user.Role switch
-            {
-                UserRole.Admin => "admin",
-                UserRole.Academic => "academico",
-                UserRole.Vinculacion => "vinculacion",
-                UserRole.Director => "director",
-                UserRole.Advisor => "advisor",
-                UserRole.CareerHead => "jefecarrera",
-                UserRole.Coordinator => "coordinadora",
-                _ => "student"
-            };
-
-            var role = existingRoles.FirstOrDefault(r => r.Code == roleCode);
-            if (role is null) continue;
-
-            if (!existingUserRoles.Any(ur => ur.UserId == user.Id && ur.RoleId == role.Id))
-            {
-                db.UserRoles.Add(new UserRoleAssignment
-                {
-                    UserId = user.Id,
-                    RoleId = role.Id,
+                    CareerId = staff.CareerId.Value,
+                    FullName = staff.FullName,
+                    Title = staff.Title,
                     IsActive = true,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow
                 });
             }
-        }
-
-        var superAdmin = allUsers.FirstOrDefault(u => u.Email == "admin@monclova.tecnm.mx");
-        if (superAdmin is not null && !superAdmin.IsAdmin)
-        {
-            superAdmin.IsAdmin = true;
-            superAdmin.UpdatedAt = DateTime.UtcNow;
         }
 
         await db.SaveChangesAsync();
@@ -728,13 +647,11 @@ public static class DbSeeder
                 ALTER TABLE companies ADD COLUMN IF NOT EXISTS company_size VARCHAR(50);
                 UPDATE companies SET company_size = 'Mediana' WHERE company_size IS NULL;
 
-                UPDATE users SET role = LOWER(role);
-                DELETE FROM advisors WHERE user_id IN (SELECT id FROM users WHERE role NOT IN ('advisor', 'academico'));
-                DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE role NOT IN ('student'));
-
                 CREATE TABLE IF NOT EXISTS career_heads (
                     id BIGSERIAL PRIMARY KEY,
-                    user_id BIGINT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    email VARCHAR(150) UNIQUE NOT NULL,
+                    login_control_user_id UUID UNIQUE NULL,
+                    employee_code VARCHAR(50) NULL,
                     career_id BIGINT NOT NULL,
                     full_name VARCHAR(150) NOT NULL,
                     title VARCHAR(50) NULL,
@@ -748,14 +665,8 @@ public static class DbSeeder
                     updated_by BIGINT NULL,
                     deleted_by BIGINT NULL
                 );
-                CREATE INDEX IF NOT EXISTS idx_career_heads_user_id ON career_heads(user_id);
                 CREATE INDEX IF NOT EXISTS idx_career_heads_career_id ON career_heads(career_id);
 
-                ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(100);
-                ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(100);
-                ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name_2 VARCHAR(100);
-                ALTER TABLE users ADD COLUMN IF NOT EXISTS control_number VARCHAR(20);
-                ALTER TABLE users ADD COLUMN IF NOT EXISTS career_id BIGINT;
                 ALTER TABLE student_blocks ADD COLUMN IF NOT EXISTS created_by BIGINT NULL;
                 ALTER TABLE student_blocks ADD COLUMN IF NOT EXISTS updated_by BIGINT NULL;
                 ALTER TABLE student_blocks ADD COLUMN IF NOT EXISTS is_visible BOOLEAN NOT NULL DEFAULT TRUE;
@@ -763,7 +674,8 @@ public static class DbSeeder
 
                 CREATE TABLE IF NOT EXISTS user_careers (
                     id BIGSERIAL PRIMARY KEY,
-                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    email VARCHAR(150) NOT NULL,
+                    login_control_user_id UUID NULL,
                     career_id BIGINT NOT NULL REFERENCES careers(id) ON DELETE CASCADE,
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
@@ -774,9 +686,9 @@ public static class DbSeeder
                     created_by BIGINT NULL,
                     updated_by BIGINT NULL,
                     deleted_by BIGINT NULL,
-                    CONSTRAINT uq_user_careers UNIQUE (user_id, career_id)
+                    CONSTRAINT uq_user_careers UNIQUE (email, career_id)
                 );
-                CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+                CREATE INDEX IF NOT EXISTS ix_user_careers_email ON user_careers(email);
                 CREATE INDEX IF NOT EXISTS ix_user_careers_career_id ON user_careers(career_id);
 
                 CREATE TABLE IF NOT EXISTS notifications (
@@ -787,9 +699,9 @@ public static class DbSeeder
                     target_roles VARCHAR(255) NOT NULL,
                     career_id BIGINT NULL REFERENCES careers(id) ON DELETE SET NULL,
                     residency_modality VARCHAR(100) NULL,
-                    sender_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                    sender_email VARCHAR(150) NOT NULL,
                     type VARCHAR(50) NOT NULL DEFAULT 'manual',
-                    target_user_id BIGINT NULL REFERENCES users(id) ON DELETE SET NULL,
+                    target_email VARCHAR(150) NULL,
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
                     display_order INT NOT NULL DEFAULT 0,
@@ -800,21 +712,40 @@ public static class DbSeeder
                     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     deleted_at TIMESTAMP WITH TIME ZONE NULL
                 );
-                ALTER TABLE notifications ADD COLUMN IF NOT EXISTS target_user_id BIGINT NULL REFERENCES users(id) ON DELETE SET NULL;
                 CREATE INDEX IF NOT EXISTS ix_notifications_expires_at ON notifications(expires_at);
                 CREATE INDEX IF NOT EXISTS ix_notifications_type ON notifications(type);
-                CREATE INDEX IF NOT EXISTS ix_notifications_target_user_id ON notifications(target_user_id);
 
                 CREATE TABLE IF NOT EXISTS user_notification_reads (
                     id BIGSERIAL PRIMARY KEY,
                     notification_id BIGINT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    user_email VARCHAR(150) NOT NULL,
                     read_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    CONSTRAINT uq_user_notification_reads UNIQUE (user_id, notification_id)
+                    CONSTRAINT uq_user_notification_reads UNIQUE (user_email, notification_id)
                 );
-                CREATE INDEX IF NOT EXISTS ix_user_notification_reads_user_id ON user_notification_reads(user_id);
+                CREATE INDEX IF NOT EXISTS ix_user_notification_reads_email ON user_notification_reads(user_email);
 
-                UPDATE users u SET first_name = s.first_name, last_name = s.last_name_1, last_name_2 = s.last_name_2, control_number = s.control_number, career_id = s.career_id FROM students s WHERE s.user_id = u.id AND u.first_name IS NULL;
+                CREATE TABLE IF NOT EXISTS official_templates (
+                    id BIGSERIAL PRIMARY KEY,
+                    code VARCHAR(50) NOT NULL,
+                    name VARCHAR(200) NOT NULL,
+                    description TEXT NULL,
+                    category VARCHAR(100) NOT NULL DEFAULT 'General',
+                    current_version INT NOT NULL DEFAULT 1,
+                    current_file_name VARCHAR(255) NOT NULL,
+                    current_file_path VARCHAR(500) NOT NULL,
+                    current_file_size BIGINT NOT NULL DEFAULT 0,
+                    current_content_type VARCHAR(100) NOT NULL DEFAULT 'application/pdf',
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    is_visible BOOLEAN NOT NULL DEFAULT TRUE,
+                    display_order INT NOT NULL DEFAULT 0,
+                    created_by BIGINT NULL,
+                    updated_by BIGINT NULL,
+                    deleted_by BIGINT NULL,
+                    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    deleted_at TIMESTAMP WITH TIME ZONE NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_official_templates_code ON official_templates(code);
             END $$;
         ";
         try
@@ -835,29 +766,37 @@ public static class DbSeeder
             @"CREATE VIEW vw_search_students AS
             SELECT 
                 s.id AS id,
-                s.user_id AS user_id,
+                s.id AS user_id,
                 s.control_number AS control_number,
                 CONCAT(s.first_name, ' ', s.last_name_1, COALESCE(' ' || s.last_name_2, '')) AS full_name,
-                COALESCE(u.email, '') AS email,
+                s.email AS email,
                 s.career_id AS career_id,
                 s.is_active AS is_active
-            FROM students s
-            LEFT JOIN users u ON s.user_id = u.id
-            WHERE u.role IS NULL OR u.role IN ('student', 'Student');",
+            FROM students s;",
 
             "DROP VIEW IF EXISTS vw_search_users CASCADE;",
             @"CREATE VIEW vw_search_users AS
-            SELECT 
-                u.id AS id,
-                u.id AS user_id,
-                COALESCE(u.control_number, '') AS control_number,
-                TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''), COALESCE(' ' || u.last_name_2, ''))) AS full_name,
-                COALESCE(u.email, '') AS email,
-                u.role::text AS role,
-                COALESCE(c.name, '') AS career_name,
-                u.is_active AS is_active
-            FROM users u
-            LEFT JOIN careers c ON u.career_id = c.id;",
+            SELECT
+                MIN(ur.id) AS id,
+                MIN(ur.id) AS user_id,
+                COALESCE(MAX(s.control_number), MAX(a.employee_code), MAX(ch.employee_code), '') AS control_number,
+                COALESCE(
+                    NULLIF(MAX(CONCAT(s.first_name, ' ', s.last_name_1, COALESCE(' ' || s.last_name_2, ''))), ''),
+                    NULLIF(MAX(a.full_name), ''),
+                    NULLIF(MAX(ch.full_name), ''),
+                    ur.email
+                ) AS full_name,
+                ur.email AS email,
+                STRING_AGG(DISTINCT r.code, ',') AS role,
+                COALESCE(MAX(c.name), '') AS career_name,
+                BOOL_OR(ur.is_active) AS is_active
+            FROM user_roles ur
+            JOIN roles r ON ur.role_id = r.id
+            LEFT JOIN students s ON LOWER(s.email) = LOWER(ur.email)
+            LEFT JOIN advisors a ON LOWER(a.email) = LOWER(ur.email)
+            LEFT JOIN career_heads ch ON LOWER(ch.email) = LOWER(ur.email)
+            LEFT JOIN careers c ON c.id = COALESCE(s.career_id, ch.career_id, a.department_id)
+            GROUP BY ur.email;",
 
             "DROP VIEW IF EXISTS vw_search_advisors CASCADE;",
             @"CREATE VIEW vw_search_advisors AS
@@ -865,14 +804,13 @@ public static class DbSeeder
                 a.id AS id,
                 a.full_name AS full_name,
                 COALESCE(a.title, '') AS title,
+                COALESCE(a.employee_code, '') AS employee_code,
                 a.advisor_type::text AS advisor_type,
                 a.department_id AS department_id,
-                COALESCE(u.email, '') AS email,
+                a.email AS email,
                 (SELECT COUNT(*)::int FROM students s WHERE s.advisor_id = a.id AND s.is_active = true) AS assigned_students_count,
                 a.is_active AS is_active
-            FROM advisors a
-            LEFT JOIN users u ON a.user_id = u.id
-            WHERE u.role IS NULL OR u.role IN ('advisor', 'academico', 'Advisor', 'Academic');",
+            FROM advisors a;",
 
             "DROP VIEW IF EXISTS vw_search_projects CASCADE;",
             @"CREATE VIEW vw_search_projects AS
@@ -908,7 +846,66 @@ public static class DbSeeder
                 COALESCE(c.state, '') AS state,
                 c.has_agreement AS has_agreement,
                 c.is_active AS is_active
-            FROM companies c;"
+            FROM companies c;",
+
+            "DROP VIEW IF EXISTS vw_search_careers CASCADE;",
+            @"CREATE OR REPLACE VIEW vw_search_careers AS
+            SELECT
+                c.id AS id,
+                c.code AS code,
+                COALESCE(c.acronym, '') AS acronym,
+                c.name AS name,
+                c.is_active AS is_active
+            FROM careers c;",
+
+            "DROP VIEW IF EXISTS vw_search_roles CASCADE;",
+            @"CREATE OR REPLACE VIEW vw_search_roles AS
+            SELECT
+                r.id AS id,
+                r.code AS code,
+                r.name AS name,
+                COALESCE(r.description, '') AS description,
+                r.is_active AS is_active
+            FROM roles r;",
+
+            "DROP VIEW IF EXISTS vw_search_official_templates CASCADE;",
+            @"CREATE OR REPLACE VIEW vw_search_official_templates AS
+            SELECT
+                t.id AS id,
+                t.code AS code,
+                t.name AS name,
+                COALESCE(t.category, '') AS category,
+                COALESCE(t.description, '') AS description,
+                t.is_active AS is_active
+            FROM official_templates t;",
+
+            "DROP VIEW IF EXISTS vw_search_documents CASCADE;",
+            @"CREATE OR REPLACE VIEW vw_search_documents AS
+            SELECT
+                d.id AS id,
+                d.file_name AS file_name,
+                d.document_type::text AS document_type,
+                d.status::text AS status,
+                CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
+                COALESCE(s.control_number, '') AS control_number,
+                COALESCE(p.advisor_id, s.advisor_id) AS advisor_id,
+                s.career_id AS career_id,
+                d.is_active AS is_active
+            FROM documents d
+            LEFT JOIN projects p ON d.project_id = p.id
+            LEFT JOIN students s ON p.student_id = s.id;",
+
+            "DROP VIEW IF EXISTS vw_search_notifications CASCADE;",
+            @"CREATE OR REPLACE VIEW vw_search_notifications AS
+            SELECT
+                n.id AS id,
+                n.title AS title,
+                COALESCE(n.description, '') AS description,
+                COALESCE(n.target_roles, '') AS target_roles,
+                n.type::text AS type,
+                n.career_id AS career_id,
+                n.is_active AS is_active
+            FROM notifications n;"
         };
 
         try
@@ -932,29 +929,18 @@ public static class DbSeeder
     {
         var roles = await db.Roles.ToListAsync();
 
-        var studentUser = await db.Users.FirstOrDefaultAsync(u => u.Email == "juan.perez@monclova.tecnm.mx");
-        if (studentUser is null)
+        const string demoStudentEmail = "juan.perez@monclova.tecnm.mx";
+        if (!await db.Students.AnyAsync(s => s.Email.ToLower() == demoStudentEmail))
         {
-            studentUser = new User
-            {
-                Email = "juan.perez@monclova.tecnm.mx",
-
-                Role = UserRole.Student,
-                IsAdmin = false,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            db.Users.Add(studentUser);
-            await db.SaveChangesAsync();
-
             var studentRole = roles.First(r => r.Code == "student");
-            db.UserRoles.Add(new UserRoleAssignment { UserId = studentUser.Id, RoleId = studentRole.Id, IsActive = true });
-            await db.SaveChangesAsync();
-
-            var studentProfile = new Student
+            if (!await db.UserRoles.AnyAsync(ur => ur.Email.ToLower() == demoStudentEmail && ur.RoleId == studentRole.Id))
             {
-                UserId = studentUser.Id,
+                db.UserRoles.Add(new UserRoleAssignment { Email = demoStudentEmail, RoleId = studentRole.Id, IsActive = true });
+            }
+
+            db.Students.Add(new Student
+            {
+                Email = demoStudentEmail,
                 ControlNumber = "20680123",
                 FirstName = "Juan",
                 LastName = "Pérez",
@@ -965,34 +951,22 @@ public static class DbSeeder
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
-            };
-            db.Students.Add(studentProfile);
+            });
             await db.SaveChangesAsync();
         }
 
-        var advisorUser = await db.Users.FirstOrDefaultAsync(u => u.Email == "fernando.rivera@monclova.tecnm.mx");
-        if (advisorUser is null)
+        const string demoAdvisorEmail = "fernando.rivera@monclova.tecnm.mx";
+        if (!await db.Advisors.AnyAsync(a => a.Email.ToLower() == demoAdvisorEmail))
         {
-            advisorUser = new User
-            {
-                Email = "fernando.rivera@monclova.tecnm.mx",
-
-                Role = UserRole.Advisor,
-                IsAdmin = false,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            db.Users.Add(advisorUser);
-            await db.SaveChangesAsync();
-
             var advisorRole = roles.First(r => r.Code == "advisor");
-            db.UserRoles.Add(new UserRoleAssignment { UserId = advisorUser.Id, RoleId = advisorRole.Id, IsActive = true });
-            await db.SaveChangesAsync();
-
-            var advisorProfile = new Advisor
+            if (!await db.UserRoles.AnyAsync(ur => ur.Email.ToLower() == demoAdvisorEmail && ur.RoleId == advisorRole.Id))
             {
-                UserId = advisorUser.Id,
+                db.UserRoles.Add(new UserRoleAssignment { Email = demoAdvisorEmail, RoleId = advisorRole.Id, IsActive = true });
+            }
+
+            db.Advisors.Add(new Advisor
+            {
+                Email = demoAdvisorEmail,
                 Title = "M.C.",
                 FullName = "Fernando Rivera López",
                 DepartmentId = 1,
@@ -1000,8 +974,7 @@ public static class DbSeeder
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
-            };
-            db.Advisors.Add(advisorProfile);
+            });
             await db.SaveChangesAsync();
         }
 
@@ -1015,7 +988,7 @@ public static class DbSeeder
                 changesMade = true;
             }
         }
-        var alanAdvisor = await db.Advisors.Include(a => a.User).FirstOrDefaultAsync(a => a.User != null && a.User.Email == "botello123@monclova.tecnm.mx");
+        var alanAdvisor = await db.Advisors.FirstOrDefaultAsync(a => a.Email.ToLower() == "botello123@monclova.tecnm.mx");
         if (alanAdvisor != null && alanAdvisor.DepartmentId != 4)
         {
             alanAdvisor.DepartmentId = 4;
@@ -1026,40 +999,25 @@ public static class DbSeeder
             await db.SaveChangesAsync();
         }
 
-        var jefeUser = await db.Users.FirstOrDefaultAsync(u => u.Email == "jefe.sistemas@monclova.tecnm.mx");
-        if (jefeUser is null)
+        const string demoJefeEmail = "jefe.sistemas@monclova.tecnm.mx";
+        if (!await db.CareerHeads.AnyAsync(ch => ch.Email.ToLower() == demoJefeEmail))
         {
-            jefeUser = new User
-            {
-                Email = "jefe.sistemas@monclova.tecnm.mx",
-
-                Role = UserRole.CareerHead,
-                IsAdmin = false,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            db.Users.Add(jefeUser);
-            await db.SaveChangesAsync();
-
             var jefeRole = roles.FirstOrDefault(r => r.Code == "jefecarrera");
-            if (jefeRole != null)
+            if (jefeRole != null && !await db.UserRoles.AnyAsync(ur => ur.Email.ToLower() == demoJefeEmail && ur.RoleId == jefeRole.Id))
             {
-                db.UserRoles.Add(new UserRoleAssignment { UserId = jefeUser.Id, RoleId = jefeRole.Id, IsActive = true });
-                await db.SaveChangesAsync();
+                db.UserRoles.Add(new UserRoleAssignment { Email = demoJefeEmail, RoleId = jefeRole.Id, IsActive = true });
             }
 
-            var careerHeadProfile = new CareerHead
+            db.CareerHeads.Add(new CareerHead
             {
-                UserId = jefeUser.Id,
+                Email = demoJefeEmail,
                 Title = "Ing.",
                 FullName = "Coordinador de Energías Renovables",
                 CareerId = 4, // IER
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
-            };
-            db.CareerHeads.Add(careerHeadProfile);
+            });
             await db.SaveChangesAsync();
         }
 

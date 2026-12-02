@@ -26,8 +26,9 @@ public class StudentBlockConfiguration : IEntityTypeConfiguration<StudentBlock>
             .HasMaxLength(500)
             .IsRequired();
 
-        builder.Property(b => b.BlockedBy)
-            .HasColumnName("blocked_by")
+        builder.Property(b => b.BlockedByEmail)
+            .HasColumnName("blocked_by_email")
+            .HasMaxLength(150)
             .IsRequired();
 
         builder.Property(b => b.BlockedAt)
@@ -42,8 +43,9 @@ public class StudentBlockConfiguration : IEntityTypeConfiguration<StudentBlock>
         builder.Property(b => b.UnblockedAt)
             .HasColumnName("unblocked_at");
 
-        builder.Property(b => b.UnblockedBy)
-            .HasColumnName("unblocked_by");
+        builder.Property(b => b.UnblockedByEmail)
+            .HasColumnName("unblocked_by_email")
+            .HasMaxLength(150);
 
         builder.Property(b => b.CreatedAt)
             .HasColumnName("created_at")
@@ -79,15 +81,5 @@ public class StudentBlockConfiguration : IEntityTypeConfiguration<StudentBlock>
             .WithMany(s => s.Blocks)
             .HasForeignKey(b => b.StudentId)
             .OnDelete(DeleteBehavior.Cascade);
-
-        builder.HasOne(b => b.BlockedByUser)
-            .WithMany()
-            .HasForeignKey(b => b.BlockedBy)
-            .OnDelete(DeleteBehavior.Restrict);
-
-        builder.HasOne(b => b.UnblockedByUser)
-            .WithMany()
-            .HasForeignKey(b => b.UnblockedBy)
-            .OnDelete(DeleteBehavior.Restrict);
     }
 }

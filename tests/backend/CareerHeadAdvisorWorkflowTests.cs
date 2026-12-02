@@ -26,23 +26,11 @@ public class CareerHeadAdvisorWorkflowTests
     public async Task EnsureCareerHeadProfile_AutomaticallySynchronizes_AdvisorRecord()
     {
         using var db = CreateInMemoryDbContext();
-
-        var user = new User
-        {
-            Email = "jefe.sistemas@tecnm.mx",
-            FirstName = "Jefe",
-            LastName = "Sistemas",
-            Role = UserRole.CareerHead,
-            CareerId = 1,
-            IsActive = true
-        };
-        db.Users.Add(user);
-        await db.SaveChangesAsync();
+        const string email = "jefe.sistemas@tecnm.mx";
 
         var roleRepo = new RoleRepository(db);
         await roleRepo.EnsureCareerHeadProfileAsync(
-            user.Id,
-            user.Email,
+            email,
             "Ing. Jefe Carrera Sistemas",
             "Ing.",
             1,
@@ -50,7 +38,7 @@ public class CareerHeadAdvisorWorkflowTests
             null
         );
 
-        var advisor = await db.Advisors.FirstOrDefaultAsync(a => a.UserId == user.Id);
+        var advisor = await db.Advisors.FirstOrDefaultAsync(a => a.Email == email);
         Assert.NotNull(advisor);
         Assert.Equal("Ing. Jefe Carrera Sistemas", advisor.FullName);
         Assert.Equal(AdvisorType.Internal, advisor.AdvisorType);
@@ -61,22 +49,11 @@ public class CareerHeadAdvisorWorkflowTests
     public async Task CleanupProfilesForUser_PreservesAdvisorRecord_ForCareerHead()
     {
         using var db = CreateInMemoryDbContext();
-
-        var user = new User
-        {
-            Email = "jefe.industrial@tecnm.mx",
-            FirstName = "Jefa",
-            LastName = "Industrial",
-            Role = UserRole.CareerHead,
-            CareerId = 2,
-            IsActive = true
-        };
-        db.Users.Add(user);
-        await db.SaveChangesAsync();
+        const string email = "jefe.industrial@tecnm.mx";
 
         var advisor = new Advisor
         {
-            UserId = user.Id,
+            Email = email,
             FullName = "Mtra. Jefa Industrial",
             AdvisorType = AdvisorType.Internal,
             IsActive = true
@@ -85,9 +62,9 @@ public class CareerHeadAdvisorWorkflowTests
         await db.SaveChangesAsync();
 
         var roleRepo = new RoleRepository(db);
-        await roleRepo.CleanupProfilesForUserAsync(user.Id, UserRole.CareerHead);
+        await roleRepo.CleanupProfilesForEmailAsync(email, UserRole.CareerHead);
 
-        var existingAdvisor = await db.Advisors.FirstOrDefaultAsync(a => a.UserId == user.Id);
+        var existingAdvisor = await db.Advisors.FirstOrDefaultAsync(a => a.Email == email);
         Assert.NotNull(existingAdvisor);
         Assert.True(existingAdvisor.IsActive);
     }
@@ -96,20 +73,11 @@ public class CareerHeadAdvisorWorkflowTests
     public async Task StudentRepository_AllowsCareerHeadToRetrieveAdvisedStudent_FromAnotherCareer()
     {
         using var db = CreateInMemoryDbContext();
-
-        var chUser = new User
-        {
-            Email = "jefe.electronica@tecnm.mx",
-            Role = UserRole.CareerHead,
-            CareerId = 1,
-            IsActive = true
-        };
-        db.Users.Add(chUser);
-        await db.SaveChangesAsync();
+        const string chEmail = "jefe.electronica@tecnm.mx";
 
         var chAdvisor = new Advisor
         {
-            UserId = chUser.Id,
+            Email = chEmail,
             FullName = "Jefe Asesor",
             AdvisorType = AdvisorType.Internal,
             IsActive = true
@@ -117,19 +85,10 @@ public class CareerHeadAdvisorWorkflowTests
         db.Advisors.Add(chAdvisor);
         await db.SaveChangesAsync();
 
-        var studentUser = new User
-        {
-            Email = "alumno.mecanica@tecnm.mx",
-            Role = UserRole.Student,
-            IsActive = true
-        };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
         // Estudiante de carrera 2 (Mecánica), pero asesorado por Jefe de carrera 1
         var student = new Student
         {
-            UserId = studentUser.Id,
+            Email = "alumno.mecanica@tecnm.mx",
             ControlNumber = "2026MEC001",
             FirstName = "Carlos",
             LastName = "Mecánico",
@@ -141,7 +100,8 @@ public class CareerHeadAdvisorWorkflowTests
         await db.SaveChangesAsync();
 
         var mockCurrentUser = new Mock<ICurrentUserService>();
-        mockCurrentUser.Setup(u => u.UserId).Returns(chUser.Id);
+        mockCurrentUser.Setup(u => u.UserId).Returns(chAdvisor.Id);
+        mockCurrentUser.Setup(u => u.Email).Returns(chEmail);
         mockCurrentUser.Setup(u => u.Role).Returns(UserRole.CareerHead);
         mockCurrentUser.Setup(u => u.CareerId).Returns(1); // Carrera 1
 
@@ -156,20 +116,11 @@ public class CareerHeadAdvisorWorkflowTests
     public async Task CareerHead_CanGradeEvaluation_ForAdvisedStudentOfAnotherCareer()
     {
         using var db = CreateInMemoryDbContext();
-
-        var chUser = new User
-        {
-            Email = "jefe.quimica@tecnm.mx",
-            Role = UserRole.CareerHead,
-            CareerId = 1,
-            IsActive = true
-        };
-        db.Users.Add(chUser);
-        await db.SaveChangesAsync();
+        const string chEmail = "jefe.quimica@tecnm.mx";
 
         var chAdvisor = new Advisor
         {
-            UserId = chUser.Id,
+            Email = chEmail,
             FullName = "Dra. Jefa Asesora",
             AdvisorType = AdvisorType.Internal,
             IsActive = true
@@ -177,18 +128,9 @@ public class CareerHeadAdvisorWorkflowTests
         db.Advisors.Add(chAdvisor);
         await db.SaveChangesAsync();
 
-        var studentUser = new User
-        {
-            Email = "alumno.sistemas@tecnm.mx",
-            Role = UserRole.Student,
-            IsActive = true
-        };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
         var student = new Student
         {
-            UserId = studentUser.Id,
+            Email = "alumno.sistemas@tecnm.mx",
             ControlNumber = "2026SIS005",
             FirstName = "Laura",
             LastName = "Sistemas",
@@ -212,7 +154,8 @@ public class CareerHeadAdvisorWorkflowTests
         await db.SaveChangesAsync();
 
         var mockCurrentUser = new Mock<ICurrentUserService>();
-        mockCurrentUser.Setup(u => u.UserId).Returns(chUser.Id);
+        mockCurrentUser.Setup(u => u.UserId).Returns(chAdvisor.Id);
+        mockCurrentUser.Setup(u => u.Email).Returns(chEmail);
         mockCurrentUser.Setup(u => u.Role).Returns(UserRole.CareerHead);
         mockCurrentUser.Setup(u => u.IsInRole(UserRole.CareerHead)).Returns(true);
         mockCurrentUser.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(false);
@@ -223,7 +166,7 @@ public class CareerHeadAdvisorWorkflowTests
             .ReturnsAsync((Evaluation e) => e);
 
         var mockAdvisorRepo = new Mock<IAdvisorRepository>();
-        mockAdvisorRepo.Setup(r => r.GetByUserIdAsync(chUser.Id)).ReturnsAsync(chAdvisor);
+        mockAdvisorRepo.Setup(r => r.GetByEmailAsync(chEmail)).ReturnsAsync(chAdvisor);
 
         var mockProjectRepo = new Mock<IProjectRepository>();
         mockProjectRepo.Setup(r => r.GetByIdAsync(project.Id)).ReturnsAsync(project);
@@ -240,8 +183,7 @@ public class CareerHeadAdvisorWorkflowTests
             mockProjectRepo.Object,
             mockNotification.Object,
             mockEmailQueue.Object,
-            mockEmailTemplate.Object,
-            db);
+            mockEmailTemplate.Object);
 
         var dto = new GradeEvaluationDto(
             project.Id,

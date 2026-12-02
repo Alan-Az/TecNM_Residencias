@@ -2,6 +2,11 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 
+function createValidToken() {
+  const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))
+  return `header.${payload}.signature`
+}
+
 describe('auth.js Store', () => {
   beforeEach(() => {
     sessionStorage.clear()
@@ -19,7 +24,7 @@ describe('auth.js Store', () => {
 
   it('computes roles and isAdmin correctly for admin user', () => {
     const auth = useAuthStore()
-    auth.token = 'fake-jwt-token'
+    auth.token = createValidToken()
     auth.user = {
       id: 1,
       fullName: 'Administrador General',
@@ -40,7 +45,7 @@ describe('auth.js Store', () => {
 
   it('computes student role and helpers correctly', () => {
     const auth = useAuthStore()
-    auth.token = 'fake-jwt-token'
+    auth.token = createValidToken()
     auth.user = {
       id: 20,
       fullName: 'Juan Perez',
@@ -62,7 +67,7 @@ describe('auth.js Store', () => {
 
   it('computes advisor role and advisor ID correctly', () => {
     const auth = useAuthStore()
-    auth.token = 'fake-jwt-token'
+    auth.token = createValidToken()
     auth.user = {
       id: 15,
       fullName: 'Dr. Fernando Rivera',
@@ -80,7 +85,7 @@ describe('auth.js Store', () => {
 
   it('computes readOnly correctly for director and coordinator', () => {
     const auth = useAuthStore()
-    auth.token = 'fake-jwt-token'
+    auth.token = createValidToken()
     auth.user = {
       id: 5,
       role: 'director',
@@ -98,7 +103,7 @@ describe('auth.js Store', () => {
 
   it('verifies default role permissions for vinculacion', () => {
     const auth = useAuthStore()
-    auth.token = 'fake-jwt-token'
+    auth.token = createValidToken()
     auth.user = {
       id: 7,
       role: 'vinculacion',

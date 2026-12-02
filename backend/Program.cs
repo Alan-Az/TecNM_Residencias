@@ -55,7 +55,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSignalR();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? new[] { "http://localhost:5085", "http://localhost:8080", "http://residencias.tecnm-monclova.local" };
+    ?? new[] { "http://localhost:5085", "http://localhost:8080", "https://localhost:8443", "http://residencias.tecnm-monclova.local", "https://residencias.tecnm-monclova.local", "https://residencias.tecnm-monclova.local:8443" };
 
 builder.Services.AddCors(options =>
 {
@@ -79,6 +79,13 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) =>
     options.UseNpgsql(
         builder.Configuration.GetConnectionString("DefaultConnection"))
            .AddInterceptors(sp.GetRequiredService<AuditSessionInterceptor>()));
+
+var readReplicaConn = builder.Configuration.GetConnectionString("ReadReplicaConnection");
+builder.Services.AddDbContext<AppReadDbContext>(options =>
+    options.UseNpgsql(
+        !string.IsNullOrWhiteSpace(readReplicaConn)
+            ? readReplicaConn
+            : builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddAuthentication(options =>
 {
@@ -131,8 +138,13 @@ builder.Services.AddScoped<IAuthRepository, AuthRepository>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IRoleService, RoleService>();
+builder.Services.AddHttpClient("ExternalModules", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
 builder.Services.AddScoped<IStudentRepository, StudentRepository>();
 builder.Services.AddScoped<IStudentService, StudentService>();
+builder.Services.AddScoped<IExternalRequirementsService, ExternalRequirementsService>();
 builder.Services.AddScoped<IAdvisorRepository, AdvisorRepository>();
 builder.Services.AddScoped<IAdvisorService, AdvisorService>();
 builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
@@ -182,6 +194,26 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
 
+// Healthcheck anónimo para Docker Compose y balanceador Nginx (IFE-1014 / IFH-1002)
+app.MapGet("/api/v1/health", async (AppDbContext db, AppReadDbContext readDb, CancellationToken ct) =>
+{
+    var primaryOk = false;
+    var replicaOk = false;
+    try { primaryOk = await db.Database.CanConnectAsync(ct); } catch { }
+    try { replicaOk = await readDb.Database.CanConnectAsync(ct); } catch { }
+
+    var payload = new
+    {
+        status = primaryOk ? "healthy" : "unhealthy",
+        instance = Environment.MachineName,
+        primaryDb = primaryOk,
+        readReplica = replicaOk,
+        timestamp = DateTimeOffset.UtcNow
+    };
+
+    return primaryOk ? Results.Ok(payload) : Results.Json(payload, statusCode: 503);
+}).AllowAnonymous();
+
 // Endpoint OpenAPI 3.0 dinámico sin dependencias externas (IFF-1019)
 app.MapGet("/api/v1/openapi.json", (Microsoft.AspNetCore.Mvc.ApiExplorer.IApiDescriptionGroupCollectionProvider apiExplorer) =>
 {
@@ -197,15 +229,58 @@ app.MapGet("/api/v1/openapi.json", (Microsoft.AspNetCore.Mvc.ApiExplorer.IApiDes
                 methods = new Dictionary<string, object>();
                 paths[route] = methods;
             }
-            methods[method] = new
-            {
-                summary = desc.ActionDescriptor.DisplayName,
-                tags = new[] { desc.ActionDescriptor.RouteValues.TryGetValue("controller", out var c) ? c : "API" },
-                responses = new Dictionary<string, object>
+
+            var parameters = desc.ParameterDescriptions
+                .Where(p => p.Source == Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Path ||
+                            p.Source == Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Query)
+                .Select(p => new
                 {
-                    ["200"] = new { description = "OK" }
+                    name = p.Name,
+                    @in = p.Source == Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Path ? "path" : "query",
+                    required = p.Source == Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Path || p.IsRequired,
+                    schema = new { type = p.Type?.Name.ToLowerInvariant() ?? "string" }
+                })
+                .ToList();
+
+            var bodyParam = desc.ParameterDescriptions
+                .FirstOrDefault(p => p.Source == Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Body);
+
+            var op = new Dictionary<string, object>
+            {
+                ["summary"] = desc.ActionDescriptor.DisplayName ?? route,
+                ["tags"] = new[] { desc.ActionDescriptor.RouteValues.TryGetValue("controller", out var c) ? c : "API" },
+                ["parameters"] = parameters,
+                ["responses"] = new Dictionary<string, object>
+                {
+                    ["200"] = new { description = "OK" },
+                    ["401"] = new { description = "No autenticado" },
+                    ["403"] = new { description = "Sin permisos" }
                 }
             };
+
+            if (bodyParam != null)
+            {
+                var props = bodyParam.Type?
+                    .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    .ToDictionary(
+                        prop => char.ToLowerInvariant(prop.Name[0]) + prop.Name[1..],
+                        prop => (object)new { type = prop.PropertyType.Name.ToLowerInvariant() })
+                    ?? new Dictionary<string, object>();
+
+                op["requestBody"] = new
+                {
+                    required = true,
+                    content = new Dictionary<string, object>
+                    {
+                        ["application/json"] = new
+                        {
+                            schema = new { type = "object", properties = props }
+                        }
+                    }
+                };
+            }
+
+            methods[method] = op;
         }
     }
 
@@ -217,9 +292,73 @@ app.MapGet("/api/v1/openapi.json", (Microsoft.AspNetCore.Mvc.ApiExplorer.IApiDes
             title = "TecNM Campus Monclova - API de Residencias Profesionales",
             version = "v2.0"
         },
+        components = new
+        {
+            securitySchemes = new Dictionary<string, object>
+            {
+                ["Bearer"] = new { type = "http", scheme = "bearer", bearerFormat = "JWT" }
+            }
+        },
+        security = new[] { new Dictionary<string, string[]> { ["Bearer"] = Array.Empty<string>() } },
         paths
     });
-});
+}).AllowAnonymous();
+
+app.MapGet("/api/docs", () => Results.Content("""
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>TecNM Residencias - Documentación OpenAPI</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+    header { background: #1B396A; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #C5A059; }
+    main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+    .toolbar { display: flex; gap: 12px; margin-bottom: 16px; }
+    input { flex: 1; padding: 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 12px; text-transform: uppercase; margin-right: 8px; background: #244B88; }
+    code { color: #93c5fd; }
+    pre { background: #0b1220; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>TecNM Campus Monclova</strong> — API Residencias Profesionales (OpenAPI 3.0)</div>
+    <a href="/api/v1/openapi.json" style="color:#C5A059">openapi.json</a>
+  </header>
+  <main>
+    <div class="toolbar">
+      <input id="filter" placeholder="Filtrar rutas o controladores..." />
+      <input id="token" placeholder="Bearer JWT (opcional para probar GET)" />
+    </div>
+    <div id="list">Cargando especificación OpenAPI...</div>
+  </main>
+  <script>
+    let spec = null;
+    async function load() {
+      const res = await fetch('/api/v1/openapi.json');
+      spec = await res.json();
+      render();
+    }
+    function render() {
+      const q = document.getElementById('filter').value.toLowerCase();
+      const out = [];
+      for (const [path, methods] of Object.entries(spec.paths || {})) {
+        for (const [method, op] of Object.entries(methods)) {
+          const tag = (op.tags || ['API'])[0];
+          if (q && !path.toLowerCase().includes(q) && !tag.toLowerCase().includes(q)) continue;
+          out.push(`<div class="card"><div><span class="badge">${method}</span><code>${path}</code> <small>(${tag})</small></div></div>`);
+        }
+      }
+      document.getElementById('list').innerHTML = out.join('') || '<p>Sin coincidencias.</p>';
+    }
+    document.getElementById('filter').addEventListener('input', render);
+    load();
+  </script>
+</body>
+</html>
+""", "text/html; charset=utf-8")).AllowAnonymous();
 
 using (var scope = app.Services.CreateScope())
 {

@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAudit } from '@/composables/useAudit'
 import { useConfirm } from '@/composables/useConfirm'
 import apiClient from '@/services/api'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmModal from '@/components/common/TecnmModal.vue'
@@ -61,10 +62,16 @@ const totalInactive = computed(() => templates.value.filter((t) => !t.isActive).
 async function loadTemplates() {
   isLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('OFFICIAL_TEMPLATES', searchTerm.value, authStore.isAdmin ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      templates.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      search: searchTerm.value.trim() || undefined,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       category: categoryFilter.value !== 'all' ? categoryFilter.value : undefined,
     }
 
@@ -85,10 +92,16 @@ async function loadTemplates() {
     } else if (authStore.isAdmin && statusFilter.value === 'active') {
       items = items.filter((t) => t.isActive)
     }
-
-    templates.value = items
-    totalCount.value = data.totalCount || 0
-    totalPages.value = data.totalPages || 0
+    if (matchedIds) {
+      items = items.filter((t) => matchedIds.has(Number(t.id)))
+      templates.value = items
+      totalCount.value = items.length
+      totalPages.value = 1
+    } else {
+      templates.value = items
+      totalCount.value = data.totalCount || 0
+      totalPages.value = data.totalPages || 0
+    }
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al cargar los formatos oficiales.', 'danger')
   } finally {

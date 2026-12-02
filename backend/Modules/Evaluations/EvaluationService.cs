@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Advisors;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
@@ -17,7 +16,6 @@ public class EvaluationService : IEvaluationService
     private readonly INotificationService _notificationService;
     private readonly IEmailQueue _emailQueue;
     private readonly IEmailTemplateService _emailTemplateService;
-    private readonly AppDbContext _context;
 
     public EvaluationService(
         IEvaluationRepository repository,
@@ -26,8 +24,7 @@ public class EvaluationService : IEvaluationService
         IProjectRepository projectRepository,
         INotificationService notificationService,
         IEmailQueue emailQueue,
-        IEmailTemplateService emailTemplateService,
-        AppDbContext context)
+        IEmailTemplateService emailTemplateService)
     {
         _repository = repository;
         _currentUser = currentUser;
@@ -36,13 +33,12 @@ public class EvaluationService : IEvaluationService
         _notificationService = notificationService;
         _emailQueue = emailQueue;
         _emailTemplateService = emailTemplateService;
-        _context = context;
     }
 
     private async Task<long?> GetSessionAdvisorIdAsync()
     {
         if (!_currentUser.IsInRole(UserRole.Advisor) && !_currentUser.IsInRole(UserRole.CareerHead)) return null;
-        var advisor = await _advisorRepository.GetByUserIdAsync(_currentUser.UserId);
+        var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
         return advisor?.Id;
     }
 
@@ -228,9 +224,7 @@ public class EvaluationService : IEvaluationService
         // Notificación in-app y correo electrónico al estudiante
         try
         {
-            var student = await _context.Students
-                .Include(st => st.User)
-                .FirstOrDefaultAsync(st => st.Id == project.StudentId);
+            var student = await _repository.GetStudentByIdAsync(project.StudentId);
 
             var advisor = await _advisorRepository.GetByIdAsync(advisorId);
             var advisorName = advisor?.FullName ?? "Asesor Académico";
@@ -242,18 +236,18 @@ public class EvaluationService : IEvaluationService
                 {
                     Title = "Sesión de Asesoría Registrada",
                     Description = $"Tu asesor académico {advisorName} registró la asesoría del {session.SessionDate:dd/MM/yyyy}. Asistencia: {(session.StudentAttended ? "Confirmada / Asistió" : "No asistió")}. Temas: {session.TopicsCovered}",
-                    TargetUserId = student.UserId,
+                    TargetEmail = student.Email,
                     ExpiresAt = DateTime.UtcNow.AddMonths(3),
                     TargetRoles = new List<string> { "student" }
                 });
 
                 // 2. Correo electrónico al alumno
-                if (student.User != null && !string.IsNullOrWhiteSpace(student.User.Email))
+                if (!string.IsNullOrWhiteSpace(student.Email))
                 {
                     var studentFullName = $"{student.FirstName} {student.LastName}".Trim();
                     var emailMsg = _emailTemplateService.BuildAdvisorySessionEmail(
                         studentFullName,
-                        student.User.Email,
+                        student.Email,
                         advisorName,
                         session.SessionDate,
                         session.TopicsCovered,
@@ -526,7 +520,7 @@ public class EvaluationService : IEvaluationService
             AdvisorId = s.AdvisorId,
             AdvisorName = s.Advisor?.FullName ?? $"Asesor #{s.AdvisorId}",
             AdvisorTitle = s.Advisor?.Title,
-            AdvisorEmail = s.Advisor?.User?.Email,
+            AdvisorEmail = s.Advisor?.Email,
             StudentId = student?.Id ?? 0,
             StudentName = studentName,
             StudentControlNumber = student?.ControlNumber ?? string.Empty,

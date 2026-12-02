@@ -260,6 +260,17 @@ public class StudentsController : ControllerBase
         return Ok(new { message = "Estudiante desbloqueado correctamente" });
     }
 
+    [HttpPost("{id}/sync-requirements")]
+    [Authorize(Roles = "admin,departmenthead,academic,academico,director,jefecarrera,careerhead,coordinadora,coordinator")]
+    public async Task<IActionResult> SyncRequirements(long id, [FromServices] IExternalRequirementsService externalRequirements, CancellationToken ct)
+    {
+        var result = await externalRequirements.SyncStudentRequirementsAsync(id, ct);
+        if (!result.IsSuccess)
+            return StatusCode(result.StatusCode ?? 400, new { message = result.ErrorMessage });
+
+        return Ok(result.Data);
+    }
+
     [HttpGet("{id}/blocks")]
     [Authorize(Roles = "admin,departmenthead,academic,academico,director,jefecarrera,careerhead,coordinadora,coordinator")]
     public async Task<IActionResult> GetBlockHistory(long id)

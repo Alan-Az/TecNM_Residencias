@@ -102,6 +102,19 @@ public class OfficialTemplateRepository : IOfficialTemplateRepository
         await _context.OfficialTemplateVersions.AddAsync(version);
     }
 
+    public async Task<Dictionary<long, string>> GetUserEmailsByIdsAsync(IEnumerable<long> userIds)
+    {
+        var ids = userIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<long, string>();
+        }
+
+        return await _context.UserRoles
+            .Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.Email);
+    }
+
     public async Task SaveChangesAsync()
     {
         await _context.SaveChangesAsync();

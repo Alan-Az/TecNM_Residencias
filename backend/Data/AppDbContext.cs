@@ -21,13 +21,19 @@ public class AppDbContext : DbContext
         Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
     }
 
-    public DbSet<User> Users => Set<User>();
+    protected AppDbContext(DbContextOptions options) : base(options)
+    {
+        Database.AutoTransactionBehavior = AutoTransactionBehavior.Never;
+    }
+
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Module> Modules => Set<Module>();
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<UserRoleAssignment> UserRoles => Set<UserRoleAssignment>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<EligibilityRequirement> EligibilityRequirements => Set<EligibilityRequirement>();
+    public DbSet<StudentRequirementStatus> StudentRequirementStatuses => Set<StudentRequirementStatus>();
     public DbSet<StudentBlock> StudentBlocks => Set<StudentBlock>();
     public DbSet<Advisor> Advisors => Set<Advisor>();
     public DbSet<Company> Companies => Set<Company>();
@@ -54,7 +60,6 @@ public class AppDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        modelBuilder.ApplyConfiguration(new UserConfiguration());
         modelBuilder.ApplyConfiguration(new RoleConfiguration());
         modelBuilder.ApplyConfiguration(new ModuleConfiguration());
         modelBuilder.ApplyConfiguration(new PermissionConfiguration());
@@ -62,6 +67,8 @@ public class AppDbContext : DbContext
         modelBuilder.ApplyConfiguration(new UserCareerConfiguration());
         modelBuilder.ApplyConfiguration(new RolePermissionConfiguration());
         modelBuilder.ApplyConfiguration(new StudentConfiguration());
+        modelBuilder.ApplyConfiguration(new EligibilityRequirementConfiguration());
+        modelBuilder.ApplyConfiguration(new StudentRequirementStatusConfiguration());
         modelBuilder.ApplyConfiguration(new StudentBlockConfiguration());
         modelBuilder.ApplyConfiguration(new AdvisorConfiguration());
         modelBuilder.ApplyConfiguration(new CareerHeadConfiguration());

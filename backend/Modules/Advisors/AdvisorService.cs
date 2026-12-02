@@ -1,7 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
-using TecNM.Residency.Documents;
 using TecNM.Residency.Projects;
 using TecNM.Residency.Students;
 
@@ -14,22 +12,19 @@ public class AdvisorService : IAdvisorService
     private readonly IStudentRepository _studentRepository;
     private readonly IRoleRepository _roleRepository;
     private readonly ICurrentUserService _currentUser;
-    private readonly AppDbContext _context;
 
     public AdvisorService(
         IAdvisorRepository advisorRepository,
         IProjectRepository projectRepository,
         IStudentRepository studentRepository,
         IRoleRepository roleRepository,
-        ICurrentUserService currentUser,
-        AppDbContext context)
+        ICurrentUserService currentUser)
     {
         _advisorRepository = advisorRepository;
         _projectRepository = projectRepository;
         _studentRepository = studentRepository;
         _roleRepository = roleRepository;
         _currentUser = currentUser;
-        _context = context;
     }
 
     public async Task<Result<PaginatedResult<AdvisorResponseDto>>> GetPagedAsync(PaginationQuery query, string? status, bool includeInactive = false, long? departmentId = null)
@@ -89,10 +84,13 @@ public class AdvisorService : IAdvisorService
 
     public async Task<Result<AdvisorResponseDto>> GetMeAsync(long userId)
     {
-        if (userId <= 0)
+        var email = _currentUser.Email;
+        if (string.IsNullOrWhiteSpace(email) && userId <= 0)
             return Result<AdvisorResponseDto>.Failure("Sesión no autenticada.", 401);
 
-        var advisor = await _advisorRepository.GetByUserIdAsync(userId);
+        var advisor = !string.IsNullOrWhiteSpace(email)
+            ? await _advisorRepository.GetByEmailAsync(email)
+            : await _advisorRepository.GetByIdAsync(userId);
         if (advisor == null)
             return Result<AdvisorResponseDto>.Failure("No se encontró un perfil de asesor asociado a tu cuenta.", 404);
 
@@ -116,35 +114,12 @@ public class AdvisorService : IAdvisorService
             return Result<AdvisorResponseDto>.Failure("Debe ingresar un correo electrónico válido para la cuenta del asesor.");
         }
 
-        long userId;
-        var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == cleanEmail);
-        if (existingUser != null)
+        var existingAdvisor = await _advisorRepository.GetByEmailAsync(cleanEmail);
+        if (existingAdvisor != null)
         {
-            userId = existingUser.Id;
-            var existingAdvisor = await _advisorRepository.GetByUserIdAsync(userId);
-            if (existingAdvisor != null)
-            {
-                return Result<AdvisorResponseDto>.Failure($"Ya existe un asesor registrado con el correo '{cleanEmail}'.");
-            }
-            await _roleRepository.EnsureUserRoleAsync(userId, "advisor", _currentUser.UserId);
+            return Result<AdvisorResponseDto>.Failure($"Ya existe un asesor registrado con el correo '{cleanEmail}'.");
         }
-        else
-        {
-            var newUser = new User
-            {
-                Email = cleanEmail,
-                Role = UserRole.Advisor,
-                IsActive = true,
-                CreatedBy = _currentUser.UserId,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            _context.Users.Add(newUser);
-            await _context.SaveChangesAsync();
-            userId = newUser.Id;
-
-            await _roleRepository.EnsureUserRoleAsync(userId, "advisor", _currentUser.UserId);
-        }
+        await _roleRepository.EnsureUserRoleAsync(cleanEmail, "advisor", _currentUser.UserId);
 
         var departmentId = dto.DepartmentId;
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
@@ -154,7 +129,7 @@ public class AdvisorService : IAdvisorService
 
         var advisor = new Advisor
         {
-            UserId = userId,
+            Email = cleanEmail,
             DepartmentId = departmentId,
             AdvisorType = dto.AdvisorType,
             FullName = resolvedName,
@@ -168,23 +143,7 @@ public class AdvisorService : IAdvisorService
 
         var created = await _advisorRepository.AddAsync(advisor);
 
-        var deptLink = await _context.AdvisorDepartments.FirstOrDefaultAsync(ad => ad.AdvisorId == created.Id && ad.DepartmentId == departmentId);
-        if (deptLink == null)
-        {
-            _context.AdvisorDepartments.Add(new AdvisorDepartment
-            {
-                AdvisorId = created.Id,
-                DepartmentId = departmentId,
-                IsActive = true,
-                IsVisible = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-                CreatedBy = _currentUser.UserId
-            });
-            await _context.SaveChangesAsync();
-        }
-
-        await _roleRepository.EnsureUserRoleAsync(created.UserId, "advisor", _currentUser.UserId);
+        await _advisorRepository.EnsureAdvisorDepartmentAsync(created.Id, departmentId, _currentUser.UserId);
 
         return Result<AdvisorResponseDto>.Success(MapToResponseDto(created));
     }
@@ -220,21 +179,7 @@ public class AdvisorService : IAdvisorService
 
         await _advisorRepository.UpdateAsync(advisor);
 
-        var deptLink = await _context.AdvisorDepartments.FirstOrDefaultAsync(ad => ad.AdvisorId == advisor.Id && ad.DepartmentId == advisor.DepartmentId);
-        if (deptLink == null)
-        {
-            _context.AdvisorDepartments.Add(new AdvisorDepartment
-            {
-                AdvisorId = advisor.Id,
-                DepartmentId = advisor.DepartmentId,
-                IsActive = true,
-                IsVisible = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-                CreatedBy = _currentUser.UserId
-            });
-            await _context.SaveChangesAsync();
-        }
+        await _advisorRepository.EnsureAdvisorDepartmentAsync(advisor.Id, advisor.DepartmentId, _currentUser.UserId);
 
         return Result<AdvisorResponseDto>.Success(MapToResponseDto(advisor));
     }
@@ -285,22 +230,7 @@ public class AdvisorService : IAdvisorService
         }
 
         bool isAccreditation = project.ProjectType is "acreditacion_innovatec" or "acreditacion_hackatec";
-        bool hasValidDoc = false;
-
-        if (isAccreditation)
-        {
-            hasValidDoc = await _context.Documents.AnyAsync(d =>
-                d.ProjectId == project.Id &&
-                d.IsActive &&
-                d.DocumentType == DocumentType.ConstanciaAcreditacion);
-        }
-        else
-        {
-            hasValidDoc = await _context.Documents.AnyAsync(d =>
-                d.ProjectId == project.Id &&
-                d.IsActive &&
-                (d.DocumentType == DocumentType.CartaAceptacion || d.DocumentType == DocumentType.CartaAprobacion));
-        }
+        bool hasValidDoc = await _advisorRepository.HasValidAcceptanceDocumentAsync(project.Id, isAccreditation);
 
         if (!hasValidDoc)
         {
@@ -347,44 +277,24 @@ public class AdvisorService : IAdvisorService
             _ => "Departamento Académico"
         };
 
-        IQueryable<Student> query = _context.Students
-            .Include(s => s.User)
-            .Where(s => s.AdvisorId == advisor.Id && s.IsActive);
-
-        if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
-        {
-            query = query.Where(s => s.CareerId == _currentUser.CareerId.Value);
-        }
-        else if (_currentUser.Role == UserRole.Coordinator)
-        {
-            query = query.Where(s => _currentUser.CareerIds.Contains(s.CareerId));
-        }
-
-        var students = await query.ToListAsync();
+        var students = await _advisorRepository.GetAssignedStudentsAsync(advisor.Id);
         var studentIds = students.Select(s => s.Id).ToList();
 
-        var projects = await _context.Projects
-            .Include(p => p.Company)
-            .Where(p => studentIds.Contains(p.StudentId) && p.IsActive)
-            .ToListAsync();
+        var projects = await _advisorRepository.GetActiveProjectsByStudentIdsAsync(studentIds);
 
         var projectMap = projects
             .GroupBy(p => p.StudentId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.Id).First());
 
         var projectIds = projects.Select(p => p.Id).ToList();
-        var advisoryCounts = await _context.AdvisorySessions
-            .Where(a => a.AdvisorId == advisor.Id && projectIds.Contains(a.ProjectId))
-            .GroupBy(a => a.ProjectId)
-            .Select(g => new { ProjectId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.ProjectId, x => x.Count);
+        var advisoryCounts = await _advisorRepository.GetAdvisorySessionCountsByProjectIdsAsync(advisor.Id, projectIds);
 
         var residentItems = students.Select(s =>
         {
             projectMap.TryGetValue(s.Id, out var proj);
             var advCount = (proj != null && advisoryCounts.TryGetValue(proj.Id, out var count)) ? count : 0;
             var fullName = $"{s.FirstName} {s.LastName}".Trim();
-            var email = s.User?.Email ?? string.Empty;
+            var email = s.Email;
 
             var carName = s.CareerId switch
             {
@@ -419,7 +329,7 @@ public class AdvisorService : IAdvisorService
             AdvisorId = advisor.Id,
             FullName = advisor.FullName,
             Title = advisor.Title,
-            Email = advisor.User?.Email ?? string.Empty,
+            Email = advisor.Email,
             DepartmentId = advisor.DepartmentId,
             DepartmentName = deptName,
             TotalResidents = residentItems.Count,
@@ -433,7 +343,7 @@ public class AdvisorService : IAdvisorService
     {
         return new AdvisorResponseDto(
             advisor.Id,
-            advisor.UserId,
+            advisor.Id,
             advisor.DepartmentId,
             advisor.AdvisorType.ToString().ToLowerInvariant(),
             advisor.FullName,
@@ -535,42 +445,18 @@ public class AdvisorService : IAdvisorService
             var cleanName = name.Trim();
             var cleanTitle = title.Trim();
 
-            // Check if user account exists
-            var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == cleanEmail);
-            long userId;
-
-            if (existingUser != null)
+            var existingAdvisor = await _advisorRepository.GetByEmailAsync(cleanEmail);
+            if (existingAdvisor != null)
             {
-                userId = existingUser.Id;
-                var existingAdvisor = await _advisorRepository.GetByUserIdAsync(userId);
-                if (existingAdvisor != null)
-                {
-                    result.SkippedCount++;
-                    result.Skipped.Add($"Fila {rowNum}: Omitido. Ya existe el asesor '{cleanName}' asociado al correo '{cleanEmail}'.");
-                    continue;
-                }
-                await _roleRepository.EnsureUserRoleAsync(userId, "advisor", _currentUser.UserId);
+                result.SkippedCount++;
+                result.Skipped.Add($"Fila {rowNum}: Omitido. Ya existe el asesor '{cleanName}' asociado al correo '{cleanEmail}'.");
+                continue;
             }
-            else
-            {
-                var newUser = new User
-                {
-                    Email = cleanEmail,
-                    Role = UserRole.Advisor,
-                    IsActive = true,
-                    CreatedBy = _currentUser.UserId,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                };
-                _context.Users.Add(newUser);
-                await _context.SaveChangesAsync();
-                userId = newUser.Id;
-                await _roleRepository.EnsureUserRoleAsync(userId, "advisor", _currentUser.UserId);
-            }
+            await _roleRepository.EnsureUserRoleAsync(cleanEmail, "advisor", _currentUser.UserId);
 
             var advisor = new Advisor
             {
-                UserId = userId,
+                Email = cleanEmail,
                 DepartmentId = departmentId,
                 AdvisorType = AdvisorType.Internal,
                 FullName = cleanName,
@@ -583,19 +469,7 @@ public class AdvisorService : IAdvisorService
             };
 
             await _advisorRepository.AddAsync(advisor);
-
-            var advDept = new AdvisorDepartment
-            {
-                AdvisorId = advisor.Id,
-                DepartmentId = departmentId,
-                IsActive = true,
-                IsVisible = true,
-                CreatedBy = _currentUser.UserId,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            _context.AdvisorDepartments.Add(advDept);
-            await _context.SaveChangesAsync();
+            await _advisorRepository.EnsureAdvisorDepartmentAsync(advisor.Id, departmentId, _currentUser.UserId);
 
             result.SuccessCount++;
         }

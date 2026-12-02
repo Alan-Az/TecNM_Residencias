@@ -15,11 +15,12 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
             .HasColumnName("id")
             .ValueGeneratedOnAdd();
 
-        builder.Property(s => s.UserId)
-            .HasColumnName("user_id")
+        builder.Property(s => s.Email)
+            .HasColumnName("email")
+            .HasMaxLength(150)
             .IsRequired();
 
-        builder.HasIndex(s => s.UserId)
+        builder.HasIndex(s => s.Email)
             .IsUnique();
 
         builder.Property(s => s.ControlNumber)
@@ -76,22 +77,6 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
         builder.Property(s => s.PresentationLetterSentAt)
             .HasColumnName("presentation_letter_sent_at");
 
-        builder.Property(s => s.HasComplementaryActivities)
-            .HasColumnName("has_complementary_activities")
-            .HasDefaultValue(false)
-            .IsRequired();
-
-        builder.Property(s => s.HasSocialService)
-            .HasColumnName("has_social_service")
-            .HasDefaultValue(false)
-            .IsRequired();
-
-        builder.Property(s => s.HasSpecialRequirements)
-            .HasColumnName("has_special_requirements")
-            .HasDefaultValue(false)
-            .IsRequired();
-
-        builder.Property(s => s.HasRequiredSemester).HasColumnName("has_required_semester").HasDefaultValue(false);
         builder.Property(s => s.LoginControlUserId).HasColumnName("login_control_user_id").IsConcurrencyToken();
         builder.HasIndex(s => s.LoginControlUserId).IsUnique().HasFilter("login_control_user_id IS NOT NULL");
 
@@ -129,11 +114,6 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
 
         builder.Property(s => s.DeletedAt)
             .HasColumnName("deleted_at");
-
-        builder.HasOne(s => s.User)
-            .WithMany()
-            .HasForeignKey(s => s.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne(s => s.Advisor)
             .WithMany()

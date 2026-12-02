@@ -15,9 +15,13 @@ public class UserCareerConfiguration : IEntityTypeConfiguration<UserCareer>
             .HasColumnName("id")
             .ValueGeneratedOnAdd();
 
-        builder.Property(uc => uc.UserId)
-            .HasColumnName("user_id")
+        builder.Property(uc => uc.Email)
+            .HasColumnName("email")
+            .HasMaxLength(150)
             .IsRequired();
+
+        builder.Property(uc => uc.LoginControlUserId)
+            .HasColumnName("login_control_user_id");
 
         builder.Property(uc => uc.CareerId)
             .HasColumnName("career_id")
@@ -34,17 +38,12 @@ public class UserCareerConfiguration : IEntityTypeConfiguration<UserCareer>
         builder.Property(uc => uc.UpdatedAt).HasColumnName("updated_at");
         builder.Property(uc => uc.DeletedAt).HasColumnName("deleted_at");
 
-        builder.HasOne(uc => uc.User)
-            .WithMany(u => u.UserCareers)
-            .HasForeignKey(uc => uc.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
-
         builder.HasOne(uc => uc.Career)
             .WithMany()
             .HasForeignKey(uc => uc.CareerId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasIndex(uc => new { uc.UserId, uc.CareerId })
+        builder.HasIndex(uc => new { uc.Email, uc.CareerId })
             .IsUnique();
     }
 }

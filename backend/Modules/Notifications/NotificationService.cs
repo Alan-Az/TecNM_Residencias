@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using TecNM.Residency.Auth;
@@ -14,7 +13,6 @@ public class NotificationService : INotificationService
 {
     private readonly INotificationRepository _repository;
     private readonly ICurrentUserService _currentUser;
-    private readonly AppDbContext _context;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<NotificationService> _logger;
     private readonly IHubContext<NotificationHub>? _hubContext;
@@ -22,14 +20,12 @@ public class NotificationService : INotificationService
     public NotificationService(
         INotificationRepository repository,
         ICurrentUserService currentUser,
-        AppDbContext context,
         IServiceScopeFactory scopeFactory,
         ILogger<NotificationService> logger,
         IHubContext<NotificationHub>? hubContext = null)
     {
         _repository = repository;
         _currentUser = currentUser;
-        _context = context;
         _scopeFactory = scopeFactory;
         _logger = logger;
         _hubContext = hubContext;
@@ -50,6 +46,12 @@ public class NotificationService : INotificationService
             ? "all"
             : string.Join(",", dto.TargetRoles.Select(r => r.Trim().ToLowerInvariant()));
 
+        string? targetEmail = string.IsNullOrWhiteSpace(dto.TargetEmail) ? null : dto.TargetEmail.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(targetEmail) && dto.TargetUserId.HasValue && dto.TargetUserId.Value > 0)
+        {
+            targetEmail = await _repository.ResolveUserEmailByIdAsync(dto.TargetUserId.Value);
+        }
+
         var notification = new Notification
         {
             Title = dto.Title.Trim(),
@@ -58,8 +60,8 @@ public class NotificationService : INotificationService
             TargetRoles = targetRolesStr,
             CareerId = dto.CareerId > 0 ? dto.CareerId : null,
             ResidencyModality = string.IsNullOrWhiteSpace(dto.ResidencyModality) ? null : dto.ResidencyModality.Trim().ToLowerInvariant(),
-            TargetUserId = dto.TargetUserId > 0 ? dto.TargetUserId : null,
-            SenderId = _currentUser.UserId,
+            TargetEmail = targetEmail,
+            SenderEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx",
             Type = "manual",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
@@ -72,7 +74,7 @@ public class NotificationService : INotificationService
         var responseDto = MapToResponseDto(loaded ?? created);
 
         // Despachar en tiempo real vía SignalR
-        _ = BroadcastSignalRAsync(responseDto, notification.TargetUserId, notification.TargetRoles);
+        _ = BroadcastSignalRAsync(responseDto, dto.TargetUserId, notification.TargetRoles);
 
         // Despachar correos en lotes de 300 en segundo plano
         _ = EnqueueBroadcastEmailsAsync(dto, loaded ?? created);
@@ -130,27 +132,23 @@ public class NotificationService : INotificationService
     public async Task<Result<List<PendingNotificationDto>>> GetPendingNotificationsAsync()
     {
         var pending = new List<PendingNotificationDto>();
-        var userId = _currentUser.UserId;
-        if (userId <= 0) return Result<List<PendingNotificationDto>>.Success(pending);
+        var userEmail = _currentUser.Email?.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(userEmail)) return Result<List<PendingNotificationDto>>.Success(pending);
 
-        var userRole = _currentUser.Role.ToString().ToLowerInvariant();
+        var userRole = (_currentUser.Role?.ToString() ?? string.Empty).ToLowerInvariant();
         long? careerId = _currentUser.CareerIds.Count > 0 ? _currentUser.CareerIds.First() : null;
         string? residencyModality = null;
 
         // Si el usuario es estudiante, obtener su modalidad de residencia del proyecto activo
         if (userRole == "student")
         {
-            var student = await _context.Students
-                .AsNoTracking()
-                .FirstOrDefaultAsync(s => s.UserId == userId && s.IsActive);
+            var student = await _repository.GetActiveStudentByEmailAsync(userEmail);
 
             if (student != null)
             {
                 if (student.CareerId > 0) careerId = student.CareerId;
 
-                var project = await _context.Projects
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(p => p.StudentId == student.Id && p.IsActive);
+                var project = await _repository.GetActiveProjectByStudentIdAsync(student.Id);
 
                 if (project != null)
                 {
@@ -163,7 +161,7 @@ public class NotificationService : INotificationService
         }
 
         // Obtener notificaciones manuales emitidas por personal académico / admin
-        var manualList = await _repository.GetPendingForUserAsync(userId, userRole, careerId, residencyModality);
+        var manualList = await _repository.GetPendingForUserAsync(userEmail, userRole, careerId, residencyModality);
 
         foreach (var m in manualList)
         {
@@ -189,9 +187,9 @@ public class NotificationService : INotificationService
             return Result<bool>.Failure("ID de notificación no válido.", 400);
 
         // Notificaciones del sistema (con IDs sintéticos negativos o virtuales) no requieren persistencia en tabla
-        if (notificationId > 0)
+        if (notificationId > 0 && !string.IsNullOrWhiteSpace(_currentUser.Email))
         {
-            await _repository.MarkAsReadAsync(notificationId, _currentUser.UserId);
+            await _repository.MarkAsReadAsync(notificationId, _currentUser.Email);
         }
 
         return Result<bool>.Success(true);
@@ -224,9 +222,7 @@ public class NotificationService : INotificationService
         // 1. Alerta de Carta de Aceptación pendiente si el proyecto está aprobado pero no tiene carta
         if (project.Status == ProjectStatus.Approved)
         {
-            bool hasCarta = await _context.Documents
-                .AnyAsync(d => d.ProjectId == project.Id && d.IsActive &&
-                    (d.DocumentType == DocumentType.CartaAceptacion || d.DocumentType == DocumentType.CartaAprobacion));
+            bool hasCarta = await _repository.HasActiveDocumentAsync(project.Id, DocumentType.CartaAceptacion, DocumentType.CartaAprobacion);
 
             if (!hasCarta)
             {
@@ -249,8 +245,7 @@ public class NotificationService : INotificationService
             var f29DaysLeft = (student.Formato29Deadline.Value - DateTime.UtcNow).TotalDays;
             if (f29DaysLeft <= 7)
             {
-                bool hasF29 = await _context.Documents
-                    .AnyAsync(d => d.ProjectId == project.Id && d.IsActive && d.DocumentType == DocumentType.Formato29);
+                bool hasF29 = await _repository.HasActiveDocumentAsync(project.Id, DocumentType.Formato29);
 
                 if (!hasF29)
                 {
@@ -276,8 +271,7 @@ public class NotificationService : INotificationService
             var f30DaysLeft = (student.Formato30Deadline.Value - DateTime.UtcNow).TotalDays;
             if (f30DaysLeft <= 7)
             {
-                bool hasF30 = await _context.Documents
-                    .AnyAsync(d => d.ProjectId == project.Id && d.IsActive && d.DocumentType == DocumentType.Formato30);
+                bool hasF30 = await _repository.HasActiveDocumentAsync(project.Id, DocumentType.Formato30);
 
                 if (!hasF30)
                 {
@@ -304,14 +298,6 @@ public class NotificationService : INotificationService
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToList();
 
-        var senderName = n.Sender != null
-            ? $"{n.Sender.FirstName} {n.Sender.LastName} {n.Sender.LastName2}".Trim()
-            : "Personal Académico";
-
-        var targetUserName = n.TargetUser != null
-            ? $"{n.TargetUser.FirstName} {n.TargetUser.LastName} {n.TargetUser.LastName2}".Trim()
-            : null;
-
         return new NotificationResponseDto
         {
             Id = n.Id,
@@ -323,11 +309,11 @@ public class NotificationService : INotificationService
             CareerId = n.CareerId,
             CareerName = n.Career?.Name,
             ResidencyModality = n.ResidencyModality,
-            TargetUserId = n.TargetUserId,
-            TargetUserName = string.IsNullOrWhiteSpace(targetUserName) ? null : targetUserName,
-            TargetUserEmail = n.TargetUser?.Email,
-            SenderId = n.SenderId,
-            SenderName = string.IsNullOrWhiteSpace(senderName) ? "Personal Académico" : senderName,
+            TargetUserId = null,
+            TargetUserName = n.TargetEmail,
+            TargetUserEmail = n.TargetEmail,
+            SenderId = n.CreatedBy ?? 0,
+            SenderName = string.IsNullOrWhiteSpace(n.SenderEmail) ? "Personal Académico" : n.SenderEmail,
             Type = n.Type,
             CreatedAt = n.CreatedAt,
             ReadsCount = n.Reads?.Count ?? 0
@@ -345,37 +331,28 @@ public class NotificationService : INotificationService
         try
         {
             using var scope = _scopeFactory.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var repository = scope.ServiceProvider.GetRequiredService<INotificationRepository>();
             var emailQueue = scope.ServiceProvider.GetRequiredService<IEmailQueue>();
             var templateService = scope.ServiceProvider.GetRequiredService<IEmailTemplateService>();
 
             var portalUrl = "http://localhost:5085";
 
             // Si la notificación va dirigida a un usuario específico (pruebas o aviso unitario)
-            if (dto.TargetUserId.HasValue && dto.TargetUserId.Value > 0)
+            if (!string.IsNullOrWhiteSpace(notification.TargetEmail))
             {
-                var targetUser = await context.Users
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(u => u.Id == dto.TargetUserId.Value && u.IsActive);
+                var targetEmail = notification.TargetEmail.Trim();
+                var emailMsg = templateService.BuildBroadcastNotificationEmail(
+                    dto.Title.Trim(),
+                    dto.Description.Trim(),
+                    targetEmail,
+                    dto.ExpiresAt,
+                    portalUrl,
+                    new List<string> { targetEmail }
+                );
 
-                if (targetUser != null && !string.IsNullOrWhiteSpace(targetUser.Email))
-                {
-                    var targetName = $"{targetUser.FirstName} {targetUser.LastName}".Trim();
-                    var userLabel = string.IsNullOrWhiteSpace(targetName) ? targetUser.Email : $"{targetName} ({targetUser.Role})";
-
-                    var emailMsg = templateService.BuildBroadcastNotificationEmail(
-                        dto.Title.Trim(),
-                        dto.Description.Trim(),
-                        userLabel,
-                        dto.ExpiresAt,
-                        portalUrl,
-                        new List<string> { targetUser.Email.Trim() }
-                    );
-
-                    emailQueue.Enqueue(emailMsg);
-                    _logger.LogInformation("[CORREO INDIVIDUAL PRUEBAS] Notificación {Id} encolada para usuario {UserId} ({Email})",
-                        notification.Id, targetUser.Id, targetUser.Email);
-                }
+                emailQueue.Enqueue(emailMsg);
+                _logger.LogInformation("[CORREO INDIVIDUAL PRUEBAS] Notificación {Id} encolada para usuario ({Email})",
+                    notification.Id, targetEmail);
                 return;
             }
 
@@ -383,106 +360,7 @@ public class NotificationService : INotificationService
                 ? new List<string> { "all" }
                 : dto.TargetRoles.Select(r => r.Trim().ToLowerInvariant()).ToList();
 
-            var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            bool includeAll = targetRoles.Contains("all");
-            bool includeStudents = includeAll || targetRoles.Contains("student");
-            bool includeAdvisors = includeAll || targetRoles.Contains("advisor");
-            bool includeAcademic = includeAll || targetRoles.Contains("academic") || targetRoles.Contains("jefecarrera") || targetRoles.Contains("coordinadora") || targetRoles.Contains("vinculacion");
-            bool includeDirector = includeAll || targetRoles.Contains("director") || targetRoles.Contains("admin");
-
-            // 1. Estudiantes
-            if (includeStudents)
-            {
-                var studentQuery = context.Students
-                    .AsNoTracking()
-                    .Include(s => s.User)
-                    .Where(s => s.IsActive && s.User != null && s.User.IsActive && !string.IsNullOrWhiteSpace(s.User.Email));
-
-                if (dto.CareerId.HasValue && dto.CareerId.Value > 0)
-                {
-                    studentQuery = studentQuery.Where(s => s.CareerId == dto.CareerId.Value);
-                }
-
-                if (!string.IsNullOrWhiteSpace(dto.ResidencyModality) && dto.ResidencyModality.Trim().ToLowerInvariant() != "all")
-                {
-                    var mod = dto.ResidencyModality.Trim().ToLowerInvariant();
-                    if (mod is "acreditacion" or "innovatec" or "hackatec")
-                    {
-                        studentQuery = studentQuery.Where(s => context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.ProjectType != null &&
-                            (p.ProjectType.ToLower().Contains("innovatec") || p.ProjectType.ToLower().Contains("hackatec") || p.ProjectType.ToLower().StartsWith("acreditacion"))));
-                    }
-                    else if (mod is "regular")
-                    {
-                        studentQuery = studentQuery.Where(s => !context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.ProjectType != null &&
-                            (p.ProjectType.ToLower().Contains("innovatec") || p.ProjectType.ToLower().Contains("hackatec") || p.ProjectType.ToLower().StartsWith("acreditacion"))));
-                    }
-                }
-
-                var studentEmails = await studentQuery.Select(s => s.User!.Email).ToListAsync();
-                foreach (var em in studentEmails)
-                {
-                    if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
-                }
-            }
-
-            // 2. Asesores
-            if (includeAdvisors)
-            {
-                var advisorQuery = context.Advisors
-                    .AsNoTracking()
-                    .Include(a => a.User)
-                    .Where(a => a.IsActive && a.User != null && a.User.IsActive && !string.IsNullOrWhiteSpace(a.User.Email));
-
-                if (dto.CareerId.HasValue && dto.CareerId.Value > 0)
-                {
-                    advisorQuery = advisorQuery.Where(a => a.User!.CareerId == dto.CareerId.Value ||
-                        context.UserCareers.Any(uc => uc.UserId == a.UserId && uc.CareerId == dto.CareerId.Value));
-                }
-
-                var advisorEmails = await advisorQuery.Select(a => a.User!.Email).ToListAsync();
-                foreach (var em in advisorEmails)
-                {
-                    if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
-                }
-            }
-
-            // 3. Personal Académico / Jefaturas / Coordinación
-            if (includeAcademic)
-            {
-                var academicQuery = context.Users
-                    .AsNoTracking()
-                    .Where(u => u.IsActive && !string.IsNullOrWhiteSpace(u.Email) &&
-                               (u.Role == UserRole.Academic || u.Role == UserRole.CareerHead || u.Role == UserRole.Coordinator ||
-                                u.Role == UserRole.Vinculacion));
-
-                if (dto.CareerId.HasValue && dto.CareerId.Value > 0)
-                {
-                    academicQuery = academicQuery.Where(u => u.CareerId == dto.CareerId.Value ||
-                        context.UserCareers.Any(uc => uc.UserId == u.Id && uc.CareerId == dto.CareerId.Value));
-                }
-
-                var academicEmails = await academicQuery.Select(u => u.Email).ToListAsync();
-                foreach (var em in academicEmails)
-                {
-                    if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
-                }
-            }
-
-            // 4. Dirección / Admin (No tienen carrera asignada institucionalmente, no filtrar por CareerId)
-            if (includeDirector)
-            {
-                var directorQuery = context.Users
-                    .AsNoTracking()
-                    .Where(u => u.IsActive && !string.IsNullOrWhiteSpace(u.Email) &&
-                               (u.Role == UserRole.Director || u.Role == UserRole.Admin));
-
-                var directorEmails = await directorQuery.Select(u => u.Email).ToListAsync();
-                foreach (var em in directorEmails)
-                {
-                    if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
-                }
-            }
+            var emails = await repository.GetBroadcastRecipientEmailsAsync(targetRoles, dto.CareerId, dto.ResidencyModality);
 
             if (emails.Count == 0)
             {

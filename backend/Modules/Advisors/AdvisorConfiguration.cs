@@ -15,9 +15,27 @@ public class AdvisorConfiguration : IEntityTypeConfiguration<Advisor>
             .HasColumnName("id")
             .ValueGeneratedOnAdd();
 
-        builder.Property(a => a.UserId)
-            .HasColumnName("user_id")
+        builder.Property(a => a.Email)
+            .HasColumnName("email")
+            .HasMaxLength(150)
             .IsRequired();
+
+        builder.HasIndex(a => a.Email).IsUnique();
+
+        builder.Property(a => a.LoginControlUserId)
+            .HasColumnName("login_control_user_id");
+
+        builder.HasIndex(a => a.LoginControlUserId)
+            .IsUnique()
+            .HasFilter("login_control_user_id IS NOT NULL");
+
+        builder.Property(a => a.EmployeeCode)
+            .HasColumnName("employee_code")
+            .HasMaxLength(50);
+
+        builder.HasIndex(a => a.EmployeeCode)
+            .IsUnique()
+            .HasFilter("employee_code IS NOT NULL");
 
         builder.Property(a => a.DepartmentId)
             .HasColumnName("department_id")
@@ -68,10 +86,5 @@ public class AdvisorConfiguration : IEntityTypeConfiguration<Advisor>
 
         builder.Property(a => a.DeletedAt)
             .HasColumnName("deleted_at");
-
-        builder.HasOne(a => a.User)
-            .WithMany()
-            .HasForeignKey(a => a.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
     }
 }

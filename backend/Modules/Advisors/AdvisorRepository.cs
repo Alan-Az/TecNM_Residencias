@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
+using TecNM.Residency.Documents;
+using TecNM.Residency.Projects;
+using TecNM.Residency.Students;
 
 namespace TecNM.Residency.Advisors;
 
@@ -17,7 +20,7 @@ public class AdvisorRepository : IAdvisorRepository
 
     public async Task<PaginatedResult<Advisor>> GetPagedAsync(PaginationQuery query, string? status, bool includeInactive = false, long? departmentId = null)
     {
-        IQueryable<Advisor> q = _context.Advisors.Include(a => a.User).AsNoTracking();
+        IQueryable<Advisor> q = _context.Advisors.AsNoTracking();
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
@@ -68,7 +71,7 @@ public class AdvisorRepository : IAdvisorRepository
 
     public async Task<List<Advisor>> GetAllForExportAsync(string? search, string? sortBy, string? sortDir, bool includeInactive = false, long? departmentId = null)
     {
-        IQueryable<Advisor> q = _context.Advisors.Include(a => a.User).AsNoTracking();
+        IQueryable<Advisor> q = _context.Advisors.AsNoTracking();
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
@@ -99,9 +102,7 @@ public class AdvisorRepository : IAdvisorRepository
 
     public async Task<List<Advisor>> GetOptionsAsync()
     {
-        IQueryable<Advisor> q = _context.Advisors
-            .Include(a => a.User)
-            .AsNoTracking();
+        IQueryable<Advisor> q = _context.Advisors.AsNoTracking();
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
@@ -130,7 +131,6 @@ public class AdvisorRepository : IAdvisorRepository
     public async Task<Advisor?> GetByIdAsync(long id)
     {
         var advisor = await _context.Advisors
-            .Include(a => a.User)
             .FirstOrDefaultAsync(a => a.Id == id);
 
         if (advisor != null && _currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
@@ -147,11 +147,11 @@ public class AdvisorRepository : IAdvisorRepository
         return advisor;
     }
 
-    public async Task<Advisor?> GetByUserIdAsync(long userId)
+    public async Task<Advisor?> GetByEmailAsync(string email)
     {
+        var lower = (email ?? "").Trim().ToLowerInvariant();
         var advisor = await _context.Advisors
-            .Include(a => a.User)
-            .FirstOrDefaultAsync(a => a.UserId == userId);
+            .FirstOrDefaultAsync(a => a.Email.ToLower() == lower);
 
         if (advisor != null && _currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
@@ -178,5 +178,86 @@ public class AdvisorRepository : IAdvisorRepository
     {
         _context.Advisors.Update(advisor);
         await _context.SaveChangesAsync();
+    }
+
+    public async Task EnsureAdvisorDepartmentAsync(long advisorId, long departmentId, long? createdBy)
+    {
+        var deptLink = await _context.AdvisorDepartments
+            .FirstOrDefaultAsync(ad => ad.AdvisorId == advisorId && ad.DepartmentId == departmentId);
+
+        if (deptLink == null)
+        {
+            _context.AdvisorDepartments.Add(new AdvisorDepartment
+            {
+                AdvisorId = advisorId,
+                DepartmentId = departmentId,
+                IsActive = true,
+                IsVisible = true,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow,
+                CreatedBy = createdBy
+            });
+            await _context.SaveChangesAsync();
+        }
+    }
+
+    public async Task<bool> HasValidAcceptanceDocumentAsync(long projectId, bool isAccreditation)
+    {
+        if (isAccreditation)
+        {
+            return await _context.Documents.AnyAsync(d =>
+                d.ProjectId == projectId &&
+                d.IsActive &&
+                d.DocumentType == DocumentType.ConstanciaAcreditacion);
+        }
+
+        return await _context.Documents.AnyAsync(d =>
+            d.ProjectId == projectId &&
+            d.IsActive &&
+            (d.DocumentType == DocumentType.CartaAceptacion || d.DocumentType == DocumentType.CartaAprobacion));
+    }
+
+    public async Task<List<Student>> GetAssignedStudentsAsync(long advisorId)
+    {
+        IQueryable<Student> query = _context.Students
+            .Where(s => s.AdvisorId == advisorId && s.IsActive);
+
+        if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
+        {
+            query = query.Where(s => s.CareerId == _currentUser.CareerId.Value);
+        }
+        else if (_currentUser.Role == UserRole.Coordinator)
+        {
+            query = query.Where(s => _currentUser.CareerIds.Contains(s.CareerId));
+        }
+
+        return await query.ToListAsync();
+    }
+
+    public async Task<List<Project>> GetActiveProjectsByStudentIdsAsync(List<long> studentIds)
+    {
+        if (studentIds.Count == 0)
+        {
+            return new List<Project>();
+        }
+
+        return await _context.Projects
+            .Include(p => p.Company)
+            .Where(p => studentIds.Contains(p.StudentId) && p.IsActive)
+            .ToListAsync();
+    }
+
+    public async Task<Dictionary<long, int>> GetAdvisorySessionCountsByProjectIdsAsync(long advisorId, List<long> projectIds)
+    {
+        if (projectIds.Count == 0)
+        {
+            return new Dictionary<long, int>();
+        }
+
+        return await _context.AdvisorySessions
+            .Where(a => a.AdvisorId == advisorId && projectIds.Contains(a.ProjectId))
+            .GroupBy(a => a.ProjectId)
+            .Select(g => new { ProjectId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ProjectId, x => x.Count);
     }
 }

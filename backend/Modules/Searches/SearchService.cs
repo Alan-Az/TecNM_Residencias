@@ -39,7 +39,8 @@ public class SearchService : ISearchService
             !_currentUser.IsInRole(UserRole.Vinculacion) &&
             !_currentUser.IsInRole(UserRole.DepartmentHead))
         {
-            return all.Where(s => s.Key.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase)).ToList();
+            return all.Where(s => s.Key.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase) ||
+                                  s.Key.Equals("OFFICIAL_TEMPLATES", StringComparison.OrdinalIgnoreCase)).ToList();
         }
         if (_currentUser.IsInRole(UserRole.Advisor) &&
             !_currentUser.IsInRole(UserRole.Admin) &&
@@ -49,7 +50,9 @@ public class SearchService : ISearchService
             !_currentUser.IsInRole(UserRole.DepartmentHead))
         {
             return all.Where(s => s.Key.Equals("PROJECTS", StringComparison.OrdinalIgnoreCase) ||
-                                  s.Key.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase)).ToList();
+                                  s.Key.Equals("DOCUMENTS", StringComparison.OrdinalIgnoreCase) ||
+                                  s.Key.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase) ||
+                                  s.Key.Equals("OFFICIAL_TEMPLATES", StringComparison.OrdinalIgnoreCase)).ToList();
         }
         return all;
     }
@@ -64,12 +67,18 @@ public class SearchService : ISearchService
             throw new ArgumentException($"La fuente de búsqueda '{request.SourceKey}' no existe o no está registrada.");
         }
 
-        // Whitelist validation for SearchColumn
-        var searchCol = sourceConfig.Columns.FirstOrDefault(c => c.Name.Equals(request.SearchColumn, StringComparison.OrdinalIgnoreCase));
-        if (searchCol == null || !searchCol.IsSearchable)
+        // Whitelist validation for SearchColumn (supports "*" / "_all" / empty for multi-column table search)
+        var searchableColumns = sourceConfig.Columns.Where(c => c.IsSearchable).ToList();
+        if (searchableColumns.Count == 0)
         {
-            searchCol = sourceConfig.Columns.FirstOrDefault(c => c.IsSearchable) ?? sourceConfig.Columns.First();
+            searchableColumns.Add(sourceConfig.Columns.First());
         }
+        var searchAllColumns = string.IsNullOrWhiteSpace(request.SearchColumn)
+            || request.SearchColumn == "*"
+            || request.SearchColumn.Equals("_all", StringComparison.OrdinalIgnoreCase);
+        var searchCol = searchAllColumns
+            ? null
+            : (searchableColumns.FirstOrDefault(c => c.Name.Equals(request.SearchColumn, StringComparison.OrdinalIgnoreCase)) ?? searchableColumns.First());
 
         // Whitelist validation for SortColumn
         var sortCol = sourceConfig.Columns.FirstOrDefault(c => c.Name.Equals(request.SortColumn, StringComparison.OrdinalIgnoreCase))?.Name ?? sourceConfig.KeyColumn;
@@ -105,10 +114,18 @@ public class SearchService : ISearchService
         }
         if (hasSearchText)
         {
-            whereConditions.Add($"\"{searchCol.Name}\"::text {operatorClause} @searchPattern");
+            if (searchAllColumns)
+            {
+                var orParts = searchableColumns.Select(c => $"\"{c.Name}\"::text {operatorClause} @searchPattern");
+                whereConditions.Add("(" + string.Join(" OR ", orParts) + ")");
+            }
+            else
+            {
+                whereConditions.Add($"\"{searchCol!.Name}\"::text {operatorClause} @searchPattern");
+            }
         }
 
-        // Seguridad RBAC: Si el usuario es Estudiante, limitar búsquedas a catálogo público de empresas.
+        // Seguridad RBAC: Si el usuario es Estudiante, limitar búsquedas a catálogo público de empresas y formatos oficiales.
         if (_currentUser.IsInRole(UserRole.Student) &&
             !_currentUser.IsInRole(UserRole.Admin) &&
             !_currentUser.IsInRole(UserRole.Director) &&
@@ -116,7 +133,8 @@ public class SearchService : ISearchService
             !_currentUser.IsInRole(UserRole.Vinculacion) &&
             !_currentUser.IsInRole(UserRole.DepartmentHead))
         {
-            if (!request.SourceKey.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase))
+            if (!request.SourceKey.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase) &&
+                !request.SourceKey.Equals("OFFICIAL_TEMPLATES", StringComparison.OrdinalIgnoreCase))
             {
                 return new PagedSearchResponseDto
                 {
@@ -127,7 +145,7 @@ public class SearchService : ISearchService
             }
         }
 
-        // Seguridad RBAC: Si el usuario es Asesor, limitar estrictamente sus búsquedas a sus anteproyectos asignados o empresas.
+        // Seguridad RBAC: Si el usuario es Asesor, limitar estrictamente sus búsquedas a sus anteproyectos/documentos asignados, empresas o formatos.
         if (_currentUser.IsInRole(UserRole.Advisor) &&
             !_currentUser.IsInRole(UserRole.Admin) &&
             !_currentUser.IsInRole(UserRole.Director) &&
@@ -135,7 +153,7 @@ public class SearchService : ISearchService
             !_currentUser.IsInRole(UserRole.Vinculacion) &&
             !_currentUser.IsInRole(UserRole.DepartmentHead))
         {
-            var advisorProfile = await _advisorRepository.GetByUserIdAsync(_currentUser.UserId);
+            var advisorProfile = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
             if (advisorProfile == null)
             {
                 return new PagedSearchResponseDto
@@ -146,11 +164,13 @@ public class SearchService : ISearchService
                 };
             }
 
-            if (request.SourceKey.Equals("PROJECTS", StringComparison.OrdinalIgnoreCase))
+            if (request.SourceKey.Equals("PROJECTS", StringComparison.OrdinalIgnoreCase) ||
+                request.SourceKey.Equals("DOCUMENTS", StringComparison.OrdinalIgnoreCase))
             {
                 whereConditions.Add($"\"advisor_id\"::text = '{advisorProfile.Id}'");
             }
-            else if (!request.SourceKey.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase))
+            else if (!request.SourceKey.Equals("COMPANIES", StringComparison.OrdinalIgnoreCase) &&
+                     !request.SourceKey.Equals("OFFICIAL_TEMPLATES", StringComparison.OrdinalIgnoreCase))
             {
                 return new PagedSearchResponseDto
                 {
@@ -292,28 +312,37 @@ public class SearchService : ISearchService
                 @"CREATE OR REPLACE VIEW vw_search_students AS
                 SELECT 
                     s.id AS id,
-                    s.user_id AS user_id,
+                    s.id AS user_id,
                     s.control_number AS control_number,
                     CONCAT(s.first_name, ' ', s.last_name_1, COALESCE(' ' || s.last_name_2, '')) AS full_name,
-                    COALESCE(u.email, '') AS email,
+                    s.email AS email,
                     s.career_id AS career_id,
                     s.is_active AS is_active
-                FROM students s
-                LEFT JOIN users u ON s.user_id = u.id;",
+                FROM students s;",
 
                 "DROP VIEW IF EXISTS vw_search_users CASCADE;",
                 @"CREATE OR REPLACE VIEW vw_search_users AS
-                SELECT 
-                    u.id AS id,
-                    u.id AS user_id,
-                    COALESCE(u.control_number, '') AS control_number,
-                    TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''), COALESCE(' ' || u.last_name_2, ''))) AS full_name,
-                    COALESCE(u.email, '') AS email,
-                    u.role::text AS role,
-                    COALESCE(c.name, '') AS career_name,
-                    u.is_active AS is_active
-                FROM users u
-                LEFT JOIN careers c ON u.career_id = c.id;",
+                SELECT
+                    MIN(ur.id) AS id,
+                    MIN(ur.id) AS user_id,
+                    COALESCE(MAX(s.control_number), MAX(a.employee_code), MAX(ch.employee_code), '') AS control_number,
+                    COALESCE(
+                        NULLIF(MAX(CONCAT(s.first_name, ' ', s.last_name_1, COALESCE(' ' || s.last_name_2, ''))), ''),
+                        NULLIF(MAX(a.full_name), ''),
+                        NULLIF(MAX(ch.full_name), ''),
+                        ur.email
+                    ) AS full_name,
+                    ur.email AS email,
+                    STRING_AGG(DISTINCT r.code, ',') AS role,
+                    COALESCE(MAX(c.name), '') AS career_name,
+                    BOOL_OR(ur.is_active) AS is_active
+                FROM user_roles ur
+                JOIN roles r ON ur.role_id = r.id
+                LEFT JOIN students s ON LOWER(s.email) = LOWER(ur.email)
+                LEFT JOIN advisors a ON LOWER(a.email) = LOWER(ur.email)
+                LEFT JOIN career_heads ch ON LOWER(ch.email) = LOWER(ur.email)
+                LEFT JOIN careers c ON c.id = COALESCE(s.career_id, ch.career_id, a.department_id)
+                GROUP BY ur.email;",
 
                 "DROP VIEW IF EXISTS vw_search_advisors CASCADE;",
                 @"CREATE OR REPLACE VIEW vw_search_advisors AS
@@ -321,14 +350,13 @@ public class SearchService : ISearchService
                     a.id AS id,
                     a.full_name AS full_name,
                     COALESCE(a.title, '') AS title,
+                    COALESCE(a.employee_code, '') AS employee_code,
                     a.advisor_type::text AS advisor_type,
                     a.department_id AS department_id,
-                    COALESCE(u.email, '') AS email,
+                    a.email AS email,
                     (SELECT COUNT(*)::int FROM students s WHERE s.advisor_id = a.id AND s.is_active = true) AS assigned_students_count,
                     a.is_active AS is_active
-                FROM advisors a
-                LEFT JOIN users u ON a.user_id = u.id
-                WHERE u.role IS NULL OR u.role IN ('advisor', 'academico', 'Advisor', 'Academic');",
+                FROM advisors a;",
 
                 "DROP VIEW IF EXISTS vw_search_projects CASCADE;",
                 @"CREATE OR REPLACE VIEW vw_search_projects AS
@@ -359,7 +387,66 @@ public class SearchService : ISearchService
                     COALESCE(c.contact_name, '') AS contact_name,
                     COALESCE(c.contact_email, '') AS contact_email,
                     c.is_active AS is_active
-                FROM companies c;"
+                FROM companies c;",
+
+                "DROP VIEW IF EXISTS vw_search_careers CASCADE;",
+                @"CREATE OR REPLACE VIEW vw_search_careers AS
+                SELECT
+                    c.id AS id,
+                    c.code AS code,
+                    COALESCE(c.acronym, '') AS acronym,
+                    c.name AS name,
+                    c.is_active AS is_active
+                FROM careers c;",
+
+                "DROP VIEW IF EXISTS vw_search_roles CASCADE;",
+                @"CREATE OR REPLACE VIEW vw_search_roles AS
+                SELECT
+                    r.id AS id,
+                    r.code AS code,
+                    r.name AS name,
+                    COALESCE(r.description, '') AS description,
+                    r.is_active AS is_active
+                FROM roles r;",
+
+                "DROP VIEW IF EXISTS vw_search_official_templates CASCADE;",
+                @"CREATE OR REPLACE VIEW vw_search_official_templates AS
+                SELECT
+                    t.id AS id,
+                    t.code AS code,
+                    t.name AS name,
+                    COALESCE(t.category, '') AS category,
+                    COALESCE(t.description, '') AS description,
+                    t.is_active AS is_active
+                FROM official_templates t;",
+
+                "DROP VIEW IF EXISTS vw_search_documents CASCADE;",
+                @"CREATE OR REPLACE VIEW vw_search_documents AS
+                SELECT
+                    d.id AS id,
+                    d.file_name AS file_name,
+                    d.document_type::text AS document_type,
+                    d.status::text AS status,
+                    CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
+                    COALESCE(s.control_number, '') AS control_number,
+                    COALESCE(p.advisor_id, s.advisor_id) AS advisor_id,
+                    s.career_id AS career_id,
+                    d.is_active AS is_active
+                FROM documents d
+                LEFT JOIN projects p ON d.project_id = p.id
+                LEFT JOIN students s ON p.student_id = s.id;",
+
+                "DROP VIEW IF EXISTS vw_search_notifications CASCADE;",
+                @"CREATE OR REPLACE VIEW vw_search_notifications AS
+                SELECT
+                    n.id AS id,
+                    n.title AS title,
+                    COALESCE(n.description, '') AS description,
+                    COALESCE(n.target_roles, '') AS target_roles,
+                    n.type::text AS type,
+                    n.career_id AS career_id,
+                    n.is_active AS is_active
+                FROM notifications n;"
             };
 
             foreach (var stmt in viewStatements)

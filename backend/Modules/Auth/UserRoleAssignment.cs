@@ -4,9 +4,10 @@ namespace TecNM.Residency.Auth;
 
 public class UserRoleAssignment : BaseEntity
 {
-    public long UserId { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public Guid? LoginControlUserId { get; set; }
+    public bool IsAdmin { get; set; }
     public long RoleId { get; set; }
 
-    public User? User { get; set; }
     public Role? Role { get; set; }
 }

@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import apiClient from '@/services/api'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmKpiCard from '@/components/common/TecnmKpiCard.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
@@ -82,10 +83,16 @@ function getDepartmentName(deptId) {
 async function loadCareers({ silent = false } = {}) {
   if (!silent) isLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('CAREERS', searchTerm.value, statusFilter.value === 'all' ? 'all' : statusFilter.value)
+    if (matchedIds && matchedIds.size === 0) {
+      careers.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      search: searchTerm.value || undefined,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       status: statusFilter.value !== 'all' ? statusFilter.value : undefined,
       includeInactive: true,
       sortBy: sortBy.value,
@@ -93,9 +100,17 @@ async function loadCareers({ silent = false } = {}) {
     }
     const res = await apiClient.get('/v1/careers', { params })
     const data = res.data
-    careers.value = Array.isArray(data) ? data : (data.items || [])
-    totalCount.value = data.totalCount || careers.value.length
-    totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    let list = Array.isArray(data) ? data : (data.items || [])
+    if (matchedIds) {
+      list = list.filter((c) => matchedIds.has(Number(c.id)))
+      careers.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+    } else {
+      careers.value = list
+      totalCount.value = data.totalCount || careers.value.length
+      totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    }
   } catch (err) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar el catálogo de carreras.', 'danger')

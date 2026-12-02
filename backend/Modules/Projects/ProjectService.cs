@@ -56,13 +56,13 @@ public class ProjectService : IProjectService
     private async Task<Student?> GetSessionStudentAsync()
     {
         if (!_currentUser.IsInRole(UserRole.Student)) return null;
-        return await _studentRepository.GetByUserIdAsync(_currentUser.UserId);
+        return await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
     }
 
     private async Task<Advisor?> GetSessionAdvisorAsync()
     {
         if (!_currentUser.IsInRole(UserRole.Advisor) && !_currentUser.IsInRole(UserRole.CareerHead)) return null;
-        return await _advisorRepository.GetByUserIdAsync(_currentUser.UserId);
+        return await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
     }
 
     public async Task<Result<ProjectResponseDto>> CreateProjectAsync(CreateProjectDto dto)
@@ -96,7 +96,7 @@ public class ProjectService : IProjectService
 
         if (_currentUser.IsInRole(UserRole.Student))
         {
-            targetStudent = await _studentRepository.GetByUserIdAsync(_currentUser.UserId);
+            targetStudent = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
             if (targetStudent is null)
                 return Result<ProjectResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 403);
 
@@ -529,8 +529,8 @@ public class ProjectService : IProjectService
 
         if (_currentUser.IsInRole(UserRole.Student))
         {
-            var student = await _studentRepository.GetByUserIdAsync(_currentUser.UserId);
-            if ((student is not null && project.StudentId == student.Id) || (project.Student is not null && project.Student.UserId == _currentUser.UserId))
+            var student = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+            if ((student is not null && project.StudentId == student.Id) || (project.Student is not null && string.Equals(project.Student.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
                 return Result<bool>.Success(true);
 
             return Result<bool>.Failure("No tiene acceso a este anteproyecto.", 403);
@@ -538,10 +538,10 @@ public class ProjectService : IProjectService
 
         if (_currentUser.IsInRole(UserRole.Advisor))
         {
-            var advisor = await _advisorRepository.GetByUserIdAsync(_currentUser.UserId);
+            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
             if (advisor is not null)
             {
-                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && project.Advisor.UserId == _currentUser.UserId))
+                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && string.Equals(project.Advisor.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
                     return Result<bool>.Success(true);
 
                 // Validar por asignación a nivel de estudiante
@@ -570,10 +570,10 @@ public class ProjectService : IProjectService
 
         if (_currentUser.IsInRole(UserRole.CareerHead))
         {
-            var advisor = await _advisorRepository.GetByUserIdAsync(_currentUser.UserId);
+            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
             if (advisor is not null)
             {
-                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && project.Advisor.UserId == _currentUser.UserId))
+                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && string.Equals(project.Advisor.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
                     return Result<bool>.Success(true);
 
                 var studentAdvisorId = project.Student?.AdvisorId;
@@ -762,7 +762,7 @@ public class ProjectService : IProjectService
                 );
             }
 
-            var student = await _studentRepository.GetByUserIdAsync(_currentUser.UserId);
+            var student = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
             if (student is null)
                 return Result<ProjectResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
         }
@@ -903,7 +903,7 @@ public class ProjectService : IProjectService
             ? $"Estudiante #{p.StudentId}"
             : $"{p.Student.FirstName} {p.Student.LastName}".Trim();
         var studentControlNumber = p.Student?.ControlNumber ?? string.Empty;
-        var studentEmail = p.Student?.User?.Email ?? string.Empty;
+        var studentEmail = p.Student?.Email ?? string.Empty;
         var advisorName = p.Advisor?.FullName ?? string.Empty;
         var companyName = p.Company?.Name ?? string.Empty;
 
@@ -977,7 +977,7 @@ public class ProjectService : IProjectService
         if (!_currentUser.IsInRole(UserRole.Student))
             return Result<ProjectResponseDto>.Failure("Solo los estudiantes pueden solicitar la acreditación de residencia.", 403);
 
-        var student = await _studentRepository.GetByUserIdAsync(_currentUser.UserId);
+        var student = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
         if (student == null)
             return Result<ProjectResponseDto>.Failure("No se encontró un expediente de estudiante asociado a tu cuenta.", 404);
 

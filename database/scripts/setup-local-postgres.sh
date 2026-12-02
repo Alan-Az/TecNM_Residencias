@@ -174,17 +174,17 @@ fi
 
 # 6. Crear rol y base de datos si no existen
 echo -e "\n${CYAN}🔧 Verificando rol '${DB_USER}' y base de datos '${DB_NAME}'...${NC}"
-ROLE_EXISTS="$(run_privileged su - postgres -c "psql -p ${DB_PORT} -tAc \"SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}';\"" | tr -d '[:space:]')"
+ROLE_EXISTS="$(run_privileged env DB_PORT="$DB_PORT" DB_USER="$DB_USER" su -m postgres -c 'psql -p "$DB_PORT" -tA -v db_user="$DB_USER" -c "SELECT 1 FROM pg_roles WHERE rolname = :'\''db_user'\'';"' | tr -d '[:space:]')"
 if [ "$ROLE_EXISTS" != "1" ]; then
-    run_privileged su - postgres -c "psql -p ${DB_PORT} -c \"CREATE ROLE ${DB_USER} WITH LOGIN PASSWORD '${DB_PASSWORD}';\""
+    run_privileged env DB_PORT="$DB_PORT" DB_USER="$DB_USER" DB_PASSWORD="$DB_PASSWORD" su -m postgres -c 'psql -p "$DB_PORT" -v ON_ERROR_STOP=1 -v db_user="$DB_USER" -v db_pass="$DB_PASSWORD" -c "CREATE ROLE :\"db_user\" WITH LOGIN PASSWORD :'\''db_pass'\'';"'
     echo -e "   ${GREEN}✅ Rol '${DB_USER}' creado.${NC}"
 else
     echo -e "   ${GREEN}✅ Rol '${DB_USER}' existente; se conserva su contraseña.${NC}"
 fi
 
-DB_EXISTS="$(run_privileged su - postgres -c "psql -p ${DB_PORT} -tAc \"SELECT 1 FROM pg_database WHERE datname='${DB_NAME}';\"" | tr -d '[:space:]')"
+DB_EXISTS="$(run_privileged env DB_PORT="$DB_PORT" DB_NAME="$DB_NAME" su -m postgres -c 'psql -p "$DB_PORT" -tA -v db_name="$DB_NAME" -c "SELECT 1 FROM pg_database WHERE datname = :'\''db_name'\'';"' | tr -d '[:space:]')"
 if [ "$DB_EXISTS" != "1" ]; then
-    run_privileged su - postgres -c "psql -p ${DB_PORT} -c \"CREATE DATABASE ${DB_NAME} OWNER ${DB_USER};\""
+    run_privileged env DB_PORT="$DB_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" su -m postgres -c 'psql -p "$DB_PORT" -v ON_ERROR_STOP=1 -v db_name="$DB_NAME" -v db_user="$DB_USER" -c "CREATE DATABASE :\"db_name\" OWNER :\"db_user\";"'
     echo -e "   ${GREEN}✅ Base de datos '${DB_NAME}' creada.${NC}"
 else
     echo -e "   ${GREEN}✅ Base de datos '${DB_NAME}' ya existe (datos preservados).${NC}"
@@ -192,47 +192,59 @@ fi
 
 # 7. Inicializar esquema base SOLO si la BD está vacía (seguro para producción/caliente)
 export PGPASSWORD="$DB_PASSWORD"
-SCHEMA_EXISTS="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='users';" | tr -d '[:space:]')"
+SCHEMA_EXISTS="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='roles';" | tr -d '[:space:]')"
 
 if [ "$SCHEMA_EXISTS" != "1" ]; then
     echo -e "\n${CYAN}📥 Base de datos vacía: aplicando esquema inicial y semillas esenciales...${NC}"
     psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 \
         -f "$REPO_ROOT/docs/database/01_schema_and_essential_seeds.sql"
     echo -e "   ${GREEN}✅ Esquema inicial aplicado.${NC}"
+
+    echo -e "\n${CYAN}🔎 Aplicando índices, las 10 vistas de búsqueda y triggers de auditoría...${NC}"
+    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 \
+        -f "$REPO_ROOT/docs/database/02_views_and_triggers.sql"
+    echo -e "   ${GREEN}✅ Vistas, índices y triggers aplicados.${NC}"
 else
     echo -e "\n${GREEN}✅ Esquema existente detectado: se omitió 01_schema_and_essential_seeds.sql para preservar datos.${NC}"
-fi
 
-# 8. Aplicar scripts aditivos y migraciones idempotentes
-echo -e "\n${CYAN}🔄 Aplicando migraciones aditivas e idempotentes...${NC}"
-ADDITIVE_SCRIPTS=(
-    "$REPO_ROOT/docs/database/03_add_coordinator_role_and_user_careers.sql"
-    "$REPO_ROOT/docs/database/add_document_deadlines_to_students.sql"
-    "$REPO_ROOT/docs/database/add_notifications_and_user_search.sql"
-    "$REPO_ROOT/docs/database/add_activities_and_advisory_extensions.sql"
-    "$REPO_ROOT/docs/database/confirm_active_project_solicitudes.sql"
-    "$REPO_ROOT/docs/database/reclassify_carta_aceptacion.sql"
-)
+    # 8. En bases heredadas con tabla users, aplicar scripts aditivos y migraciones previas
+    LEGACY_USERS_EXISTS="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='users';" | tr -d '[:space:]')"
+    if [ "$LEGACY_USERS_EXISTS" = "1" ]; then
+        echo -e "\n${CYAN}🔄 Esquema legado detectado: aplicando migraciones aditivas e idempotentes...${NC}"
+        ADDITIVE_SCRIPTS=(
+            "$REPO_ROOT/docs/database/03_add_coordinator_role_and_user_careers.sql"
+            "$REPO_ROOT/docs/database/add_document_deadlines_to_students.sql"
+            "$REPO_ROOT/docs/database/add_notifications_and_user_search.sql"
+            "$REPO_ROOT/docs/database/add_activities_and_advisory_extensions.sql"
+            "$REPO_ROOT/docs/database/confirm_active_project_solicitudes.sql"
+            "$REPO_ROOT/docs/database/reclassify_carta_aceptacion.sql"
+        )
 
-for sql_file in "${ADDITIVE_SCRIPTS[@]}"; do
-    if [ -f "$sql_file" ]; then
-        echo "Aplicando $(basename "$sql_file")..."
-        if ! psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$sql_file"; then
-            echo "Falló $(basename "$sql_file"). Se detuvo el proceso; revisa el estado de la base." >&2
-            exit 1
+        for sql_file in "${ADDITIVE_SCRIPTS[@]}"; do
+            if [ -f "$sql_file" ]; then
+                echo "Aplicando $(basename "$sql_file")..."
+                if ! psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$sql_file"; then
+                    echo "Falló $(basename "$sql_file"). Se detuvo el proceso; revisa el estado de la base." >&2
+                    exit 1
+                fi
+            fi
+        done
+
+        if [ -d "$REPO_ROOT/docs/database/migrations" ]; then
+            for mig_file in "$REPO_ROOT"/docs/database/migrations/*.sql; do
+                if [ -f "$mig_file" ]; then
+                    echo -e "   📄 Aplicando $(basename "$mig_file")..."
+                    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$mig_file" >/dev/null
+                fi
+            done
         fi
     fi
-done
 
-if [ -d "$REPO_ROOT/docs/database/migrations" ]; then
-    for mig_file in "$REPO_ROOT"/docs/database/migrations/*.sql; do
-        if [ -f "$mig_file" ]; then
-            echo -e "   📄 Aplicando $(basename "$mig_file")..."
-            psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$mig_file" >/dev/null
-        fi
-    done
+    echo -e "\n${CYAN}🔎 Verificando índices, vistas de búsqueda y triggers centralizados...${NC}"
+    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 \
+        -f "$REPO_ROOT/docs/database/02_views_and_triggers.sql"
+    echo -e "   ${GREEN}✅ Vistas, índices y triggers verificados correctamente.${NC}"
 fi
-echo -e "   ${GREEN}✅ Todas las migraciones verificadas correctamente.${NC}"
 
 # 9. Datos demo opcionales (solo si se solicita explícitamente)
 if [ "$WITH_DEMO" = true ] && [ -f "$REPO_ROOT/docs/database/02_demo_data.sql" ]; then

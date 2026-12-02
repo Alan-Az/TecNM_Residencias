@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import apiClient from '@/services/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
@@ -193,10 +194,16 @@ async function loadAdvisorsOptions() {
 async function loadStudents({ silent = false } = {}) {
   if (!silent) isLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('STUDENTS', searchTerm.value, includeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      students.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      search: searchTerm.value.trim() || undefined,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       sortBy: sortBy.value,
       sortDir: sortDir.value,
       includeInactive: includeInactive.value,
@@ -209,9 +216,17 @@ async function loadStudents({ silent = false } = {}) {
     }
     const res = await apiClient.get('/v1/students', { params })
     const data = res.data
-    students.value = Array.isArray(data) ? data : (data.items || [])
-    totalCount.value = data.totalCount || students.value.length
-    totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    let list = Array.isArray(data) ? data : (data.items || [])
+    if (matchedIds) {
+      list = list.filter((s) => matchedIds.has(Number(s.id)))
+      students.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+    } else {
+      students.value = list
+      totalCount.value = data.totalCount || students.value.length
+      totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    }
   } catch (err) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar lista de estudiantes.', 'danger')

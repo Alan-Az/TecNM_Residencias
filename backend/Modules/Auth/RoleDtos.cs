@@ -149,3 +149,21 @@ public class UpdateUserManagementDto
     public long? DepartmentId { get; set; }
     public int? AdvisorType { get; set; }
 }
+
+public class FederatedUserRecord
+{
+    public long Id { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public UserRole Role { get; set; }
+    public bool IsAdmin { get; set; }
+    public bool IsActive { get; set; } = true;
+    public bool IsVisible { get; set; } = true;
+    public int DisplayOrder { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public long? CreatedBy { get; set; }
+    public long? UpdatedBy { get; set; }
+    public long? DeletedBy { get; set; }
+    public DateTime? DeletedAt { get; set; }
+    public List<UserRoleAssignment> UserRoles { get; set; } = new();
+}

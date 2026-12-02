@@ -24,7 +24,7 @@ public class AdvisorMissingDocumentsChecklistTests
 
     private DocumentService CreateService(AppDbContext db, Mock<ICurrentUserService> currentUserMock)
     {
-        var docRepoMock = new Mock<IDocumentRepository>();
+        var docRepo = new DocumentRepository(db);
         var projRepoMock = new Mock<IProjectRepository>();
         var studentRepoMock = new Mock<IStudentRepository>();
         var emailQueueMock = new Mock<IEmailQueue>();
@@ -37,13 +37,12 @@ public class AdvisorMissingDocumentsChecklistTests
             .ReturnsAsync((long id) => db.Students.Find(id));
 
         return new DocumentService(
-            docRepoMock.Object,
+            docRepo,
             projRepoMock.Object,
             studentRepoMock.Object,
             currentUserMock.Object,
             emailQueueMock.Object,
-            emailTemplateServiceMock.Object,
-            db
+            emailTemplateServiceMock.Object
         );
     }
 
@@ -52,19 +51,11 @@ public class AdvisorMissingDocumentsChecklistTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var advisorUser = new User { Role = UserRole.Advisor, Email = "advisor1@tecnm.mx", IsActive = true };
-        db.Users.Add(advisorUser);
-        await db.SaveChangesAsync();
-
-        var advisor = new Advisor { UserId = advisorUser.Id, FullName = "Ing. Asesor Uno", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var advisor = new Advisor { Email = "advisor1@tecnm.mx", FullName = "Ing. Asesor Uno", AdvisorType = AdvisorType.Internal, IsActive = true };
         db.Advisors.Add(advisor);
         await db.SaveChangesAsync();
 
-        var studentUser = new User { Role = UserRole.Student, Email = "student1@tecnm.mx", IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "2026001", FirstName = "Juan", LastName = "Pérez", AdvisorId = advisor.Id, CareerId = 1, IsActive = true };
+        var student = new Student { Email = "student1@tecnm.mx", ControlNumber = "2026001", FirstName = "Juan", LastName = "Pérez", AdvisorId = advisor.Id, CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -85,7 +76,7 @@ public class AdvisorMissingDocumentsChecklistTests
         await db.SaveChangesAsync();
 
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(advisorUser.Id);
+        currentUserMock.Setup(u => u.Email).Returns("advisor1@tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
 
         var service = CreateService(db, currentUserMock);
@@ -110,17 +101,12 @@ public class AdvisorMissingDocumentsChecklistTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var advisorUser1 = new User { Role = UserRole.Advisor, Email = "advisor1@tecnm.mx", IsActive = true };
-        var advisorUser2 = new User { Role = UserRole.Advisor, Email = "advisor2@tecnm.mx", IsActive = true };
-        db.Users.AddRange(advisorUser1, advisorUser2);
-        await db.SaveChangesAsync();
-
-        var advisor1 = new Advisor { UserId = advisorUser1.Id, FullName = "Ing. Asesor Uno", AdvisorType = AdvisorType.Internal, IsActive = true };
-        var advisor2 = new Advisor { UserId = advisorUser2.Id, FullName = "Ing. Asesor Dos", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var advisor1 = new Advisor { Email = "advisor1@tecnm.mx", FullName = "Ing. Asesor Uno", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var advisor2 = new Advisor { Email = "advisor2@tecnm.mx", FullName = "Ing. Asesor Dos", AdvisorType = AdvisorType.Internal, IsActive = true };
         db.Advisors.AddRange(advisor1, advisor2);
         await db.SaveChangesAsync();
 
-        var student = new Student { ControlNumber = "2026002", FirstName = "María", LastName = "López", AdvisorId = advisor2.Id, CareerId = 1, IsActive = true };
+        var student = new Student { Email = "student2@tecnm.mx", ControlNumber = "2026002", FirstName = "María", LastName = "López", AdvisorId = advisor2.Id, CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -140,9 +126,9 @@ public class AdvisorMissingDocumentsChecklistTests
         db.Projects.Add(project);
         await db.SaveChangesAsync();
 
-        // Current user es Asesor Uno (advisorUser1)
+        // Current user es Asesor Uno
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(advisorUser1.Id);
+        currentUserMock.Setup(u => u.Email).Returns("advisor1@tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
 
         var service = CreateService(db, currentUserMock);
@@ -160,15 +146,11 @@ public class AdvisorMissingDocumentsChecklistTests
         using var db = CreateInMemoryDbContext();
 
         // Jefe de carrera que también tiene perfil de asesor
-        var chUser = new User { Role = UserRole.CareerHead, Email = "jefe.sistemas@tecnm.mx", CareerId = 1, IsActive = true };
-        db.Users.Add(chUser);
-        await db.SaveChangesAsync();
-
-        var chAdvisor = new Advisor { UserId = chUser.Id, FullName = "Mtro. Jefe y Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var chAdvisor = new Advisor { Email = "jefe.sistemas@tecnm.mx", FullName = "Mtro. Jefe y Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
         db.Advisors.Add(chAdvisor);
         await db.SaveChangesAsync();
 
-        var student = new Student { ControlNumber = "2026003", FirstName = "Pedro", LastName = "Soto", AdvisorId = chAdvisor.Id, CareerId = 1, IsActive = true };
+        var student = new Student { Email = "student3@tecnm.mx", ControlNumber = "2026003", FirstName = "Pedro", LastName = "Soto", AdvisorId = chAdvisor.Id, CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -189,7 +171,7 @@ public class AdvisorMissingDocumentsChecklistTests
         await db.SaveChangesAsync();
 
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(chUser.Id);
+        currentUserMock.Setup(u => u.Email).Returns("jefe.sistemas@tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.CareerHead);
         currentUserMock.Setup(u => u.CareerId).Returns(1);
 
@@ -209,18 +191,13 @@ public class AdvisorMissingDocumentsChecklistTests
         using var db = CreateInMemoryDbContext();
 
         // Jefe de carrera
-        var chUser = new User { Role = UserRole.CareerHead, Email = "jefe.sistemas@tecnm.mx", CareerId = 1, IsActive = true };
-        var otherUser = new User { Role = UserRole.Advisor, Email = "otro.docente@tecnm.mx", CareerId = 1, IsActive = true };
-        db.Users.AddRange(chUser, otherUser);
-        await db.SaveChangesAsync();
-
-        var chAdvisor = new Advisor { UserId = chUser.Id, FullName = "Mtro. Jefe y Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
-        var otherAdvisor = new Advisor { UserId = otherUser.Id, FullName = "Ing. Otro Docente", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var chAdvisor = new Advisor { Email = "jefe.sistemas@tecnm.mx", FullName = "Mtro. Jefe y Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var otherAdvisor = new Advisor { Email = "otro.docente@tecnm.mx", FullName = "Ing. Otro Docente", AdvisorType = AdvisorType.Internal, IsActive = true };
         db.Advisors.AddRange(chAdvisor, otherAdvisor);
         await db.SaveChangesAsync();
 
         // Estudiante de la carrera de sistemas, pero asesorado por 'otherAdvisor'
-        var student = new Student { ControlNumber = "2026004", FirstName = "Lucía", LastName = "Méndez", AdvisorId = otherAdvisor.Id, CareerId = 1, IsActive = true };
+        var student = new Student { Email = "student4@tecnm.mx", ControlNumber = "2026004", FirstName = "Lucía", LastName = "Méndez", AdvisorId = otherAdvisor.Id, CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -241,7 +218,7 @@ public class AdvisorMissingDocumentsChecklistTests
         await db.SaveChangesAsync();
 
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(chUser.Id);
+        currentUserMock.Setup(u => u.Email).Returns("jefe.sistemas@tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.CareerHead);
         currentUserMock.Setup(u => u.CareerId).Returns(1);
 
@@ -259,15 +236,11 @@ public class AdvisorMissingDocumentsChecklistTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var advisorUser = new User { Role = UserRole.Advisor, Email = "advisor@tecnm.mx", IsActive = true };
-        db.Users.Add(advisorUser);
-        await db.SaveChangesAsync();
-
-        var advisor = new Advisor { UserId = advisorUser.Id, FullName = "Ing. Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var advisor = new Advisor { Email = "advisor@tecnm.mx", FullName = "Ing. Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
         db.Advisors.Add(advisor);
         await db.SaveChangesAsync();
 
-        var student = new Student { ControlNumber = "2026005", FirstName = "Diana", LastName = "Ramos", AdvisorId = advisor.Id, CareerId = 1, IsActive = true };
+        var student = new Student { Email = "student5@tecnm.mx", ControlNumber = "2026005", FirstName = "Diana", LastName = "Ramos", AdvisorId = advisor.Id, CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -290,7 +263,7 @@ public class AdvisorMissingDocumentsChecklistTests
         await db.SaveChangesAsync();
 
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(advisorUser.Id);
+        currentUserMock.Setup(u => u.Email).Returns("advisor@tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
 
         var service = CreateService(db, currentUserMock);
@@ -311,15 +284,11 @@ public class AdvisorMissingDocumentsChecklistTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var advisorUser = new User { Role = UserRole.Advisor, Email = "advisor@tecnm.mx", IsActive = true };
-        db.Users.Add(advisorUser);
-        await db.SaveChangesAsync();
-
-        var advisor = new Advisor { UserId = advisorUser.Id, FullName = "Ing. Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
+        var advisor = new Advisor { Email = "advisor@tecnm.mx", FullName = "Ing. Asesor", AdvisorType = AdvisorType.Internal, IsActive = true };
         db.Advisors.Add(advisor);
         await db.SaveChangesAsync();
 
-        var student = new Student { ControlNumber = "2026006", FirstName = "Sofía", LastName = "García", AdvisorId = advisor.Id, CareerId = 1, IsActive = true };
+        var student = new Student { Email = "student6@tecnm.mx", ControlNumber = "2026006", FirstName = "Sofía", LastName = "García", AdvisorId = advisor.Id, CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -362,7 +331,7 @@ public class AdvisorMissingDocumentsChecklistTests
         await db.SaveChangesAsync();
 
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(advisorUser.Id);
+        currentUserMock.Setup(u => u.Email).Returns("advisor@tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
 
         var service = CreateService(db, currentUserMock);

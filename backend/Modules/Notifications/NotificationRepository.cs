@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Common;
+using TecNM.Residency.Projects;
+using TecNM.Residency.Students;
 
 namespace TecNM.Residency.Notifications;
 
@@ -22,8 +24,6 @@ public class NotificationRepository : INotificationRepository
     public async Task<Notification?> GetByIdAsync(long id)
     {
         return await _context.Notifications
-            .Include(n => n.Sender)
-            .Include(n => n.TargetUser)
             .Include(n => n.Career)
             .Include(n => n.Reads)
             .FirstOrDefaultAsync(n => n.Id == id && n.IsActive);
@@ -33,8 +33,6 @@ public class NotificationRepository : INotificationRepository
     {
         IQueryable<Notification> q = _context.Notifications
             .AsNoTracking()
-            .Include(n => n.Sender)
-            .Include(n => n.TargetUser)
             .Include(n => n.Career)
             .Include(n => n.Reads)
             .Where(n => n.IsActive);
@@ -67,21 +65,20 @@ public class NotificationRepository : INotificationRepository
         return await q.ToPaginatedAsync(query.PageNumber, query.PageSize);
     }
 
-    public async Task<List<Notification>> GetPendingForUserAsync(long userId, string role, long? careerId, string? residencyModality)
+    public async Task<List<Notification>> GetPendingForUserAsync(string userEmail, string role, long? careerId, string? residencyModality)
     {
         var now = DateTime.UtcNow;
         var normalizedRole = (role ?? string.Empty).Trim().ToLowerInvariant();
+        var cleanEmail = (userEmail ?? string.Empty).Trim().ToLowerInvariant();
 
-        // Obtener ids de notificaciones ya leídas por el usuario
-        var readNotificationIds = await _context.Database
-            .SqlQueryRaw<long>(
-                "SELECT notification_id AS \"Value\" FROM user_notification_reads WHERE user_id = {0}", userId)
+        var readNotificationIds = await _context.UserNotificationReads
+            .Where(r => r.UserEmail.ToLower() == cleanEmail)
+            .Select(r => r.NotificationId)
             .ToListAsync();
 
         var query = _context.Notifications
             .AsNoTracking()
             .Include(n => n.Career)
-            .Include(n => n.Sender)
             .Where(n => n.IsActive && n.ExpiresAt >= now);
 
         if (readNotificationIds.Count > 0)
@@ -91,22 +88,18 @@ public class NotificationRepository : INotificationRepository
 
         var candidates = await query.ToListAsync();
 
-        // Filtrar en memoria para asegurar matching exacto de roles, carrera y modalidad
         return candidates.Where(n =>
         {
-            // 0. Si está dirigida a un usuario específico (pruebas o envío unitario)
-            if (n.TargetUserId.HasValue)
+            if (!string.IsNullOrWhiteSpace(n.TargetEmail))
             {
-                return n.TargetUserId.Value == userId;
+                return string.Equals(n.TargetEmail.Trim(), cleanEmail, StringComparison.OrdinalIgnoreCase);
             }
 
-            // 1. Rol
             var targetRoles = n.TargetRoles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                                            .Select(r => r.ToLowerInvariant());
             bool matchesRole = targetRoles.Contains("all") || targetRoles.Contains(normalizedRole);
             if (!matchesRole) return false;
 
-            // 2. Carrera: Roles institucionales globales sin carrera (director, admin) no son excluidos por filtro de carrera
             if (n.CareerId.HasValue && n.CareerId.Value > 0)
             {
                 bool isGlobalRole = normalizedRole is "director" or "admin";
@@ -114,7 +107,6 @@ public class NotificationRepository : INotificationRepository
                     return false;
             }
 
-            // 3. Modalidad de Residencia
             if (!string.IsNullOrWhiteSpace(n.ResidencyModality))
             {
                 var targetMod = n.ResidencyModality.Trim().ToLowerInvariant();
@@ -141,29 +133,29 @@ public class NotificationRepository : INotificationRepository
         }).OrderByDescending(n => n.CreatedAt).ToList();
     }
 
-    public async Task<bool> MarkAsReadAsync(long notificationId, long userId)
+    public async Task<bool> MarkAsReadAsync(long notificationId, string userEmail)
     {
-        var alreadyRead = await _context.Set<UserNotificationRead>()
-            .AnyAsync(r => r.NotificationId == notificationId && r.UserId == userId);
+        var cleanEmail = (userEmail ?? string.Empty).Trim().ToLowerInvariant();
+        var alreadyRead = await _context.UserNotificationReads
+            .AnyAsync(r => r.NotificationId == notificationId && r.UserEmail.ToLower() == cleanEmail);
 
         if (alreadyRead) return true;
 
-        var read = new UserNotificationRead
+        _context.UserNotificationReads.Add(new UserNotificationRead
         {
             NotificationId = notificationId,
-            UserId = userId,
+            UserEmail = cleanEmail,
             ReadAt = DateTime.UtcNow
-        };
-
-        _context.Set<UserNotificationRead>().Add(read);
+        });
         await _context.SaveChangesAsync();
         return true;
     }
 
-    public async Task<bool> HasUserReadAsync(long notificationId, long userId)
+    public async Task<bool> HasUserReadAsync(long notificationId, string userEmail)
     {
-        return await _context.Set<UserNotificationRead>()
-            .AnyAsync(r => r.NotificationId == notificationId && r.UserId == userId);
+        var cleanEmail = (userEmail ?? string.Empty).Trim().ToLowerInvariant();
+        return await _context.UserNotificationReads
+            .AnyAsync(r => r.NotificationId == notificationId && r.UserEmail.ToLower() == cleanEmail);
     }
 
     public async Task<bool> DeleteAsync(long id, long deletedBy)
@@ -180,45 +172,203 @@ public class NotificationRepository : INotificationRepository
 
     public async Task<List<NotificationUserOptionDto>> SearchUsersAsync(string? search, string? role)
     {
-        var q = _context.Users
-            .AsNoTracking()
-            .Where(u => u.IsActive && !string.IsNullOrWhiteSpace(u.Email));
+        var results = new List<NotificationUserOptionDto>();
+        var term = (search ?? string.Empty).Trim().ToLowerInvariant();
+        var roleFilter = (role ?? string.Empty).Trim().ToLowerInvariant();
 
-        if (!string.IsNullOrWhiteSpace(search))
+        if (string.IsNullOrEmpty(roleFilter) || roleFilter == "student")
         {
-            var term = search.Trim().ToLowerInvariant();
-            q = q.Where(u =>
-                (u.FirstName != null && u.FirstName.ToLower().Contains(term)) ||
-                (u.LastName != null && u.LastName.ToLower().Contains(term)) ||
-                (u.LastName2 != null && u.LastName2.ToLower().Contains(term)) ||
-                u.Email.ToLower().Contains(term) ||
-                (u.ControlNumber != null && u.ControlNumber.ToLower().Contains(term)));
+            var stQuery = _context.Students.AsNoTracking().Where(s => s.IsActive);
+            if (!string.IsNullOrEmpty(term))
+            {
+                stQuery = stQuery.Where(s =>
+                    s.Email.ToLower().Contains(term) ||
+                    s.ControlNumber.ToLower().Contains(term) ||
+                    (s.FirstName + " " + s.LastName + " " + (s.LastName2 ?? "")).ToLower().Contains(term));
+            }
+            var students = await stQuery.Take(15).Select(s => new NotificationUserOptionDto
+            {
+                Id = s.Id,
+                FullName = $"{s.FirstName} {s.LastName} {s.LastName2}".Trim(),
+                Email = s.Email,
+                Role = "Student",
+                ControlNumber = s.ControlNumber
+            }).ToListAsync();
+            results.AddRange(students);
         }
 
-        if (!string.IsNullOrWhiteSpace(role))
+        if (string.IsNullOrEmpty(roleFilter) || roleFilter == "advisor")
         {
-            var r = role.Trim().ToLowerInvariant();
-            if (Enum.TryParse<TecNM.Residency.Auth.UserRole>(r, true, out var parsedRole))
+            var advQuery = _context.Advisors.AsNoTracking().Where(a => a.IsActive);
+            if (!string.IsNullOrEmpty(term))
             {
-                q = q.Where(u => u.Role == parsedRole);
+                advQuery = advQuery.Where(a => a.Email.ToLower().Contains(term) || a.FullName.ToLower().Contains(term));
+            }
+            var advisors = await advQuery.Take(15).Select(a => new NotificationUserOptionDto
+            {
+                Id = a.Id,
+                FullName = a.FullName,
+                Email = a.Email,
+                Role = "Advisor"
+            }).ToListAsync();
+            results.AddRange(advisors);
+        }
+
+        if (string.IsNullOrEmpty(roleFilter) || (roleFilter != "student" && roleFilter != "advisor"))
+        {
+            var roleQuery = _context.UserRoles.Include(ur => ur.Role).AsNoTracking().Where(ur => ur.IsActive && ur.Role != null);
+            if (!string.IsNullOrEmpty(term))
+            {
+                roleQuery = roleQuery.Where(ur => ur.Email.ToLower().Contains(term));
+            }
+            if (!string.IsNullOrEmpty(roleFilter))
+            {
+                roleQuery = roleQuery.Where(ur => ur.Role!.Code.ToLower() == roleFilter);
+            }
+            var staff = await roleQuery.Take(15).Select(ur => new NotificationUserOptionDto
+            {
+                Id = ur.Id,
+                FullName = ur.Email,
+                Email = ur.Email,
+                Role = ur.Role!.Name
+            }).ToListAsync();
+            foreach (var st in staff)
+            {
+                if (!results.Any(r => r.Email.Equals(st.Email, StringComparison.OrdinalIgnoreCase)))
+                    results.Add(st);
             }
         }
 
-        var users = await q
-            .OrderBy(u => u.FirstName)
-            .ThenBy(u => u.LastName)
-            .Take(30)
-            .Select(u => new NotificationUserOptionDto
-            {
-                Id = u.Id,
-                FullName = $"{u.FirstName} {u.LastName} {u.LastName2}".Trim(),
-                Email = u.Email,
-                Role = u.Role.ToString(),
-                ControlNumber = u.ControlNumber,
-                CareerName = null
-            })
-            .ToListAsync();
+        return results.OrderBy(r => r.FullName).Take(30).ToList();
+    }
 
-        return users;
+    public async Task<string?> ResolveUserEmailByIdAsync(long targetUserId)
+    {
+        return await _context.Students.Where(s => s.Id == targetUserId).Select(s => s.Email).FirstOrDefaultAsync()
+            ?? await _context.Advisors.Where(a => a.Id == targetUserId).Select(a => a.Email).FirstOrDefaultAsync()
+            ?? await _context.UserRoles.Where(ur => ur.Id == targetUserId).Select(ur => ur.Email).FirstOrDefaultAsync();
+    }
+
+    public async Task<Student?> GetActiveStudentByEmailAsync(string normalizedEmail)
+    {
+        return await _context.Students
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Email.ToLower() == normalizedEmail && s.IsActive);
+    }
+
+    public async Task<Project?> GetActiveProjectByStudentIdAsync(long studentId)
+    {
+        return await _context.Projects
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.StudentId == studentId && p.IsActive);
+    }
+
+    public async Task<bool> HasActiveDocumentAsync(long projectId, params string[] documentTypes)
+    {
+        return await _context.Documents
+            .AnyAsync(d => d.ProjectId == projectId && d.IsActive && documentTypes.Contains(d.DocumentType));
+    }
+
+    public async Task<HashSet<string>> GetBroadcastRecipientEmailsAsync(List<string> targetRoles, long? careerId, string? residencyModality)
+    {
+        var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        bool includeAll = targetRoles.Contains("all");
+        bool includeStudents = includeAll || targetRoles.Contains("student");
+        bool includeAdvisors = includeAll || targetRoles.Contains("advisor");
+        bool includeAcademic = includeAll || targetRoles.Contains("academic") || targetRoles.Contains("jefecarrera") || targetRoles.Contains("coordinadora") || targetRoles.Contains("vinculacion");
+        bool includeDirector = includeAll || targetRoles.Contains("director") || targetRoles.Contains("admin");
+
+        if (includeStudents)
+        {
+            var studentQuery = _context.Students
+                .AsNoTracking()
+                .Where(s => s.IsActive && !string.IsNullOrWhiteSpace(s.Email));
+
+            if (careerId.HasValue && careerId.Value > 0)
+            {
+                studentQuery = studentQuery.Where(s => s.CareerId == careerId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(residencyModality) && residencyModality.Trim().ToLowerInvariant() != "all")
+            {
+                var mod = residencyModality.Trim().ToLowerInvariant();
+                if (mod is "acreditacion" or "innovatec" or "hackatec")
+                {
+                    studentQuery = studentQuery.Where(s => _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.ProjectType != null &&
+                        (p.ProjectType.ToLower().Contains("innovatec") || p.ProjectType.ToLower().Contains("hackatec") || p.ProjectType.ToLower().StartsWith("acreditacion"))));
+                }
+                else if (mod is "regular")
+                {
+                    studentQuery = studentQuery.Where(s => !_context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.ProjectType != null &&
+                        (p.ProjectType.ToLower().Contains("innovatec") || p.ProjectType.ToLower().Contains("hackatec") || p.ProjectType.ToLower().StartsWith("acreditacion"))));
+                }
+            }
+
+            var studentEmails = await studentQuery.Select(s => s.Email).ToListAsync();
+            foreach (var em in studentEmails)
+            {
+                if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
+            }
+        }
+
+        if (includeAdvisors)
+        {
+            var advisorQuery = _context.Advisors
+                .AsNoTracking()
+                .Where(a => a.IsActive && !string.IsNullOrWhiteSpace(a.Email));
+
+            if (careerId.HasValue && careerId.Value > 0)
+            {
+                advisorQuery = advisorQuery.Where(a => a.DepartmentId == careerId.Value ||
+                    _context.UserCareers.Any(uc => uc.Email.ToLower() == a.Email.ToLower() && uc.CareerId == careerId.Value));
+            }
+
+            var advisorEmails = await advisorQuery.Select(a => a.Email).ToListAsync();
+            foreach (var em in advisorEmails)
+            {
+                if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
+            }
+        }
+
+        if (includeAcademic)
+        {
+            var academicRoleCodes = new[] { "academic", "academico", "jefecarrera", "careerhead", "coordinadora", "coordinator", "vinculacion" };
+            var academicQuery = _context.UserRoles
+                .Include(ur => ur.Role)
+                .AsNoTracking()
+                .Where(ur => ur.IsActive && ur.Role != null && academicRoleCodes.Contains(ur.Role.Code.ToLower()));
+
+            if (careerId.HasValue && careerId.Value > 0)
+            {
+                academicQuery = academicQuery.Where(ur =>
+                    _context.CareerHeads.Any(ch => ch.Email.ToLower() == ur.Email.ToLower() && ch.CareerId == careerId.Value) ||
+                    _context.UserCareers.Any(uc => uc.Email.ToLower() == ur.Email.ToLower() && uc.CareerId == careerId.Value));
+            }
+
+            var academicEmails = await academicQuery.Select(ur => ur.Email).Distinct().ToListAsync();
+            foreach (var em in academicEmails)
+            {
+                if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
+            }
+        }
+
+        if (includeDirector)
+        {
+            var directorEmails = await _context.UserRoles
+                .Include(ur => ur.Role)
+                .AsNoTracking()
+                .Where(ur => ur.IsActive && ur.Role != null && (ur.Role.Code.ToLower() == "director" || ur.Role.Code.ToLower() == "admin" || ur.IsAdmin))
+                .Select(ur => ur.Email)
+                .Distinct()
+                .ToListAsync();
+
+            foreach (var em in directorEmails)
+            {
+                if (!string.IsNullOrWhiteSpace(em)) emails.Add(em.Trim());
+            }
+        }
+
+        return emails;
     }
 }

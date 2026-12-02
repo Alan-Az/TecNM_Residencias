@@ -43,9 +43,9 @@ ensure_dependency "pg_basebackup" "PostgreSQL pg_basebackup" "postgresql"
 
 # 1. Crear rol de replicación en el nodo Maestro
 echo -e "\n${CYAN}[1/3] Configurando rol de replicación '${REPL_USER}' en Maestro (${PRIMARY_PORT})...${NC}"
-REPL_EXISTS="$(run_privileged su - postgres -c "psql -p ${PRIMARY_PORT} -tAc \"SELECT 1 FROM pg_roles WHERE rolname='${REPL_USER}';\"" | tr -d '[:space:]')"
+REPL_EXISTS="$(run_privileged env PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" su -m postgres -c 'psql -p "$PRIMARY_PORT" -tA -v repl_user="$REPL_USER" -c "SELECT 1 FROM pg_roles WHERE rolname = :'\''repl_user'\'';"' | tr -d '[:space:]')"
 if [ "$REPL_EXISTS" != "1" ]; then
-    run_privileged su - postgres -c "psql -p ${PRIMARY_PORT} -c \"CREATE ROLE ${REPL_USER} WITH REPLICATION LOGIN PASSWORD '${REPL_PASSWORD}';\""
+    run_privileged env PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" REPL_PASSWORD="$REPL_PASSWORD" su -m postgres -c 'psql -p "$PRIMARY_PORT" -v ON_ERROR_STOP=1 -v repl_user="$REPL_USER" -v repl_pass="$REPL_PASSWORD" -c "CREATE ROLE :\"repl_user\" WITH REPLICATION LOGIN PASSWORD :'\''repl_pass'\'';"'
     echo -e "   ${GREEN}✅ Rol '${REPL_USER}' creado.${NC}"
 else
     echo -e "   ${GREEN}✅ Rol '${REPL_USER}' ya existe.${NC}"
@@ -93,9 +93,7 @@ if [ "$INIT_REPLICA" = true ]; then
     run_privileged chown -R postgres:postgres "$REPLICA_DATA_DIR"
     run_privileged chmod 700 "$REPLICA_DATA_DIR"
 
-    export PGPASSWORD="$REPL_PASSWORD"
-    run_privileged su - postgres -c "PGPASSWORD='${REPL_PASSWORD}' pg_basebackup -h ${PRIMARY_HOST} -p ${PRIMARY_PORT} -U ${REPL_USER} -D ${REPLICA_DATA_DIR} -Fp -Xs -P -R"
-    unset PGPASSWORD
+    run_privileged env PGPASSWORD="$REPL_PASSWORD" PRIMARY_HOST="$PRIMARY_HOST" PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" REPLICA_DATA_DIR="$REPLICA_DATA_DIR" su -m postgres -c 'pg_basebackup -h "$PRIMARY_HOST" -p "$PRIMARY_PORT" -U "$REPL_USER" -D "$REPLICA_DATA_DIR" -Fp -Xs -P -R'
 
     echo "port = ${REPLICA_PORT}" | run_privileged tee -a "${REPLICA_DATA_DIR}/postgresql.conf" >/dev/null
     echo "hot_standby = on" | run_privileged tee -a "${REPLICA_DATA_DIR}/postgresql.conf" >/dev/null

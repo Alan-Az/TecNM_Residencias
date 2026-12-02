@@ -4,6 +4,7 @@ import apiClient from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 
@@ -170,10 +171,16 @@ async function loadCareers() {
 async function loadHistory() {
   isLoadingHistory.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('NOTIFICATIONS', filters.search, filters.activeOnly ? 'active' : 'all')
+    if (matchedIds && matchedIds.size === 0) {
+      historyList.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: currentPage.value,
-      pageSize: pageSize.value,
-      search: filters.search || undefined,
+      pageNumber: matchedIds ? 1 : currentPage.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       role: filters.role || undefined,
       careerId: filters.careerId ? Number(filters.careerId) : undefined,
       activeOnly: filters.activeOnly ? true : undefined
@@ -181,9 +188,17 @@ async function loadHistory() {
 
     const res = await apiClient.get('/v1/notifications/history', { params })
     const data = res.data
-    historyList.value = data.items || []
-    totalCount.value = data.totalCount || 0
-    totalPages.value = data.totalPages || 1
+    let list = data.items || []
+    if (matchedIds) {
+      list = list.filter((n) => matchedIds.has(Number(n.id)))
+      historyList.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+    } else {
+      historyList.value = list
+      totalCount.value = data.totalCount || 0
+      totalPages.value = data.totalPages || 1
+    }
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error cargando historial de notificaciones.', 'danger')
   } finally {

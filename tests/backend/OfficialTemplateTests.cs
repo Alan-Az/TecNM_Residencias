@@ -37,7 +37,7 @@ public class OfficialTemplateTests
         var currentUserServiceMock = new Mock<ICurrentUserService>();
         currentUserServiceMock.Setup(u => u.UserId).Returns(1);
 
-        var service = new OfficialTemplateService(repo, db, currentUserServiceMock.Object);
+        var service = new OfficialTemplateService(repo, currentUserServiceMock.Object);
 
         var file = CreateMockFormFile("script.exe", "application/octet-stream", Encoding.UTF8.GetBytes("fake content"));
         var dto = new CreateOfficialTemplateDto
@@ -72,7 +72,7 @@ public class OfficialTemplateTests
         var currentUserServiceMock = new Mock<ICurrentUserService>();
         currentUserServiceMock.Setup(u => u.UserId).Returns(1);
 
-        var service = new OfficialTemplateService(repo, db, currentUserServiceMock.Object);
+        var service = new OfficialTemplateService(repo, currentUserServiceMock.Object);
 
         var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(tempDir);
@@ -129,7 +129,7 @@ public class OfficialTemplateTests
         var currentUserServiceMock = new Mock<ICurrentUserService>();
         currentUserServiceMock.Setup(u => u.UserId).Returns(1);
 
-        var service = new OfficialTemplateService(repo, db, currentUserServiceMock.Object);
+        var service = new OfficialTemplateService(repo, currentUserServiceMock.Object);
 
         var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(tempDir);

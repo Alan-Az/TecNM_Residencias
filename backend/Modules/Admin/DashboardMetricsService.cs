@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using TecNM.Residency.Common;
 using TecNM.Residency.Projects;
 
@@ -7,6 +8,12 @@ namespace TecNM.Residency.Admin;
 public class DashboardMetricsService : IDashboardMetricsService
 {
     private readonly AppDbContext _context;
+
+    [ActivatorUtilitiesConstructor]
+    public DashboardMetricsService(AppReadDbContext context)
+        : this((AppDbContext)context)
+    {
+    }
 
     public DashboardMetricsService(AppDbContext context)
     {
@@ -52,7 +59,9 @@ public class DashboardMetricsService : IDashboardMetricsService
             // Cumplen con servicio social, actividades complementarias, requisitos especiales y sin bloqueos activos,
             // O ya cuentan con un anteproyecto/proyecto activo registrado (no borrador, no cancelado).
             aptStudents = await _context.Students.CountAsync(s => s.IsActive && s.CareerId == cid &&
-                ((s.HasSocialService && s.HasComplementaryActivities && s.HasSpecialRequirements &&
+                (((s.RequirementStatuses.Any(r => r.IsMet && r.Requirement != null && r.Requirement.Code == "SOCIAL_SERVICE") &&
+                   s.RequirementStatuses.Any(r => r.IsMet && r.Requirement != null && r.Requirement.Code == "COMPLEMENTARY_ACTIVITIES") &&
+                   s.RequirementStatuses.Any(r => r.IsMet && r.Requirement != null && r.Requirement.Code == "NO_SPECIAL_COURSES")) &&
                   !_context.StudentBlocks.Any(b => b.StudentId == s.Id && b.IsActive)) ||
                  _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.Status != ProjectStatus.Draft && p.Status != ProjectStatus.Cancelled)));
 
@@ -86,7 +95,9 @@ public class DashboardMetricsService : IDashboardMetricsService
 
             // Alumnos Aptos para Residencia:
             aptStudents = await _context.Students.CountAsync(s => s.IsActive &&
-                ((s.HasSocialService && s.HasComplementaryActivities && s.HasSpecialRequirements &&
+                (((s.RequirementStatuses.Any(r => r.IsMet && r.Requirement != null && r.Requirement.Code == "SOCIAL_SERVICE") &&
+                   s.RequirementStatuses.Any(r => r.IsMet && r.Requirement != null && r.Requirement.Code == "COMPLEMENTARY_ACTIVITIES") &&
+                   s.RequirementStatuses.Any(r => r.IsMet && r.Requirement != null && r.Requirement.Code == "NO_SPECIAL_COURSES")) &&
                   !_context.StudentBlocks.Any(b => b.StudentId == s.Id && b.IsActive)) ||
                  _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.Status != ProjectStatus.Draft && p.Status != ProjectStatus.Cancelled)));
 

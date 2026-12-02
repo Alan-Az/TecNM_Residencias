@@ -59,7 +59,15 @@ public class LoginControlController(IConfiguration config, IHttpClientFactory cl
             if (!response.IsSuccessStatusCode) return Finish(Result<AuthTokenResponseDto>.Failure("LoginControl rechazó el acceso.", 403));
             var payload = await response.Content.ReadFromJsonAsync<ExchangeResponse>(cancellationToken: ct);
             if (payload?.User == null || payload.Session == null || payload.Session.Id == Guid.Empty || payload.Session.ExpiresAt <= DateTimeOffset.UtcNow) return Finish(Result<AuthTokenResponseDto>.Failure("Respuesta de LoginControl inválida.", 502));
-            return Finish(await auth.CentralStudentLoginAsync(payload.User.Id, payload.User.GoogleEmail, payload.User.MicrosoftEmail, payload.Session.Id, payload.Session.ExpiresAt));
+            return Finish(await auth.CentralStudentLoginAsync(
+                payload.User.Id,
+                payload.User.GoogleEmail,
+                payload.User.MicrosoftEmail,
+                payload.Session.Id,
+                payload.Session.ExpiresAt,
+                payload.User.FirstNames,
+                payload.User.PaternalLastName,
+                payload.User.MaternalLastName));
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         {
@@ -85,5 +93,11 @@ public class LoginControlController(IConfiguration config, IHttpClientFactory cl
 
     private sealed record ExchangeResponse(ExchangeUser? User, ExchangeSession? Session);
     private sealed record ExchangeSession(Guid Id, DateTimeOffset ExpiresAt);
-    private sealed record ExchangeUser(Guid Id, string? GoogleEmail, string? MicrosoftEmail);
+    private sealed record ExchangeUser(
+        Guid Id,
+        string? FirstNames,
+        string? PaternalLastName,
+        string? MaternalLastName,
+        string? GoogleEmail,
+        string? MicrosoftEmail);
 }

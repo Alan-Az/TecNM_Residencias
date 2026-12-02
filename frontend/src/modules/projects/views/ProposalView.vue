@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import apiClient from '@/services/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
@@ -252,14 +253,18 @@ async function loadStudentProposals() {
       }
     }
 
+    const matchedIds = await resolveGlobalSearchIds('PROJECTS', searchTerm.value, includeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      proposals.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       includeInactive: includeInactive.value,
       includeCancelled: includeCancelled.value,
-    }
-    if (searchTerm.value && searchTerm.value.trim()) {
-      params.search = searchTerm.value.trim()
     }
     if (statusFilter.value && statusFilter.value !== 'all') {
       params.status = statusFilter.value
@@ -272,9 +277,17 @@ async function loadStudentProposals() {
     }
     const res = await apiClient.get('/v1/projects', { params })
     const data = res.data
-    proposals.value = Array.isArray(data) ? data : (data.items || [])
-    totalCount.value = data.totalCount || proposals.value.length
-    totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    let list = Array.isArray(data) ? data : (data.items || [])
+    if (matchedIds) {
+      list = list.filter((p) => matchedIds.has(Number(p.id)))
+      proposals.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+    } else {
+      proposals.value = list
+      totalCount.value = data.totalCount || proposals.value.length
+      totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    }
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al cargar anteproyectos.', 'danger')
     proposals.value = []

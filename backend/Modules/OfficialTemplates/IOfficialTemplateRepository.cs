@@ -13,5 +13,6 @@ public interface IOfficialTemplateRepository
     Task AddAsync(OfficialTemplate template);
     Task UpdateAsync(OfficialTemplate template);
     Task AddVersionAsync(OfficialTemplateVersion version);
+    Task<Dictionary<long, string>> GetUserEmailsByIdsAsync(IEnumerable<long> userIds);
     Task SaveChangesAsync();
 }

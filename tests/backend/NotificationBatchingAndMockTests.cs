@@ -181,17 +181,17 @@ public class NotificationBatchingAndMockTests
         // ARRANGE: DbContext en memoria
         using var context = CreateInMemoryDbContext();
 
-        var testUser = new User
+        var testStudent = new Student
         {
             Id = 999,
+            ControlNumber = "20680999",
             FirstName = "Carlos",
             LastName = "López",
             Email = "carlos.lopez@monclova.tecnm.mx",
-            Role = UserRole.Student,
-
+            CareerId = 1,
             IsActive = true
         };
-        context.Users.Add(testUser);
+        context.Students.Add(testStudent);
         await context.SaveChangesAsync();
 
         var queue = new TestEmailQueue();
@@ -199,6 +199,7 @@ public class NotificationBatchingAndMockTests
 
         var services = new ServiceCollection();
         services.AddSingleton(context);
+        services.AddSingleton<INotificationRepository>(new NotificationRepository(context));
         services.AddSingleton<IEmailQueue>(queue);
         services.AddSingleton<IEmailTemplateService>(templateService);
         var sp = services.BuildServiceProvider();
@@ -209,6 +210,8 @@ public class NotificationBatchingAndMockTests
         scopeFactoryMock.Setup(s => s.CreateScope()).Returns(scopeMock.Object);
 
         var repoMock = new Mock<INotificationRepository>();
+        repoMock.Setup(r => r.ResolveUserEmailByIdAsync(999))
+            .ReturnsAsync("carlos.lopez@monclova.tecnm.mx");
         repoMock.Setup(r => r.CreateAsync(It.IsAny<Notification>()))
             .ReturnsAsync((Notification n) =>
             {
@@ -222,8 +225,8 @@ public class NotificationBatchingAndMockTests
                 Title = "Aviso Individual",
                 Description = "Prueba unitaria individual",
                 TargetRoles = "individual",
-                TargetUserId = 999,
-                SenderId = 1,
+                TargetEmail = "carlos.lopez@monclova.tecnm.mx",
+                SenderEmail = "admin@monclova.tecnm.mx",
                 ExpiresAt = DateTime.UtcNow.AddDays(7),
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
@@ -231,6 +234,7 @@ public class NotificationBatchingAndMockTests
 
         var currentUserMock = new Mock<ICurrentUserService>();
         currentUserMock.Setup(u => u.UserId).Returns(1);
+        currentUserMock.Setup(u => u.Email).Returns("admin@monclova.tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Admin);
 
         var loggerMock = new Mock<ILogger<NotificationService>>();
@@ -238,7 +242,6 @@ public class NotificationBatchingAndMockTests
         var service = new NotificationService(
             repoMock.Object,
             currentUserMock.Object,
-            context,
             scopeFactoryMock.Object,
             loggerMock.Object
         );
@@ -277,18 +280,15 @@ public class NotificationBatchingAndMockTests
         // ARRANGE: DbContext con director (sin carrera) y asesor (con carrera)
         using var context = CreateInMemoryDbContext();
 
-        var directorUser = new User
+        var dirRole = new Role { Code = "director", Name = "Director", IsActive = true };
+        context.Roles.Add(dirRole);
+        await context.SaveChangesAsync();
+        context.UserRoles.Add(new UserRoleAssignment
         {
-            Id = 50,
-            FirstName = "Director",
-            LastName = "General",
             Email = "director@monclova.tecnm.mx",
-            Role = UserRole.Director,
-            CareerId = null, // DIRECTORES NO TIENEN CARRERA
-
+            RoleId = dirRole.Id,
             IsActive = true
-        };
-        context.Users.Add(directorUser);
+        });
         await context.SaveChangesAsync();
 
         var queue = new TestEmailQueue();
@@ -296,6 +296,7 @@ public class NotificationBatchingAndMockTests
 
         var services = new ServiceCollection();
         services.AddSingleton(context);
+        services.AddSingleton<INotificationRepository>(new NotificationRepository(context));
         services.AddSingleton<IEmailQueue>(queue);
         services.AddSingleton<IEmailTemplateService>(templateService);
         var sp = services.BuildServiceProvider();
@@ -306,6 +307,8 @@ public class NotificationBatchingAndMockTests
         scopeFactoryMock.Setup(s => s.CreateScope()).Returns(scopeMock.Object);
 
         var repoMock = new Mock<INotificationRepository>();
+        repoMock.Setup(r => r.ResolveUserEmailByIdAsync(999))
+            .ReturnsAsync("carlos.lopez@monclova.tecnm.mx");
         repoMock.Setup(r => r.CreateAsync(It.IsAny<Notification>()))
             .ReturnsAsync((Notification n) => { n.Id = 200; return n; });
         repoMock.Setup(r => r.GetByIdAsync(200))
@@ -315,7 +318,7 @@ public class NotificationBatchingAndMockTests
                 Title = "Aviso a Dirección",
                 Description = "Reunión de consejo",
                 TargetRoles = "director",
-                SenderId = 1,
+                SenderEmail = "admin@monclova.tecnm.mx",
                 ExpiresAt = DateTime.UtcNow.AddDays(5),
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
@@ -323,12 +326,12 @@ public class NotificationBatchingAndMockTests
 
         var currentUserMock = new Mock<ICurrentUserService>();
         currentUserMock.Setup(u => u.UserId).Returns(1);
+        currentUserMock.Setup(u => u.Email).Returns("admin@monclova.tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Admin);
 
         var service = new NotificationService(
             repoMock.Object,
             currentUserMock.Object,
-            context,
             scopeFactoryMock.Object,
             new Mock<ILogger<NotificationService>>().Object
         );
@@ -362,28 +365,16 @@ public class NotificationBatchingAndMockTests
 
         for (int i = 1; i <= 650; i++)
         {
-            var u = new User
-            {
-                Id = 1000 + i,
-                FirstName = $"Alumno{i}",
-                LastName = "TecNM",
-                Email = $"alumno{i}@monclova.tecnm.mx",
-                Role = UserRole.Student,
-
-                IsActive = true
-            };
             var s = new Student
             {
                 Id = 2000 + i,
-                UserId = u.Id,
-                User = u,
+                Email = $"alumno{i}@monclova.tecnm.mx",
                 ControlNumber = $"C{i:D6}",
-                FirstName = u.FirstName,
-                LastName = u.LastName,
+                FirstName = $"Alumno{i}",
+                LastName = "TecNM",
                 CareerId = 1,
                 IsActive = true
             };
-            context.Users.Add(u);
             context.Students.Add(s);
         }
         await context.SaveChangesAsync();
@@ -393,6 +384,7 @@ public class NotificationBatchingAndMockTests
 
         var services = new ServiceCollection();
         services.AddSingleton(context);
+        services.AddSingleton<INotificationRepository>(new NotificationRepository(context));
         services.AddSingleton<IEmailQueue>(queue);
         services.AddSingleton<IEmailTemplateService>(templateService);
         var sp = services.BuildServiceProvider();
@@ -403,6 +395,8 @@ public class NotificationBatchingAndMockTests
         scopeFactoryMock.Setup(s => s.CreateScope()).Returns(scopeMock.Object);
 
         var repoMock = new Mock<INotificationRepository>();
+        repoMock.Setup(r => r.ResolveUserEmailByIdAsync(999))
+            .ReturnsAsync("carlos.lopez@monclova.tecnm.mx");
         repoMock.Setup(r => r.CreateAsync(It.IsAny<Notification>()))
             .ReturnsAsync((Notification n) => { n.Id = 300; return n; });
         repoMock.Setup(r => r.GetByIdAsync(300))
@@ -412,7 +406,7 @@ public class NotificationBatchingAndMockTests
                 Title = "Aviso Masivo Alumnos",
                 Description = "Revisar carga",
                 TargetRoles = "student",
-                SenderId = 1,
+                SenderEmail = "admin@monclova.tecnm.mx",
                 ExpiresAt = DateTime.UtcNow.AddDays(7),
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
@@ -420,12 +414,12 @@ public class NotificationBatchingAndMockTests
 
         var currentUserMock = new Mock<ICurrentUserService>();
         currentUserMock.Setup(u => u.UserId).Returns(1);
+        currentUserMock.Setup(u => u.Email).Returns("admin@monclova.tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Admin);
 
         var service = new NotificationService(
             repoMock.Object,
             currentUserMock.Object,
-            context,
             scopeFactoryMock.Object,
             new Mock<ILogger<NotificationService>>().Object
         );
@@ -461,21 +455,10 @@ public class NotificationBatchingAndMockTests
         // ARRANGE: DbContext con 1 alumno regular y 1 alumno con proyecto Innovatec
         using var context = CreateInMemoryDbContext();
 
-        var uRegular = new User
-        {
-            Id = 501,
-            FirstName = "Pedro",
-            LastName = "Regular",
-            Email = "pedro.reg@monclova.tecnm.mx",
-            Role = UserRole.Student,
-
-            IsActive = true
-        };
         var sRegular = new Student
         {
             Id = 601,
-            UserId = uRegular.Id,
-            User = uRegular,
+            Email = "pedro.reg@monclova.tecnm.mx",
             ControlNumber = "REG001",
             FirstName = "Pedro",
             LastName = "Regular",
@@ -483,21 +466,10 @@ public class NotificationBatchingAndMockTests
             IsActive = true
         };
 
-        var uInnova = new User
-        {
-            Id = 502,
-            FirstName = "Maria",
-            LastName = "Innovatec",
-            Email = "maria.innova@monclova.tecnm.mx",
-            Role = UserRole.Student,
-
-            IsActive = true
-        };
         var sInnova = new Student
         {
             Id = 602,
-            UserId = uInnova.Id,
-            User = uInnova,
+            Email = "maria.innova@monclova.tecnm.mx",
             ControlNumber = "INN001",
             FirstName = "Maria",
             LastName = "Innovatec",
@@ -513,7 +485,6 @@ public class NotificationBatchingAndMockTests
             IsActive = true
         };
 
-        context.Users.AddRange(uRegular, uInnova);
         context.Students.AddRange(sRegular, sInnova);
         context.Projects.Add(pInnova);
         await context.SaveChangesAsync();
@@ -523,6 +494,7 @@ public class NotificationBatchingAndMockTests
 
         var services = new ServiceCollection();
         services.AddSingleton(context);
+        services.AddSingleton<INotificationRepository>(new NotificationRepository(context));
         services.AddSingleton<IEmailQueue>(queue);
         services.AddSingleton<IEmailTemplateService>(templateService);
         var sp = services.BuildServiceProvider();
@@ -533,6 +505,8 @@ public class NotificationBatchingAndMockTests
         scopeFactoryMock.Setup(s => s.CreateScope()).Returns(scopeMock.Object);
 
         var repoMock = new Mock<INotificationRepository>();
+        repoMock.Setup(r => r.ResolveUserEmailByIdAsync(999))
+            .ReturnsAsync("carlos.lopez@monclova.tecnm.mx");
         repoMock.Setup(r => r.CreateAsync(It.IsAny<Notification>()))
             .ReturnsAsync((Notification n) => { n.Id = 400; return n; });
         repoMock.Setup(r => r.GetByIdAsync(400))
@@ -543,7 +517,7 @@ public class NotificationBatchingAndMockTests
                 Description = "Avance de prototipo",
                 TargetRoles = "student",
                 ResidencyModality = "innovatec",
-                SenderId = 1,
+                SenderEmail = "admin@monclova.tecnm.mx",
                 ExpiresAt = DateTime.UtcNow.AddDays(7),
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
@@ -551,12 +525,12 @@ public class NotificationBatchingAndMockTests
 
         var currentUserMock = new Mock<ICurrentUserService>();
         currentUserMock.Setup(u => u.UserId).Returns(1);
+        currentUserMock.Setup(u => u.Email).Returns("admin@monclova.tecnm.mx");
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Admin);
 
         var service = new NotificationService(
             repoMock.Object,
             currentUserMock.Object,
-            context,
             scopeFactoryMock.Object,
             new Mock<ILogger<NotificationService>>().Object
         );

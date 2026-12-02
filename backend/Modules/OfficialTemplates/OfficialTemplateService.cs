@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Common;
 
 namespace TecNM.Residency.OfficialTemplates;
@@ -6,7 +5,6 @@ namespace TecNM.Residency.OfficialTemplates;
 public class OfficialTemplateService : IOfficialTemplateService
 {
     private readonly IOfficialTemplateRepository _repository;
-    private readonly AppDbContext _context;
     private readonly ICurrentUserService _currentUser;
 
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -18,11 +16,9 @@ public class OfficialTemplateService : IOfficialTemplateService
 
     public OfficialTemplateService(
         IOfficialTemplateRepository repository,
-        AppDbContext context,
         ICurrentUserService currentUser)
     {
         _repository = repository;
-        _context = context;
         _currentUser = currentUser;
     }
 
@@ -88,9 +84,7 @@ public class OfficialTemplateService : IOfficialTemplateService
         var versions = await _repository.GetVersionsByTemplateIdAsync(templateId);
         var uploaderIds = versions.Where(v => v.UploadedBy.HasValue).Select(v => v.UploadedBy!.Value).Distinct().ToList();
 
-        var usersDict = await _context.Users
-            .Where(u => uploaderIds.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => $"{u.FirstName} {u.LastName}".Trim());
+        var usersDict = await _repository.GetUserEmailsByIdsAsync(uploaderIds);
 
         var dtos = versions.Select(v => new OfficialTemplateVersionResponseDto
         {

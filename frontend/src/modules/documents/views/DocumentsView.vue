@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import { useAudit } from '@/composables/useAudit'
 import { useConfirm } from '@/composables/useConfirm'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
@@ -552,10 +553,16 @@ async function loadAdvisors() {
 async function loadMatrix() {
   matrixLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('PROJECTS', matrixSearch.value, 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      matrixItems.value = []
+      matrixTotalCount.value = 0
+      matrixTotalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: matrixPage.value,
-      pageSize: matrixPageSize.value,
-      search: matrixSearch.value.trim(),
+      pageNumber: matchedIds ? 1 : matrixPage.value,
+      pageSize: matchedIds ? 200 : matrixPageSize.value,
     }
     if (matrixCareerFilter.value) {
       params.careerId = matrixCareerFilter.value
@@ -568,9 +575,17 @@ async function loadMatrix() {
     }
     const res = await apiClient.get('/v1/documents/matrix', { params })
     const data = res.data || {}
-    matrixItems.value = data.items || []
-    matrixTotalCount.value = data.totalCount || 0
-    matrixTotalPages.value = data.totalPages || 0
+    let list = data.items || []
+    if (matchedIds) {
+      list = list.filter((m) => matchedIds.has(Number(m.projectId ?? m.id)))
+      matrixItems.value = list
+      matrixTotalCount.value = list.length
+      matrixTotalPages.value = 1
+    } else {
+      matrixItems.value = list
+      matrixTotalCount.value = data.totalCount || 0
+      matrixTotalPages.value = data.totalPages || 0
+    }
   } catch (err) {
     console.error('Error al cargar matriz de expedientes:', err)
     showAlert('Error al consultar matriz de expedientes.', 'danger')
@@ -780,10 +795,16 @@ async function loadDocuments() {
   errorMessage.value = ''
 
   try {
+    const matchedIds = await resolveGlobalSearchIds('DOCUMENTS', search.value, includeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      documents.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      search: search.value.trim(),
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       sortBy: sortBy.value,
       sortDir: sortDir.value,
       includeInactive: includeInactive.value,
@@ -794,12 +815,19 @@ async function loadDocuments() {
       { params }
     )
     const data = res.data || {}
-    const items = data.items || []
-    documents.value = items.filter(
+    let items = (data.items || []).filter(
       (d) => d.documentType !== 'anteproyecto' && d.documentType !== 'carta_presentacion'
     )
-    totalCount.value = data.totalCount || 0
-    totalPages.value = data.totalPages || 0
+    if (matchedIds) {
+      items = items.filter((d) => matchedIds.has(Number(d.id)))
+      documents.value = items
+      totalCount.value = items.length
+      totalPages.value = 1
+    } else {
+      documents.value = items
+      totalCount.value = data.totalCount || 0
+      totalPages.value = data.totalPages || 0
+    }
   } catch (err) {
     errorMessage.value =
       err.response?.data?.message || 'Error al obtener los documentos del expediente.'

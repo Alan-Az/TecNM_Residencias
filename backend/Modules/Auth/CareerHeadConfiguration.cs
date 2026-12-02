@@ -15,12 +15,24 @@ public class CareerHeadConfiguration : IEntityTypeConfiguration<CareerHead>
             .HasColumnName("id")
             .ValueGeneratedOnAdd();
 
-        builder.Property(c => c.UserId)
-            .HasColumnName("user_id")
+        builder.Property(c => c.Email)
+            .HasColumnName("email")
+            .HasMaxLength(150)
             .IsRequired();
 
-        builder.HasIndex(c => c.UserId)
+        builder.HasIndex(c => c.Email)
             .IsUnique();
+
+        builder.Property(c => c.LoginControlUserId)
+            .HasColumnName("login_control_user_id");
+
+        builder.HasIndex(c => c.LoginControlUserId)
+            .IsUnique()
+            .HasFilter("login_control_user_id IS NOT NULL");
+
+        builder.Property(c => c.EmployeeCode)
+            .HasColumnName("employee_code")
+            .HasMaxLength(50);
 
         builder.Property(c => c.CareerId)
             .HasColumnName("career_id")
@@ -66,10 +78,5 @@ public class CareerHeadConfiguration : IEntityTypeConfiguration<CareerHead>
 
         builder.Property(c => c.DeletedAt)
             .HasColumnName("deleted_at");
-
-        builder.HasOne(c => c.User)
-            .WithMany()
-            .HasForeignKey(c => c.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
     }
 }

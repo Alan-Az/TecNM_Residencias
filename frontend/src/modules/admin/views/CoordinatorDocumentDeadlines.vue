@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import apiClient from '@/services/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
@@ -218,20 +219,35 @@ function setQuickDate(field, daysFromNow) {
 async function loadStudents() {
   isLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('STUDENTS', searchTerm.value, 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      students.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      search: searchTerm.value.trim() || undefined,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       status: 'active',
       careerId: selectedCareer.value !== 'all' ? Number(selectedCareer.value) : undefined
     }
 
     const res = await apiClient.get('/v1/students', { params })
     const data = res.data
-    students.value = data.items || []
-    totalCount.value = data.totalCount || 0
-    totalPages.value = data.totalPages || 0
-    pageNumber.value = data.pageNumber || 1
+    let list = data.items || []
+    if (matchedIds) {
+      list = list.filter((s) => matchedIds.has(Number(s.id)))
+      students.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+      pageNumber.value = 1
+    } else {
+      students.value = list
+      totalCount.value = data.totalCount || 0
+      totalPages.value = data.totalPages || 0
+      pageNumber.value = data.pageNumber || 1
+    }
   } catch (err) {
     console.error('Error al cargar estudiantes:', err)
     showAlert('Error al consultar lista de estudiantes.', 'danger')

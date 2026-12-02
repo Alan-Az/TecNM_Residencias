@@ -17,7 +17,7 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
         builder.Property(n => n.TargetRoles).HasColumnName("target_roles").HasMaxLength(255).IsRequired();
         builder.Property(n => n.CareerId).HasColumnName("career_id");
         builder.Property(n => n.ResidencyModality).HasColumnName("residency_modality").HasMaxLength(100);
-        builder.Property(n => n.SenderId).HasColumnName("sender_id").IsRequired();
+        builder.Property(n => n.SenderEmail).HasColumnName("sender_email").HasMaxLength(150).IsRequired();
         builder.Property(n => n.Type).HasColumnName("type").HasMaxLength(50).IsRequired().HasDefaultValue("manual");
 
         builder.Property(n => n.IsActive).HasColumnName("is_active").HasDefaultValue(true);
@@ -30,17 +30,7 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
         builder.Property(n => n.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
         builder.Property(n => n.DeletedAt).HasColumnName("deleted_at");
 
-        builder.Property(n => n.TargetUserId).HasColumnName("target_user_id");
-
-        builder.HasOne(n => n.Sender)
-               .WithMany()
-               .HasForeignKey(n => n.SenderId)
-               .OnDelete(DeleteBehavior.Restrict);
-
-        builder.HasOne(n => n.TargetUser)
-               .WithMany()
-               .HasForeignKey(n => n.TargetUserId)
-               .OnDelete(DeleteBehavior.SetNull);
+        builder.Property(n => n.TargetEmail).HasColumnName("target_email").HasMaxLength(150);
 
         builder.HasOne(n => n.Career)
                .WithMany()
@@ -66,14 +56,9 @@ public class UserNotificationReadConfiguration : IEntityTypeConfiguration<UserNo
         builder.HasKey(r => r.Id);
         builder.Property(r => r.Id).HasColumnName("id");
         builder.Property(r => r.NotificationId).HasColumnName("notification_id").IsRequired();
-        builder.Property(r => r.UserId).HasColumnName("user_id").IsRequired();
+        builder.Property(r => r.UserEmail).HasColumnName("user_email").HasMaxLength(150).IsRequired();
         builder.Property(r => r.ReadAt).HasColumnName("read_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-        builder.HasOne(r => r.User)
-               .WithMany()
-               .HasForeignKey(r => r.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
-
-        builder.HasIndex(r => new { r.UserId, r.NotificationId }).IsUnique();
+        builder.HasIndex(r => new { r.UserEmail, r.NotificationId }).IsUnique();
     }
 }

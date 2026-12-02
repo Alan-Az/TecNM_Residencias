@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAudit } from '@/composables/useAudit'
 import { useConfirm } from '@/composables/useConfirm'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
@@ -124,19 +125,33 @@ async function loadRolesData() {
   rolesLoading.value = true
   rolesError.value = ''
   try {
+    const matchedIds = await resolveGlobalSearchIds('ROLES', rolesSearch.value, rolesIncludeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      roles.value = []
+      rolesTotalCount.value = 0
+      rolesTotalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: rolesPageNumber.value,
-      pageSize: rolesPageSize.value,
-      search: rolesSearch.value.trim(),
+      pageNumber: matchedIds ? 1 : rolesPageNumber.value,
+      pageSize: matchedIds ? 200 : rolesPageSize.value,
       sortBy: rolesSortBy.value,
       sortDir: rolesSortDir.value,
       includeInactive: rolesIncludeInactive.value,
     }
     const res = await apiClient.get('/v1/roles', { params })
     const data = res.data || {}
-    roles.value = data.items || []
-    rolesTotalCount.value = data.totalCount || 0
-    rolesTotalPages.value = data.totalPages || 0
+    let list = data.items || []
+    if (matchedIds) {
+      list = list.filter((r) => matchedIds.has(Number(r.id)))
+      roles.value = list
+      rolesTotalCount.value = list.length
+      rolesTotalPages.value = 1
+    } else {
+      roles.value = list
+      rolesTotalCount.value = data.totalCount || 0
+      rolesTotalPages.value = data.totalPages || 0
+    }
   } catch (err) {
     rolesError.value = err.response?.data?.message || 'Error al cargar roles del sistema.'
     roles.value = []
@@ -300,11 +315,17 @@ async function loadUsersData() {
   usersLoading.value = true
   usersError.value = ''
   try {
+    const matchedIds = await resolveGlobalSearchIds('USERS', userSearch.value, usersIncludeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      users.value = []
+      usersTotalCount.value = 0
+      usersTotalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: usersPageNumber.value,
-      pageSize: usersPageSize.value,
+      pageNumber: matchedIds ? 1 : usersPageNumber.value,
+      pageSize: matchedIds ? 200 : usersPageSize.value,
       roleFilter: userRoleFilter.value,
-      search: userSearch.value.trim(),
       sortBy: usersSortBy.value,
       sortDir: usersSortDir.value,
       includeInactive: usersIncludeInactive.value,
@@ -312,9 +333,17 @@ async function loadUsersData() {
     }
     const res = await apiClient.get('/v1/roles/users', { params })
     const data = res.data || {}
-    users.value = data.items || []
-    usersTotalCount.value = data.totalCount || 0
-    usersTotalPages.value = data.totalPages || 0
+    let list = data.items || []
+    if (matchedIds) {
+      list = list.filter((u) => matchedIds.has(Number(u.userId ?? u.id)))
+      users.value = list
+      usersTotalCount.value = list.length
+      usersTotalPages.value = 1
+    } else {
+      users.value = list
+      usersTotalCount.value = data.totalCount || 0
+      usersTotalPages.value = data.totalPages || 0
+    }
   } catch (err) {
     usersError.value = err.response?.data?.message || 'Error al cargar usuarios del sistema.'
     users.value = []

@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import apiClient from '@/services/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
@@ -241,12 +242,18 @@ function onSearchSubmit() {
 async function loadProjects({ silent = false } = {}) {
   if (!silent) isLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('PROJECTS', searchTerm.value, includeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      projects.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       sortBy: sortBy.value,
       sortDir: sortDir.value,
-      search: searchTerm.value.trim() || undefined,
       includeInactive: includeInactive.value,
       includeCancelled: includeCancelled.value,
       careerId: selectedCareerFilter.value !== 'all' && selectedCareerFilter.value !== 'my_advised' ? Number(selectedCareerFilter.value) : undefined,
@@ -255,12 +262,20 @@ async function loadProjects({ silent = false } = {}) {
 
     const res = await apiClient.get('/v1/projects', { params })
     const data = res.data
-    const items = data.items || []
-    projects.value = authStore.isCareerHead
-      ? items.filter((p) => String(p.status || '').toLowerCase() !== 'draft')
-      : items
-    totalCount.value = data.totalCount || 0
-    totalPages.value = data.totalPages || 0
+    let items = data.items || []
+    if (authStore.isCareerHead) {
+      items = items.filter((p) => String(p.status || '').toLowerCase() !== 'draft')
+    }
+    if (matchedIds) {
+      items = items.filter((p) => matchedIds.has(Number(p.id)))
+      projects.value = items
+      totalCount.value = items.length
+      totalPages.value = 1
+    } else {
+      projects.value = items
+      totalCount.value = data.totalCount || 0
+      totalPages.value = data.totalPages || 0
+    }
   } catch (err) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar lista de anteproyectos.', 'danger')

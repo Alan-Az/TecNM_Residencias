@@ -28,20 +28,11 @@ public class AdvisorAdvancesVisibilityTests
         // ARRANGE: Configuración de la BD y entidades
         using var db = CreateInMemoryDbContext();
 
-        // 1. Crear usuario y perfil de Asesor
-        var advisorUser = new User
-        {
-            Email = "profesor.asesor@monclova.tecnm.mx",
-
-            Role = UserRole.Advisor,
-            IsActive = true
-        };
-        db.Users.Add(advisorUser);
-        await db.SaveChangesAsync();
-
+        // 1. Crear perfil de Asesor
+        const string advisorEmail = "profesor.asesor@monclova.tecnm.mx";
         var advisor = new Advisor
         {
-            UserId = advisorUser.Id,
+            Email = advisorEmail,
             FullName = "Ing. Roberto Asesor",
             DepartmentId = 1,
             IsActive = true
@@ -49,21 +40,10 @@ public class AdvisorAdvancesVisibilityTests
         db.Advisors.Add(advisor);
         await db.SaveChangesAsync();
 
-        // 2. Crear usuario y perfil de Estudiante asignado al asesor
-        var studentUser = new User
-        {
-            Email = "alumno.residente@monclova.tecnm.mx",
-
-            Role = UserRole.Student,
-            IsActive = true
-        };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
+        // 2. Crear perfil de Estudiante asignado al asesor
         var student = new Student
         {
-            UserId = studentUser.Id,
-            User = studentUser,
+            Email = "alumno.residente@monclova.tecnm.mx",
             ControlNumber = "20680999",
             FirstName = "Carlos",
             LastName = "López",
@@ -114,7 +94,8 @@ public class AdvisorAdvancesVisibilityTests
 
         // 6. Mock del contexto de usuario como Asesor autenticado
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(advisorUser.Id);
+        currentUserMock.Setup(u => u.UserId).Returns(advisor.Id);
+        currentUserMock.Setup(u => u.Email).Returns(advisorEmail);
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
         currentUserMock.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(true);
         currentUserMock.Setup(u => u.IsInRole(UserRole.Student)).Returns(false);
@@ -139,7 +120,7 @@ public class AdvisorAdvancesVisibilityTests
             evalRepo);
 
         // DIAGNÓSTICO:
-        var advisorProfile = await advisorRepo.GetByUserIdAsync(advisorUser.Id);
+        var advisorProfile = await advisorRepo.GetByEmailAsync(advisorEmail);
         Assert.NotNull(advisorProfile);
         Assert.Equal(advisor.Id, advisorProfile.Id);
 
@@ -170,18 +151,10 @@ public class AdvisorAdvancesVisibilityTests
         // ARRANGE: Caso donde projects.advisor_id sí está sincronizado con el asesor
         using var db = CreateInMemoryDbContext();
 
-        var advisorUser = new User
-        {
-            Email = "profesor.asesor@monclova.tecnm.mx",
-            Role = UserRole.Advisor,
-            IsActive = true
-        };
-        db.Users.Add(advisorUser);
-        await db.SaveChangesAsync();
-
+        const string advisorEmail = "profesor.asesor@monclova.tecnm.mx";
         var advisor = new Advisor
         {
-            UserId = advisorUser.Id,
+            Email = advisorEmail,
             FullName = "Ing. Roberto Asesor",
             DepartmentId = 1,
             IsActive = true
@@ -189,18 +162,9 @@ public class AdvisorAdvancesVisibilityTests
         db.Advisors.Add(advisor);
         await db.SaveChangesAsync();
 
-        var studentUser = new User
-        {
-            Email = "alumno.residente@monclova.tecnm.mx",
-            Role = UserRole.Student,
-            IsActive = true
-        };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
         var student = new Student
         {
-            UserId = studentUser.Id,
+            Email = "alumno.residente@monclova.tecnm.mx",
             ControlNumber = "20680999",
             FirstName = "Carlos",
             LastName = "López",
@@ -242,7 +206,8 @@ public class AdvisorAdvancesVisibilityTests
         await db.SaveChangesAsync();
 
         var currentUserMock = new Mock<ICurrentUserService>();
-        currentUserMock.Setup(u => u.UserId).Returns(advisorUser.Id);
+        currentUserMock.Setup(u => u.UserId).Returns(advisor.Id);
+        currentUserMock.Setup(u => u.Email).Returns(advisorEmail);
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
         currentUserMock.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(true);
 

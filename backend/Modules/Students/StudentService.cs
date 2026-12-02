@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Advisors;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
@@ -23,7 +22,6 @@ public class StudentService : IStudentService
     private readonly IEmailTemplateService _emailTemplateService;
     private readonly ISystemSettingService _settingService;
     private readonly IEmailVerificationService _emailVerificationService;
-    private readonly AppDbContext _context;
 
     public StudentService(
         IStudentRepository studentRepository,
@@ -35,8 +33,7 @@ public class StudentService : IStudentService
         IEmailQueue emailQueue,
         IEmailTemplateService emailTemplateService,
         ISystemSettingService settingService,
-        IEmailVerificationService emailVerificationService,
-        AppDbContext context)
+        IEmailVerificationService emailVerificationService)
     {
         _studentRepository = studentRepository;
         _advisorRepository = advisorRepository;
@@ -48,7 +45,6 @@ public class StudentService : IStudentService
         _emailTemplateService = emailTemplateService;
         _settingService = settingService;
         _emailVerificationService = emailVerificationService;
-        _context = context;
     }
 
     public async Task<Result<PaginatedResult<StudentResponseDto>>> GetPagedAsync(
@@ -66,22 +62,17 @@ public class StudentService : IStudentService
         var paged = await _studentRepository.GetPagedAsync(query, status, includeInactive, onlyApprovedProject, careerId, excludeEvaluated, assignmentStatus, acceptanceLetterStatus, residencyStage, advisorId);
         var studentIds = paged.Items.Select(s => s.Id).ToList();
 
-        var projects = await _context.Projects
-            .Where(p => studentIds.Contains(p.StudentId) && p.IsActive)
-            .Select(p => new { p.Id, p.StudentId, p.Title, p.ProjectType, p.Status, p.AdvisorId })
-            .ToListAsync();
+        var projects = await _studentRepository.GetActiveProjectsByStudentIdsAsync(studentIds);
 
         var projectIds = projects.Select(p => p.Id).ToList();
-        var projectDocuments = await _context.Documents
-            .Where(d => projectIds.Contains(d.ProjectId) && d.IsActive &&
-                (d.DocumentType == DocumentType.CartaAceptacion ||
-                 d.DocumentType == DocumentType.CartaAprobacion ||
-                 d.DocumentType == DocumentType.ConstanciaAcreditacion ||
-                 d.DocumentType == DocumentType.Formato29 ||
-                 d.DocumentType == DocumentType.Formato29V2 ||
-                 d.DocumentType == DocumentType.Formato30))
-            .OrderByDescending(d => d.Id)
-            .ToListAsync();
+        var projectDocuments = await _studentRepository.GetActiveDocumentsByProjectIdsAsync(
+            projectIds,
+            DocumentType.CartaAceptacion,
+            DocumentType.CartaAprobacion,
+            DocumentType.ConstanciaAcreditacion,
+            DocumentType.Formato29,
+            DocumentType.Formato29V2,
+            DocumentType.Formato30);
 
         var docsByProject = projectDocuments
             .GroupBy(d => d.ProjectId)
@@ -92,9 +83,7 @@ public class StudentService : IStudentService
             .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.Id).First());
 
         var careerIds = paged.Items.Select(s => s.CareerId).Distinct().ToList();
-        var careers = await _context.Careers
-            .Where(c => careerIds.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, c => c.Name);
+        var careers = await _studentRepository.GetCareerNamesByIdsAsync(careerIds);
 
         var dtos = paged.Items.Select(s =>
         {
@@ -262,7 +251,7 @@ public class StudentService : IStudentService
             {
                 s.ControlNumber,
                 $"{s.FirstName} {s.LastName} {s.LastName2 ?? ""}".Trim(),
-                s.User?.Email ?? string.Empty,
+                s.Email,
                 s.CareerId.ToString(),
                 s.Gpa.ToString("0.0"),
                 s.IsActive ? "Activo" : "Inactivo",
@@ -294,8 +283,7 @@ public class StudentService : IStudentService
             return Result<StudentResponseDto>.Failure("Estudiante no encontrado", 404);
 
         var dto = MapToResponseDto(student);
-        var career = await _context.Careers.FirstOrDefaultAsync(c => c.Id == student.CareerId);
-        dto.CareerName = career?.Name;
+        dto.CareerName = await _studentRepository.GetCareerNameByIdAsync(student.CareerId);
         var project = await _projectRepository.GetByStudentIdAsync(id);
         await EnrichWithProjectDetailsAsync(dto, student, project);
 
@@ -304,10 +292,13 @@ public class StudentService : IStudentService
 
     public async Task<Result<StudentResponseDto>> GetMeAsync(long userId)
     {
-        if (userId <= 0)
+        var email = _currentUser.Email;
+        if (string.IsNullOrWhiteSpace(email) && userId <= 0)
             return Result<StudentResponseDto>.Failure("Sesión no autenticada.", 401);
 
-        var student = await _studentRepository.GetByUserIdAsync(userId);
+        var student = !string.IsNullOrWhiteSpace(email)
+            ? await _studentRepository.GetByEmailAsync(email)
+            : await _studentRepository.GetByIdAsync(userId);
         if (student is null)
             return Result<StudentResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
 
@@ -336,11 +327,11 @@ public class StudentService : IStudentService
             else if (isHackatec) dto.ExemptionReason = "Omisión HackaTec";
             else if (isAccreditation) dto.ExemptionReason = "Omisión por Acreditación";
 
-            var doc = await _context.Documents.FirstOrDefaultAsync(d =>
-                d.ProjectId == project.Id && d.IsActive &&
-                (d.DocumentType == DocumentType.CartaAceptacion ||
-                 d.DocumentType == DocumentType.CartaAprobacion ||
-                 d.DocumentType == DocumentType.ConstanciaAcreditacion));
+            var doc = await _studentRepository.GetFirstActiveDocumentByProjectAndTypesAsync(
+                project.Id,
+                DocumentType.CartaAceptacion,
+                DocumentType.CartaAprobacion,
+                DocumentType.ConstanciaAcreditacion);
 
             if (doc != null)
             {
@@ -416,25 +407,15 @@ public class StudentService : IStudentService
         if (existingStudent is not null)
             return Result<StudentResponseDto>.Failure("El número de control ya se encuentra registrado", 400);
 
-        var existingUser = await _authRepository.GetByEmailAsync(cleanEmail);
-        if (existingUser is not null)
+        var emailInUse = await _roleRepository.IsEmailInUseAsync(cleanEmail);
+        if (emailInUse)
             return Result<StudentResponseDto>.Failure("El correo electrónico ya está registrado", 400);
 
-        var newUser = new User
-        {
-            Email = cleanEmail,
-            Role = UserRole.Student,
-            IsActive = true,
-            CreatedBy = _currentUser.UserId
-        };
-
-        var createdUser = await _authRepository.AddUserAsync(newUser);
-
-        await _roleRepository.EnsureUserRoleAsync(createdUser.Id, "student", _currentUser.UserId);
+        await _roleRepository.EnsureUserRoleAsync(cleanEmail, "student", _currentUser.UserId);
 
         var newStudent = new Student
         {
-            UserId = createdUser.Id,
+            Email = cleanEmail,
             ControlNumber = cleanControlNum,
             FirstName = cleanFirstName,
             LastName = cleanLastName,
@@ -442,16 +423,19 @@ public class StudentService : IStudentService
             CareerId = dto.CareerId,
             AcademicPeriodId = dto.AcademicPeriodId,
             Gpa = dto.Gpa,
-            HasComplementaryActivities = dto.HasComplementaryActivities,
-            HasSocialService = dto.HasSocialService,
-            HasSpecialRequirements = dto.HasSpecialRequirements,
-            HasRequiredSemester = dto.HasRequiredSemester,
             IsActive = true,
-            CreatedBy = _currentUser.UserId,
-            User = createdUser
+            CreatedBy = _currentUser.UserId
         };
 
         var createdStudent = await _studentRepository.AddAsync(newStudent);
+
+        await UpsertStudentRequirementsAsync(
+            createdStudent,
+            dto.HasComplementaryActivities,
+            dto.HasSocialService,
+            dto.HasSpecialRequirements,
+            dto.HasRequiredSemester,
+            "manual");
 
         // Check requirements and auto-block if any is false
         await CheckAndApplyAutoBlockAsync(createdStudent);
@@ -461,7 +445,7 @@ public class StudentService : IStudentService
         var welcomeEmail = _emailTemplateService.BuildWelcomeEmail(
             $"{newStudent.FirstName} {newStudent.LastName}".Trim(),
             newStudent.ControlNumber,
-            newUser.Email,
+            cleanEmail,
             loginUrl
         );
         _emailQueue.Enqueue(welcomeEmail);
@@ -493,7 +477,7 @@ public class StudentService : IStudentService
                 {
                     StudentId = student.Id,
                     Reason = reason,
-                    BlockedBy = _currentUser.UserId,
+                    BlockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx",
                     BlockedAt = DateTime.UtcNow,
                     IsActive = true
                 };
@@ -503,7 +487,7 @@ public class StudentService : IStudentService
             {
                 activeBlock.Reason = reason;
                 activeBlock.BlockedAt = DateTime.UtcNow;
-                activeBlock.BlockedBy = _currentUser.UserId;
+                activeBlock.BlockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx";
                 await _studentRepository.UpdateBlockAsync(activeBlock);
             }
         }
@@ -513,7 +497,7 @@ public class StudentService : IStudentService
             {
                 activeBlock.IsActive = false;
                 activeBlock.UnblockedAt = DateTime.UtcNow;
-                activeBlock.UnblockedBy = _currentUser.UserId;
+                activeBlock.UnblockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx";
                 await _studentRepository.UpdateBlockAsync(activeBlock);
             }
         }
@@ -529,10 +513,6 @@ public class StudentService : IStudentService
         student.LastName = StringSanitizer.SanitizeText(dto.LastName);
         student.LastName2 = string.IsNullOrWhiteSpace(dto.LastName2) ? null : StringSanitizer.SanitizeText(dto.LastName2);
         student.AcademicPeriodId = dto.AcademicPeriodId;
-        student.HasComplementaryActivities = dto.HasComplementaryActivities;
-        student.HasSocialService = dto.HasSocialService;
-        student.HasSpecialRequirements = dto.HasSpecialRequirements;
-        student.HasRequiredSemester = dto.HasRequiredSemester;
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
             student.CareerId = _currentUser.CareerId.Value;
@@ -546,6 +526,14 @@ public class StudentService : IStudentService
         student.UpdatedBy = _currentUser.UserId;
 
         await _studentRepository.UpdateAsync(student);
+
+        await UpsertStudentRequirementsAsync(
+            student,
+            dto.HasComplementaryActivities,
+            dto.HasSocialService,
+            dto.HasSpecialRequirements,
+            dto.HasRequiredSemester,
+            "manual");
 
         // Re-check requirements on update
         await CheckAndApplyAutoBlockAsync(student);
@@ -563,13 +551,6 @@ public class StudentService : IStudentService
         student.DeletedAt = DateTime.UtcNow;
         student.DeletedBy = deletedByUserId;
 
-        if (student.User is not null)
-        {
-            student.User.IsActive = false;
-            student.User.DeletedAt = DateTime.UtcNow;
-            student.User.DeletedBy = deletedByUserId;
-        }
-
         await _studentRepository.UpdateAsync(student);
         return Result<bool>.Success(true);
     }
@@ -583,13 +564,6 @@ public class StudentService : IStudentService
         student.IsActive = true;
         student.DeletedAt = null;
         student.DeletedBy = null;
-
-        if (student.User is not null)
-        {
-            student.User.IsActive = true;
-            student.User.DeletedAt = null;
-            student.User.DeletedBy = null;
-        }
 
         await _studentRepository.UpdateAsync(student);
         return Result<bool>.Success(true);
@@ -639,10 +613,10 @@ public class StudentService : IStudentService
         }
         else
         {
-            hasValidDoc = await _context.Documents.AnyAsync(d =>
-                d.ProjectId == project.Id &&
-                d.IsActive &&
-                (d.DocumentType == DocumentType.CartaAceptacion || d.DocumentType == DocumentType.CartaAprobacion));
+            hasValidDoc = await _studentRepository.HasActiveDocumentByProjectAndTypesAsync(
+                project.Id,
+                DocumentType.CartaAceptacion,
+                DocumentType.CartaAprobacion);
         }
 
         if (!hasValidDoc)
@@ -746,10 +720,10 @@ public class StudentService : IStudentService
                 }
                 else
                 {
-                    hasDoc = await _context.Documents.AnyAsync(d =>
-                        d.ProjectId == project.Id &&
-                        d.IsActive &&
-                        (d.DocumentType == DocumentType.CartaAceptacion || d.DocumentType == DocumentType.CartaAprobacion));
+                    hasDoc = await _studentRepository.HasActiveDocumentByProjectAndTypesAsync(
+                        project.Id,
+                        DocumentType.CartaAceptacion,
+                        DocumentType.CartaAprobacion);
                 }
 
                 if (!hasDoc)
@@ -987,9 +961,7 @@ public class StudentService : IStudentService
                 continue;
             }
 
-            var existingStudent = await _context.Students
-                .Include(st => st.User)
-                .FirstOrDefaultAsync(st => st.ControlNumber.ToUpper() == cleanControlNum);
+            var existingStudent = await _studentRepository.GetByControlNumberWithRequirementsAsync(cleanControlNum);
 
             if (existingStudent != null)
             {
@@ -1003,23 +975,27 @@ public class StudentService : IStudentService
                 existingStudent.UpdatedAt = DateTime.UtcNow;
                 existingStudent.UpdatedBy = _currentUser.UserId;
 
-                if (compColPresent) existingStudent.HasComplementaryActivities = reqComp;
-                if (socColPresent) existingStudent.HasSocialService = reqSoc;
-                if (specColPresent) existingStudent.HasSpecialRequirements = reqSpec;
-                if (semesterColPresent) existingStudent.HasRequiredSemester = reqSemester;
-
-                if (existingStudent.User != null && !string.Equals(existingStudent.User.Email, cleanEmail, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(existingStudent.Email, cleanEmail, StringComparison.OrdinalIgnoreCase))
                 {
-                    var emailOwner = await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == cleanEmail && u.Id != existingStudent.UserId);
-                    if (emailOwner == null)
+                    var emailOwner = await _studentRepository.ExistsByEmailExcludingStudentAsync(cleanEmail, existingStudent.Id);
+                    if (!emailOwner)
                     {
-                        existingStudent.User.Email = cleanEmail;
-                        existingStudent.User.UpdatedAt = DateTime.UtcNow;
-                        existingStudent.User.UpdatedBy = _currentUser.UserId;
+                        existingStudent.Email = cleanEmail;
                     }
                 }
 
                 await _studentRepository.UpdateAsync(existingStudent);
+                await UpsertStudentRequirementsAsync(
+                    existingStudent,
+                    reqComp,
+                    reqSoc,
+                    reqSpec,
+                    reqSemester,
+                    "excel",
+                    updateComp: compColPresent,
+                    updateSoc: socColPresent,
+                    updateSpec: specColPresent,
+                    updateSem: semesterColPresent);
                 await CheckAndApplyAutoBlockAsync(existingStudent);
 
                 result.UpdatedCount++;
@@ -1027,28 +1003,19 @@ public class StudentService : IStudentService
                 continue;
             }
 
-            var existingUser = await _authRepository.GetByEmailAsync(cleanEmail);
-            if (existingUser != null)
+            var emailInUse = await _roleRepository.IsEmailInUseAsync(cleanEmail);
+            if (emailInUse)
             {
                 result.SkippedCount++;
                 result.Skipped.Add($"Fila {rowNum}: Omitida. Ya existe una cuenta asociada al correo '{cleanEmail}'.");
                 continue;
             }
 
-            var newUser = new User
-            {
-                Email = cleanEmail,
-                    Role = UserRole.Student,
-                IsActive = true,
-                CreatedBy = _currentUser.UserId
-            };
-
-            var createdUser = await _authRepository.AddUserAsync(newUser);
-            await _roleRepository.EnsureUserRoleAsync(createdUser.Id, "student", _currentUser.UserId);
+            await _roleRepository.EnsureUserRoleAsync(cleanEmail, "student", _currentUser.UserId);
 
             var newStudent = new Student
             {
-                UserId = createdUser.Id,
+                Email = cleanEmail,
                 ControlNumber = cleanControlNum,
                 FirstName = cleanFirstName,
                 LastName = lastName1,
@@ -1056,16 +1023,18 @@ public class StudentService : IStudentService
                 CareerId = careerId,
                 AcademicPeriodId = periodId,
                 Gpa = 0.0m,
-                HasComplementaryActivities = compColPresent ? reqComp : false,
-                HasSocialService = socColPresent ? reqSoc : false,
-                HasSpecialRequirements = specColPresent ? reqSpec : false,
-                HasRequiredSemester = semesterColPresent ? reqSemester : false,
                 IsActive = true,
-                CreatedBy = _currentUser.UserId,
-                User = createdUser
+                CreatedBy = _currentUser.UserId
             };
 
             await _studentRepository.AddAsync(newStudent);
+            await UpsertStudentRequirementsAsync(
+                newStudent,
+                compColPresent ? reqComp : false,
+                socColPresent ? reqSoc : false,
+                specColPresent ? reqSpec : false,
+                semesterColPresent ? reqSemester : false,
+                "excel");
             await CheckAndApplyAutoBlockAsync(newStudent);
 
             result.CreatedCount++;
@@ -1147,10 +1116,7 @@ public class StudentService : IStudentService
 
     public async Task<Result<int>> SendMassPresentationLettersAsync()
     {
-        var unsentStudents = await _context.Students
-            .Include(s => s.User)
-            .Where(s => s.IsActive && !s.IsPresentationLetterSent)
-            .ToListAsync();
+        var unsentStudents = await _studentRepository.GetActiveStudentsPendingPresentationLetterAsync();
 
         if (unsentStudents.Count == 0)
         {
@@ -1162,15 +1128,13 @@ public class StudentService : IStudentService
         int sentCount = 0;
         foreach (var student in unsentStudents)
         {
-            var email = student.User?.Email;
+            var email = student.Email;
             if (string.IsNullOrWhiteSpace(email)) continue;
 
             var careerName = GetCareerNameById(student.CareerId);
             var studentName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim();
 
-            var project = await _context.Projects
-                .Include(p => p.Company)
-                .FirstOrDefaultAsync(p => p.StudentId == student.Id && p.IsActive);
+            var project = await _studentRepository.GetActiveProjectWithCompanyByStudentIdAsync(student.Id);
 
             var companyName = project?.Company?.Name ?? "A QUIEN CORRESPONDA";
 
@@ -1204,29 +1168,25 @@ public class StudentService : IStudentService
             sentCount++;
         }
 
-        await _context.SaveChangesAsync();
+        await _studentRepository.SaveChangesAsync();
         return Result<int>.Success(sentCount);
     }
 
     public async Task<Result<bool>> SendPresentationLetterAsync(long studentId)
     {
-        var student = await _context.Students
-            .Include(s => s.User)
-            .FirstOrDefaultAsync(s => s.Id == studentId && s.IsActive);
+        var student = await _studentRepository.GetActiveByIdAsync(studentId);
 
         if (student is null)
             return Result<bool>.Failure("Estudiante no encontrado.", 404);
 
-        var email = student.User?.Email;
+        var email = student.Email;
         if (string.IsNullOrWhiteSpace(email))
             return Result<bool>.Failure("El estudiante no tiene un correo electrónico configurado.", 400);
 
         var careerName = GetCareerNameById(student.CareerId);
         var studentName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim();
 
-        var project = await _context.Projects
-            .Include(p => p.Company)
-            .FirstOrDefaultAsync(p => p.StudentId == student.Id && p.IsActive);
+        var project = await _studentRepository.GetActiveProjectWithCompanyByStudentIdAsync(student.Id);
 
         var companyName = project?.Company?.Name ?? "A QUIEN CORRESPONDA";
 
@@ -1258,14 +1218,13 @@ public class StudentService : IStudentService
         student.UpdatedAt = DateTime.UtcNow;
         student.UpdatedBy = _currentUser.UserId;
 
-        await _context.SaveChangesAsync();
+        await _studentRepository.SaveChangesAsync();
         return Result<bool>.Success(true);
     }
 
     public async Task<Result<byte[]>> GetPresentationLetterPdfAsync(long studentId)
     {
-        var student = await _context.Students
-            .FirstOrDefaultAsync(s => s.Id == studentId && s.IsActive);
+        var student = await _studentRepository.GetActiveByIdAsync(studentId);
 
         if (student is null)
             return Result<byte[]>.Failure("Estudiante no encontrado.", 404);
@@ -1273,9 +1232,7 @@ public class StudentService : IStudentService
         var careerName = GetCareerNameById(student.CareerId);
         var studentName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim();
 
-        var project = await _context.Projects
-            .Include(p => p.Company)
-            .FirstOrDefaultAsync(p => p.StudentId == student.Id && p.IsActive);
+        var project = await _studentRepository.GetActiveProjectWithCompanyByStudentIdAsync(student.Id);
 
         var companyName = project?.Company?.Name ?? "A QUIEN CORRESPONDA";
 
@@ -1329,7 +1286,7 @@ public class StudentService : IStudentService
         {
             StudentId = studentId,
             Reason = $"[Bloqueo manual] {reason}",
-            BlockedBy = _currentUser.UserId,
+            BlockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx",
             BlockedAt = DateTime.UtcNow,
             IsActive = true
         };
@@ -1353,7 +1310,7 @@ public class StudentService : IStudentService
 
         activeBlock.IsActive = false;
         activeBlock.UnblockedAt = DateTime.UtcNow;
-        activeBlock.UnblockedBy = _currentUser.UserId;
+        activeBlock.UnblockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx";
 
         await _studentRepository.UpdateBlockAsync(activeBlock);
         return Result<bool>.Success(true);
@@ -1380,9 +1337,10 @@ public class StudentService : IStudentService
 
     public async Task<Result<StudentDeadlineInfoDto>> GetMyDocumentDeadlinesAsync(long userId)
     {
-        var student = await _context.Students
-            .Include(s => s.User)
-            .FirstOrDefaultAsync(s => s.UserId == userId && s.IsActive);
+        var email = (_currentUser.Email ?? string.Empty).Trim().ToLowerInvariant();
+        var student = !string.IsNullOrWhiteSpace(email)
+            ? await _studentRepository.GetActiveByEmailAsync(email)
+            : await _studentRepository.GetActiveByIdAsync(userId);
 
         if (student is null)
             return Result<StudentDeadlineInfoDto>.Failure("Perfil de estudiante no encontrado", 404);
@@ -1392,16 +1350,10 @@ public class StudentService : IStudentService
 
     private async Task<Result<StudentDeadlineInfoDto>> BuildStudentDeadlineInfoAsync(Student student)
     {
-        var project = await _context.Projects
-            .Where(p => p.StudentId == student.Id && p.IsActive)
-            .OrderByDescending(p => p.Id)
-            .FirstOrDefaultAsync();
+        var project = await _studentRepository.GetLatestActiveProjectByStudentIdAsync(student.Id);
 
         var docs = project != null
-            ? await _context.Documents
-                .Where(d => d.ProjectId == project.Id && d.IsActive)
-                .OrderByDescending(d => d.Id)
-                .ToListAsync()
+            ? await _studentRepository.GetActiveDocumentsByProjectIdAsync(project.Id)
             : new List<Document>();
 
         var f29 = docs.FirstOrDefault(d => d.DocumentType.Equals(DocumentType.Formato29, StringComparison.OrdinalIgnoreCase));
@@ -1513,23 +1465,15 @@ public class StudentService : IStudentService
 
     public async Task<Result<StudentFormatDocumentsDto>> GetStudentFormatDocumentsAsync(long id)
     {
-        var student = await _context.Students
-            .Include(s => s.User)
-            .FirstOrDefaultAsync(s => s.Id == id && s.IsActive);
+        var student = await _studentRepository.GetActiveByIdAsync(id);
 
         if (student == null)
             return Result<StudentFormatDocumentsDto>.Failure("Estudiante no encontrado.", 404);
 
-        var project = await _context.Projects
-            .Where(p => p.StudentId == student.Id && p.IsActive)
-            .OrderByDescending(p => p.Id)
-            .FirstOrDefaultAsync();
+        var project = await _studentRepository.GetLatestActiveProjectByStudentIdAsync(student.Id);
 
         var docs = project != null
-            ? await _context.Documents
-                .Where(d => d.ProjectId == project.Id && d.IsActive)
-                .OrderByDescending(d => d.Id)
-                .ToListAsync()
+            ? await _studentRepository.GetActiveDocumentsByProjectIdAsync(project.Id)
             : new List<Document>();
 
         var docDtos = docs.Select(d => new DocumentResponseDto
@@ -1584,7 +1528,7 @@ public class StudentService : IStudentService
         return new StudentResponseDto
         {
             Id = student.Id,
-            UserId = student.UserId,
+            UserId = student.Id,
             ControlNumber = student.ControlNumber,
             FirstName = student.FirstName,
             LastName = student.LastName,
@@ -1596,7 +1540,7 @@ public class StudentService : IStudentService
             AdvisorAssignedAt = student.AdvisorAssignedAt,
             AdvisorName = student.Advisor?.FullName,
             AcademicPeriodId = student.AcademicPeriodId,
-            Email = student.User?.Email ?? string.Empty,
+            Email = student.Email,
             Gpa = student.Gpa,
             IsPresentationLetterSent = student.IsPresentationLetterSent,
             PresentationLetterSentAt = student.PresentationLetterSentAt,
@@ -1619,5 +1563,71 @@ public class StudentService : IStudentService
             DeletedBy = student.DeletedBy,
             DeletedAt = student.DeletedAt
         };
+    }
+
+    private async Task UpsertStudentRequirementsAsync(
+        Student student,
+        bool hasComp,
+        bool hasSoc,
+        bool hasSpec,
+        bool hasSem,
+        string source,
+        bool updateComp = true,
+        bool updateSoc = true,
+        bool updateSpec = true,
+        bool updateSem = true)
+    {
+        var reqs = await _studentRepository.EnsureDefaultEligibilityRequirementsAsync();
+
+        var existing = await _studentRepository.GetRequirementStatusesByStudentIdAsync(student.Id);
+
+        var updates = new List<(string Code, bool Value, bool ShouldUpdate)>
+        {
+            ("COMPLEMENTARY_ACTIVITIES", hasComp, updateComp),
+            ("SOCIAL_SERVICE", hasSoc, updateSoc),
+            ("NO_SPECIAL_COURSES", hasSpec, updateSpec),
+            ("REQUIRED_SEMESTER", hasSem, updateSem)
+        };
+
+        var now = DateTime.UtcNow;
+        var verifier = _currentUser.Email;
+
+        foreach (var (code, value, shouldUpdate) in updates)
+        {
+            if (!shouldUpdate) continue;
+            var req = reqs.FirstOrDefault(r => r.Code == code);
+            if (req == null) continue;
+
+            var status = existing.FirstOrDefault(e => e.RequirementId == req.Id);
+            if (status == null)
+            {
+                status = new StudentRequirementStatus
+                {
+                    StudentId = student.Id,
+                    RequirementId = req.Id,
+                    IsMet = value,
+                    Source = source,
+                    VerifiedAt = now,
+                    VerifiedByEmail = verifier,
+                    IsActive = true,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    Requirement = req
+                };
+                _studentRepository.AddRequirementStatus(status);
+                existing.Add(status);
+            }
+            else
+            {
+                status.IsMet = value;
+                status.Source = source;
+                status.VerifiedAt = now;
+                status.VerifiedByEmail = verifier;
+                status.UpdatedAt = now;
+            }
+        }
+
+        await _studentRepository.SaveChangesAsync();
+        student.RequirementStatuses = existing;
     }
 }

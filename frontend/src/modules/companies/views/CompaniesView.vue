@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import apiClient, { getUploadErrorMessage } from '@/services/api'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
@@ -250,19 +251,33 @@ function handleIncludeInactiveChange() {
 async function loadCompanies({ silent = false } = {}) {
   if (!silent) isLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('COMPANIES', searchTerm.value, includeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      companies.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      search: searchTerm.value.trim() || undefined,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       includeInactive: includeInactive.value,
       sortBy: sortBy.value,
       sortDir: sortDir.value,
     }
     const res = await apiClient.get('/v1/companies', { params })
     const data = res.data
-    companies.value = Array.isArray(data) ? data : (data.items || [])
-    totalCount.value = data.totalCount ?? companies.value.length
-    totalPages.value = data.totalPages ?? Math.ceil(totalCount.value / pageSize.value) ?? 1
+    let list = Array.isArray(data) ? data : (data.items || [])
+    if (matchedIds) {
+      list = list.filter((c) => matchedIds.has(Number(c.id)))
+      companies.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+    } else {
+      companies.value = list
+      totalCount.value = data.totalCount ?? companies.value.length
+      totalPages.value = data.totalPages ?? Math.ceil(totalCount.value / pageSize.value) ?? 1
+    }
   } catch (err) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar directorio de empresas.', 'danger')

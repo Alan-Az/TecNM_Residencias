@@ -2,6 +2,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
@@ -104,10 +105,16 @@ async function loadReleasableProjects() {
   errorMessage.value = ''
 
   try {
+    const matchedIds = await resolveGlobalSearchIds('PROJECTS', searchTerm.value, 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      projects.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      search: searchTerm.value.trim() || undefined,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       sortBy: sortBy.value,
       sortDir: sortDir.value,
       careerId: selectedCareerFilter.value !== 'all' ? Number(selectedCareerFilter.value) : undefined,
@@ -115,9 +122,17 @@ async function loadReleasableProjects() {
     }
     const res = await apiClient.get('/v1/admin/reports/releasable', { params })
     const data = res.data || {}
-    projects.value = data.items || []
-    totalCount.value = data.totalCount || 0
-    totalPages.value = data.totalPages || 0
+    let list = data.items || []
+    if (matchedIds) {
+      list = list.filter((p) => matchedIds.has(Number(p.id)))
+      projects.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+    } else {
+      projects.value = list
+      totalCount.value = data.totalCount || 0
+      totalPages.value = data.totalPages || 0
+    }
   } catch (err) {
     errorMessage.value =
       err.response?.data?.message || 'Error al obtener la lista de proyectos elegibles para liberación.'

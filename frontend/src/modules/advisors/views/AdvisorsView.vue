@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import apiClient from '@/services/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
@@ -213,20 +214,34 @@ const sortedAdvisors = computed(() => {
 async function loadAdvisors({ silent = false } = {}) {
   if (!silent) isLoading.value = true
   try {
+    const matchedIds = await resolveGlobalSearchIds('ADVISORS', searchTerm.value, includeInactive.value ? 'all' : 'active')
+    if (matchedIds && matchedIds.size === 0) {
+      advisors.value = []
+      totalCount.value = 0
+      totalPages.value = 1
+      return
+    }
     const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
+      pageNumber: matchedIds ? 1 : pageNumber.value,
+      pageSize: matchedIds ? 200 : pageSize.value,
       sortBy: sortBy.value,
       sortDir: sortDir.value,
-      search: searchTerm.value.trim() || undefined,
       includeInactive: includeInactive.value,
       departmentId: selectedDepartmentFilter.value !== 'all' ? Number(selectedDepartmentFilter.value) : undefined,
     }
     const res = await apiClient.get('/v1/advisors', { params })
     const data = res.data
-    advisors.value = Array.isArray(data) ? data : (data.items || [])
-    totalCount.value = data.totalCount || advisors.value.length
-    totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    let list = Array.isArray(data) ? data : (data.items || [])
+    if (matchedIds) {
+      list = list.filter((a) => matchedIds.has(Number(a.id)))
+      advisors.value = list
+      totalCount.value = list.length
+      totalPages.value = 1
+    } else {
+      advisors.value = list
+      totalCount.value = data.totalCount || advisors.value.length
+      totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
+    }
   } catch (err) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar directorio de asesores.', 'danger')

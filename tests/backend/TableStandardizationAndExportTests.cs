@@ -73,15 +73,9 @@ public class TableStandardizationAndExportTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var user1 = new User { Email = "carlos@tecnm.mx", FirstName = "Carlos", LastName = "Hernandez", Role = UserRole.Student, IsActive = true };
-        var user2 = new User { Email = "ana@tecnm.mx", FirstName = "Ana", LastName = "Zavala", Role = UserRole.Student, IsActive = true };
-        db.Users.AddRange(user1, user2);
-        await db.SaveChangesAsync();
-
         var student1 = new Student
         {
-            UserId = user1.Id,
-            User = user1,
+            Email = "carlos@tecnm.mx",
             FirstName = "Carlos",
             LastName = "Hernandez",
             ControlNumber = "20051111",
@@ -90,8 +84,7 @@ public class TableStandardizationAndExportTests
         };
         var student2 = new Student
         {
-            UserId = user2.Id,
-            User = user2,
+            Email = "ana@tecnm.mx",
             FirstName = "Ana",
             LastName = "Zavala",
             ControlNumber = "20052222",

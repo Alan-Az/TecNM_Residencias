@@ -48,11 +48,7 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var studentUser = new User { Email = "s1@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "111", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
+        var student = new Student { Email = "s1@tecnm.mx", ControlNumber = "111", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -84,11 +80,7 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var studentUser = new User { Email = "s2@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "112", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
+        var student = new Student { Email = "s2@tecnm.mx", ControlNumber = "112", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -115,11 +107,7 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var studentUser = new User { Email = "s3@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "113", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
+        var student = new Student { Email = "s3@tecnm.mx", ControlNumber = "113", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -157,11 +145,7 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var studentUser = new User { Email = "s4@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "114", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
+        var student = new Student { Email = "s4@tecnm.mx", ControlNumber = "114", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -212,11 +196,7 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var studentUser = new User { Email = "s5@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "115", FirstName = "Innova", LastName = "Tec", CareerId = 1, IsActive = true };
+        var student = new Student { Email = "s5@tecnm.mx", ControlNumber = "115", FirstName = "Innova", LastName = "Tec", CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -246,11 +226,7 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var studentUser = new User { Email = "s6@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "116", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
+        var student = new Student { Email = "s6@tecnm.mx", ControlNumber = "116", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -283,11 +259,7 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var studentUser = new User { Email = "s7@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "117", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
+        var student = new Student { Email = "s7@tecnm.mx", ControlNumber = "117", FirstName = "A", LastName = "B", CareerId = 1, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -321,19 +293,12 @@ public class DynamicAdvancesWorkflowTests
     {
         using var db = CreateInMemoryDbContext();
 
-        var advisorUser = new User { Email = "advisor@tecnm.mx", Role = UserRole.Advisor, IsActive = true };
-        db.Users.Add(advisorUser);
-        await db.SaveChangesAsync();
-
-        var advisor = new Advisor { UserId = advisorUser.Id, FullName = "Dr. Asesor", IsActive = true };
+        const string advisorEmail = "advisor@tecnm.mx";
+        var advisor = new Advisor { Email = advisorEmail, FullName = "Dr. Asesor", IsActive = true };
         db.Advisors.Add(advisor);
         await db.SaveChangesAsync();
 
-        var studentUser = new User { Email = "s8@tecnm.mx", Role = UserRole.Student, IsActive = true };
-        db.Users.Add(studentUser);
-        await db.SaveChangesAsync();
-
-        var student = new Student { UserId = studentUser.Id, ControlNumber = "118", FirstName = "A", LastName = "B", CareerId = 1, AdvisorId = advisor.Id, IsActive = true };
+        var student = new Student { Email = "s8@tecnm.mx", ControlNumber = "118", FirstName = "A", LastName = "B", CareerId = 1, AdvisorId = advisor.Id, IsActive = true };
         db.Students.Add(student);
         await db.SaveChangesAsync();
 
@@ -347,12 +312,13 @@ public class DynamicAdvancesWorkflowTests
             .ReturnsAsync((Evaluation e) => e);
 
         var mockCurrentUser = new Mock<ICurrentUserService>();
-        mockCurrentUser.Setup(u => u.UserId).Returns(advisorUser.Id);
+        mockCurrentUser.Setup(u => u.UserId).Returns(advisor.Id);
+        mockCurrentUser.Setup(u => u.Email).Returns(advisorEmail);
         mockCurrentUser.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(true);
         mockCurrentUser.Setup(u => u.IsInRole(It.IsNotIn(UserRole.Advisor))).Returns(false);
 
         var mockAdvisorRepo = new Mock<IAdvisorRepository>();
-        mockAdvisorRepo.Setup(r => r.GetByUserIdAsync(advisorUser.Id)).ReturnsAsync(advisor);
+        mockAdvisorRepo.Setup(r => r.GetByEmailAsync(advisorEmail)).ReturnsAsync(advisor);
 
         var mockProjectRepo = new Mock<IProjectRepository>();
         mockProjectRepo.Setup(r => r.GetByIdAsync(project.Id)).ReturnsAsync(project);
@@ -369,8 +335,7 @@ public class DynamicAdvancesWorkflowTests
             mockProjectRepo.Object,
             mockNotification.Object,
             mockEmailQueue.Object,
-            mockEmailTemplate.Object,
-            db);
+            mockEmailTemplate.Object);
 
         var dto = new GradeEvaluationDto(
             project.Id,
@@ -390,7 +355,7 @@ public class DynamicAdvancesWorkflowTests
 
     private DocumentService CreateDocumentService(AppDbContext db)
     {
-        var mockDocRepo = new Mock<IDocumentRepository>();
+        var docRepo = new DocumentRepository(db);
         var mockProjectRepo = new Mock<IProjectRepository>();
         var mockStudentRepo = new Mock<IStudentRepository>();
         var mockCurrentUser = new Mock<ICurrentUserService>();
@@ -404,13 +369,12 @@ public class DynamicAdvancesWorkflowTests
             .ReturnsAsync((long id) => db.Students.Find(id));
 
         return new DocumentService(
-            mockDocRepo.Object,
+            docRepo,
             mockProjectRepo.Object,
             mockStudentRepo.Object,
             mockCurrentUser.Object,
             mockEmailQueue.Object,
-            mockEmailTemplate.Object,
-            db
+            mockEmailTemplate.Object
         );
     }
 }

@@ -11,210 +11,183 @@ namespace TecNM.Residency.Auth;
 public class AuthService : IAuthService
 {
     private readonly IAuthRepository _authRepository;
-    private readonly AppDbContext _context;
     private readonly JwtSettings _jwtSettings;
 
-    public AuthService(IAuthRepository authRepository, AppDbContext context, IOptions<JwtSettings> jwtSettings)
+    public AuthService(IAuthRepository authRepository, IOptions<JwtSettings> jwtSettings)
     {
         _authRepository = authRepository;
-        _context = context;
         _jwtSettings = jwtSettings.Value;
     }
 
-    public async Task<Result<AuthTokenResponseDto>> CentralStudentLoginAsync(Guid centralId, string? googleEmail, string? microsoftEmail, Guid sessionId, DateTimeOffset sessionExpiresAt)
+    public async Task<Result<AuthTokenResponseDto>> CentralStudentLoginAsync(
+        Guid centralId,
+        string? googleEmail,
+        string? microsoftEmail,
+        Guid sessionId,
+        DateTimeOffset sessionExpiresAt,
+        string? firstNames = null,
+        string? paternalLastName = null,
+        string? maternalLastName = null)
     {
-        if (sessionId == Guid.Empty || sessionExpiresAt <= DateTimeOffset.UtcNow) return Result<AuthTokenResponseDto>.Failure("Sesión central inválida.", 403);
-        if (centralId == Guid.Empty) return Result<AuthTokenResponseDto>.Failure("Identidad inválida.", 403);
-        var emails = new[] { googleEmail, microsoftEmail }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim().ToLowerInvariant()).Distinct().ToArray();
-        var linked = await _context.Students.Include(s => s.User).Include(s => s.Blocks).SingleOrDefaultAsync(s => s.LoginControlUserId == centralId);
-        if (linked == null)
+        if (sessionId == Guid.Empty || sessionExpiresAt <= DateTimeOffset.UtcNow)
+            return Result<AuthTokenResponseDto>.Failure("Sesión central inválida.", 403);
+
+        if (centralId == Guid.Empty)
+            return Result<AuthTokenResponseDto>.Failure("Identidad inválida.", 403);
+
+        var emails = new[] { googleEmail, microsoftEmail }
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x!.Trim().ToLowerInvariant())
+            .Distinct()
+            .ToArray();
+
+        // 1. Buscar asignación de rol staff/administrativo primero (por centralId o email)
+        var roleAssignments = await _authRepository.GetActiveRoleAssignmentsAsync(centralId, emails);
+
+        var primaryAssignment = roleAssignments
+            .OrderByDescending(ur => ur.IsAdmin || ur.Role!.Code == "admin")
+            .FirstOrDefault();
+
+        var resolvedRole = ResolveRoleEnum(primaryAssignment?.Role?.Code, primaryAssignment?.IsAdmin ?? false);
+
+        // Si tiene rol distinto a Student, es personal/staff
+        if (primaryAssignment != null && resolvedRole != UserRole.Student)
         {
-            var users = await _context.Users.Where(u => emails.Contains(u.Email.ToLower())).Take(2).ToListAsync();
-            if (users.Count != 1 || !users[0].IsActive)
-                return Result<AuthTokenResponseDto>.Failure("No existe un usuario autorizado o su identidad requiere revisión.", 403);
-            if (users[0].Role != UserRole.Student)
-                return await CreateSessionAsync(users[0], centralId, sessionId, sessionExpiresAt);
+            var identityEmail = primaryAssignment.Email;
+            await SyncStaffIdentityAsync(identityEmail, centralId, firstNames, paternalLastName, maternalLastName);
+
+            return await CreateStaffSessionAsync(
+                identityEmail,
+                primaryAssignment.Id,
+                resolvedRole,
+                primaryAssignment.IsAdmin || resolvedRole == UserRole.Admin,
+                roleAssignments,
+                centralId,
+                sessionId,
+                sessionExpiresAt,
+                firstNames,
+                paternalLastName,
+                maternalLastName);
         }
-        var student = linked;
+
+        // 2. Verificar si es asesor o jefe de carrera registrado directamente sin UserRoles
+        var advisorProfile = await _authRepository.GetActiveAdvisorByCentralIdOrEmailsAsync(centralId, emails);
+
+        var careerHeadProfile = await _authRepository.GetActiveCareerHeadByCentralIdOrEmailsAsync(centralId, emails);
+
+        if (careerHeadProfile != null)
+        {
+            await SyncStaffIdentityAsync(careerHeadProfile.Email, centralId, firstNames, paternalLastName, maternalLastName);
+            return await CreateStaffSessionAsync(
+                careerHeadProfile.Email,
+                careerHeadProfile.Id,
+                UserRole.CareerHead,
+                false,
+                roleAssignments,
+                centralId,
+                sessionId,
+                sessionExpiresAt,
+                firstNames,
+                paternalLastName,
+                maternalLastName);
+        }
+
+        if (advisorProfile != null)
+        {
+            await SyncStaffIdentityAsync(advisorProfile.Email, centralId, firstNames, paternalLastName, maternalLastName);
+            return await CreateStaffSessionAsync(
+                advisorProfile.Email,
+                advisorProfile.Id,
+                UserRole.Advisor,
+                false,
+                roleAssignments,
+                centralId,
+                sessionId,
+                sessionExpiresAt,
+                firstNames,
+                paternalLastName,
+                maternalLastName);
+        }
+
+        // 3. Flujo de Estudiante
+        var student = await _authRepository.GetStudentForLoginByCentralIdAsync(centralId);
+
         if (student == null)
         {
-            var matches = await _context.Students.Include(s => s.User).Include(s => s.Blocks)
-                .Where(s => s.User != null && emails.Contains(s.User.Email.ToLower())).Take(2).ToListAsync();
+            var matches = await _authRepository.GetStudentsForLoginByEmailsAsync(emails);
+
             if (matches.Count != 1 || matches[0].LoginControlUserId != null)
-                return Result<AuthTokenResponseDto>.Failure("No existe un alumno autorizado o su identidad requiere revisión.", 403);
+                return Result<AuthTokenResponseDto>.Failure("No existe un usuario autorizado o su identidad requiere revisión.", 403);
+
             student = matches[0];
         }
-        if (!student.IsActive || student.User == null || !student.User.IsActive || student.User.Role != UserRole.Student)
+
+        if (!student.IsActive)
             return Result<AuthTokenResponseDto>.Failure("Alumno sin acceso autorizado.", 403);
+
+        // Validar requisitos normalizados en 3FN (student_requirement_statuses)
         var pending = new List<string>();
         if (!student.HasComplementaryActivities) pending.Add("Actividades Complementarias");
         if (!student.HasSocialService) pending.Add("Servicio Social");
         if (!student.HasSpecialRequirements) pending.Add("Especiales");
         if (!student.HasRequiredSemester) pending.Add("Semestre requerido");
-        if (pending.Count > 0) return Result<AuthTokenResponseDto>.Failure("Requisitos pendientes: " + string.Join(", ", pending), 403);
+        if (pending.Count > 0)
+            return Result<AuthTokenResponseDto>.Failure("Requisitos pendientes: " + string.Join(", ", pending), 403);
+
         var block = student.Blocks.FirstOrDefault(b => b.IsActive);
-        if (block != null) return Result<AuthTokenResponseDto>.Failure(block.Reason, 403);
+        if (block != null)
+            return Result<AuthTokenResponseDto>.Failure(block.Reason, 403);
+
+        bool modified = false;
         if (student.LoginControlUserId == null)
         {
             student.LoginControlUserId = centralId;
-            try { await _context.SaveChangesAsync(); }
-            catch (DbUpdateException) { return Result<AuthTokenResponseDto>.Failure("La identidad requiere revisión administrativa.", 409); }
+            modified = true;
         }
-        return await CreateSessionAsync(student.User, centralId, sessionId, sessionExpiresAt);
-    }
-
-    private async Task<Result<AuthTokenResponseDto>> CreateSessionAsync(User user, Guid centralId, Guid sessionId, DateTimeOffset sessionExpiresAt)
-    {
-        if (user.Role == UserRole.Admin)
+        if (!string.IsNullOrWhiteSpace(firstNames) && student.FirstName != firstNames.Trim())
         {
-            user.IsAdmin = true;
+            student.FirstName = firstNames.Trim();
+            modified = true;
+        }
+        if (!string.IsNullOrWhiteSpace(paternalLastName) && student.LastName != paternalLastName.Trim())
+        {
+            student.LastName = paternalLastName.Trim();
+            modified = true;
+        }
+        if (!string.IsNullOrWhiteSpace(maternalLastName) && student.LastName2 != maternalLastName.Trim())
+        {
+            student.LastName2 = maternalLastName.Trim();
+            modified = true;
         }
 
-        string? fullName = null;
-        string? controlNumber = null;
-        long? careerId = null;
-
-        if (user.Role == UserRole.Student)
+        if (modified)
         {
-            var student = await _context.Students
-                .AsNoTracking()
-                .Where(s => s.UserId == user.Id)
-                .Select(s => new {
-                    FullName = (s.FirstName + " " + s.LastName + (string.IsNullOrWhiteSpace(s.LastName2) ? "" : " " + s.LastName2)).Trim(),
-                    s.ControlNumber,
-                    s.CareerId,
-                    s.HasComplementaryActivities,
-                    s.HasSocialService,
-                    s.HasSpecialRequirements,
-                    Blocks = s.Blocks.Where(b => b.IsActive).Select(b => b.Reason).ToList()
-                })
-                .FirstOrDefaultAsync();
-
-            if (student != null)
+            try
             {
-                fullName = student.FullName;
-                controlNumber = student.ControlNumber;
-                careerId = student.CareerId;
-
-                // Check for active block
-                if (student.Blocks != null && student.Blocks.Count > 0)
-                {
-                    var blockReason = student.Blocks.First();
-                    return Result<AuthTokenResponseDto>.Failure(blockReason, 403);
-                }
+                await _authRepository.SaveChangesAsync();
             }
-        }
-        else if (user.Role == UserRole.Advisor)
-        {
-            var advisor = await _context.Advisors
-                .AsNoTracking()
-                .Where(a => a.UserId == user.Id)
-                .Select(a => a.FullName)
-                .FirstOrDefaultAsync();
-
-            fullName = advisor;
-        }
-        else if (user.Role == UserRole.CareerHead)
-        {
-            var careerHead = await _context.CareerHeads
-                .AsNoTracking()
-                .Where(ch => ch.UserId == user.Id && ch.IsActive)
-                .Select(ch => new { ch.FullName, ch.CareerId })
-                .FirstOrDefaultAsync();
-
-            if (careerHead != null)
+            catch (DbUpdateException)
             {
-                fullName = careerHead.FullName;
-                careerId = careerHead.CareerId;
+                return Result<AuthTokenResponseDto>.Failure("La identidad requiere revisión administrativa.", 409);
             }
         }
 
-        var coordinatorCareerIds = new List<long>();
-        var coordinatorCareerNames = new List<string>();
-        if (user.Role == UserRole.Coordinator)
-        {
-            var ucList = await _context.UserCareers
-                .AsNoTracking()
-                .Include(uc => uc.Career)
-                .Where(uc => uc.UserId == user.Id && uc.IsActive)
-                .ToListAsync();
+        var fullName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim();
+        var permissions = await GetPermissionsForRoleAsync(student.Email, UserRole.Student, false, roleAssignments);
 
-            coordinatorCareerIds = ucList.Select(x => x.CareerId).ToList();
-            coordinatorCareerNames = ucList.Select(x => x.Career != null ? x.Career.Name : "").Where(n => !string.IsNullOrEmpty(n)).ToList();
-
-            if (coordinatorCareerIds.Any())
-            {
-                careerId = coordinatorCareerIds.First();
-            }
-            else if (user.CareerId.HasValue)
-            {
-                careerId = user.CareerId;
-                coordinatorCareerIds.Add(user.CareerId.Value);
-            }
-
-            var composed = $"{user.FirstName} {user.LastName}".Trim();
-            if (!string.IsNullOrWhiteSpace(composed))
-            {
-                fullName = composed;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(fullName))
-        {
-            var fallbackName = $"{user.FirstName} {user.LastName} {user.LastName2}".Trim();
-            if (!string.IsNullOrWhiteSpace(fallbackName))
-            {
-                fullName = fallbackName;
-            }
-        }
-
-        long? advisorId = null;
-        if (user.Role == UserRole.Advisor || user.Role == UserRole.CareerHead)
-        {
-            advisorId = await _context.Advisors
-                .AsNoTracking()
-                .Where(a => a.UserId == user.Id && a.IsActive)
-                .Select(a => (long?)a.Id)
-                .FirstOrDefaultAsync();
-        }
-
-        var permissions = await GetUserPermissionSlugsAsync(user);
-        var now = DateTimeOffset.UtcNow;
-        var configuredExpiry = now.AddMinutes(_jwtSettings.ExpirationMinutes);
-        var expiresAt = sessionExpiresAt < configuredExpiry ? sessionExpiresAt : configuredExpiry;
-        var expiresIn = (int)(expiresAt - now).TotalSeconds;
-        if (expiresIn < 1) return Result<AuthTokenResponseDto>.Failure("La sesión central venció. Inicia sesión nuevamente.", 403);
-        var token = GenerateJwtToken(user, permissions, centralId, sessionId, sessionExpiresAt, expiresAt, careerId, coordinatorCareerIds, advisorId);
-
-        var roleCode = user.Role switch
-        {
-            UserRole.CareerHead => "jefecarrera",
-            UserRole.Coordinator => "coordinadora",
-            _ => user.Role.ToString().ToLowerInvariant()
-        };
-
-        var response = new AuthTokenResponseDto
-        {
-            Token = token,
-            ExpiresIn = expiresIn,
-            User = new UserResponseDto
-            {
-                Id = user.Id,
-                Email = user.Email,
-                FullName = fullName,
-                ControlNumber = controlNumber,
-                CareerId = careerId,
-                AdvisorId = advisorId,
-                CareerIds = coordinatorCareerIds,
-                CareerNames = coordinatorCareerNames,
-                Role = roleCode,
-                IsActive = user.IsActive,
-                IsAdmin = user.IsAdmin,
-                Permissions = permissions
-            }
-        };
-
-        return Result<AuthTokenResponseDto>.Success(response);
+        return BuildTokenResult(
+            id: student.Id,
+            email: student.Email,
+            fullName: fullName,
+            controlNumber: student.ControlNumber,
+            role: UserRole.Student,
+            isAdmin: false,
+            isActive: student.IsActive,
+            permissions: permissions,
+            centralId: centralId,
+            sessionId: sessionId,
+            sessionExpiresAt: sessionExpiresAt,
+            careerId: student.CareerId);
     }
 
     public async Task<Dictionary<long, string>> GetUserDisplayNamesByIdsAsync(List<long> userIds)
@@ -222,9 +195,85 @@ public class AuthService : IAuthService
         return await _authRepository.GetUserDisplayNamesByIdsAsync(userIds);
     }
 
-    private async Task<List<string>> GetUserPermissionSlugsAsync(User user)
+    private Task SyncStaffIdentityAsync(string email, Guid centralId, string? firstNames, string? paternalLastName, string? maternalLastName)
     {
-        if (user.IsAdmin || user.Role == UserRole.Admin)
+        return _authRepository.SyncStaffIdentityAsync(email, centralId, firstNames, paternalLastName, maternalLastName);
+    }
+
+    private async Task<Result<AuthTokenResponseDto>> CreateStaffSessionAsync(
+        string email,
+        long entityId,
+        UserRole role,
+        bool isAdmin,
+        List<UserRoleAssignment> roleAssignments,
+        Guid centralId,
+        Guid sessionId,
+        DateTimeOffset sessionExpiresAt,
+        string? firstNames,
+        string? paternalLastName,
+        string? maternalLastName)
+    {
+        var lower = email.Trim().ToLowerInvariant();
+        string? fullName = $"{firstNames} {paternalLastName} {maternalLastName}".Trim();
+        long? careerId = null;
+        long? advisorId = null;
+        var coordinatorCareerIds = new List<long>();
+        var coordinatorCareerNames = new List<string>();
+
+        if (role == UserRole.Advisor || role == UserRole.CareerHead)
+        {
+            var adv = await _authRepository.GetActiveAdvisorSummaryByEmailAsync(lower);
+            if (adv != null)
+            {
+                advisorId = adv.Value.Id;
+                if (string.IsNullOrWhiteSpace(fullName)) fullName = adv.Value.FullName;
+            }
+        }
+
+        if (role == UserRole.CareerHead)
+        {
+            var ch = await _authRepository.GetActiveCareerHeadSummaryByEmailAsync(lower);
+            if (ch != null)
+            {
+                careerId = ch.Value.CareerId;
+                if (string.IsNullOrWhiteSpace(fullName)) fullName = ch.Value.FullName;
+            }
+        }
+
+        if (role == UserRole.Coordinator)
+        {
+            var ucList = await _authRepository.GetActiveUserCareersByEmailAsync(lower);
+
+            coordinatorCareerIds = ucList.Select(x => x.CareerId).ToList();
+            coordinatorCareerNames = ucList.Select(x => x.Career != null ? x.Career.Name : "").Where(n => !string.IsNullOrEmpty(n)).ToList();
+            if (coordinatorCareerIds.Any()) careerId = coordinatorCareerIds.First();
+        }
+
+        if (string.IsNullOrWhiteSpace(fullName)) fullName = email;
+
+        var permissions = await GetPermissionsForRoleAsync(email, role, isAdmin, roleAssignments);
+
+        return BuildTokenResult(
+            id: entityId,
+            email: email,
+            fullName: fullName,
+            controlNumber: null,
+            role: role,
+            isAdmin: isAdmin,
+            isActive: true,
+            permissions: permissions,
+            centralId: centralId,
+            sessionId: sessionId,
+            sessionExpiresAt: sessionExpiresAt,
+            careerId: careerId,
+            careerIds: coordinatorCareerIds,
+            careerNames: coordinatorCareerNames,
+            advisorId: advisorId);
+    }
+
+    private async Task<List<string>> GetPermissionsForRoleAsync(string email, UserRole role, bool isAdmin, List<UserRoleAssignment> assignments)
+    {
+        if (isAdmin || role == UserRole.Admin)
         {
             return new List<string> {
                 "projects", "projects.proposals", "projects.review", "projects.delete",
@@ -237,37 +286,23 @@ public class AuthService : IAuthService
             };
         }
 
-        var perms = await _context.UserRoles
-            .Where(ur => ur.UserId == user.Id && ur.IsActive && ur.Role!.IsActive)
-            .SelectMany(ur => ur.Role!.RolePermissions)
-            .Where(rp => rp.IsActive && rp.Permission!.IsActive && rp.Permission!.Module!.IsActive)
-            .Select(rp => rp.Permission!.Slug)
-            .Distinct()
-            .ToListAsync();
+        var roleIds = assignments.Select(a => a.RoleId).Distinct().ToList();
+        var perms = new List<string>();
+
+        if (roleIds.Count > 0)
+        {
+            perms = await _authRepository.GetActivePermissionSlugsByRoleIdsAsync(roleIds);
+        }
 
         if (perms.Count == 0)
         {
-            var roleCode = user.Role switch
-            {
-                UserRole.CareerHead => "jefecarrera",
-                UserRole.Coordinator => "coordinadora",
-                _ => user.Role.ToString().ToLowerInvariant()
-            };
-
-            perms = await _context.RolePermissions
-                .Where(rp => rp.Role != null && rp.Role.Code == roleCode && rp.Role.IsActive && rp.IsActive && rp.Permission!.IsActive && rp.Permission!.Module!.IsActive)
-                .Select(rp => rp.Permission!.Slug)
-                .Distinct()
-                .ToListAsync();
+            var roleCode = ToRoleCode(role);
+            perms = await _authRepository.GetActivePermissionSlugsByRoleCodeAsync(roleCode);
         }
 
-        if (user.Role == UserRole.CareerHead)
+        if (role == UserRole.CareerHead)
         {
-            var advisorPerms = await _context.RolePermissions
-                .Where(rp => rp.Role != null && rp.Role.Code == "advisor" && rp.Role.IsActive && rp.IsActive && rp.Permission!.IsActive && rp.Permission!.Module!.IsActive)
-                .Select(rp => rp.Permission!.Slug)
-                .Distinct()
-                .ToListAsync();
+            var advisorPerms = await _authRepository.GetActivePermissionSlugsByRoleCodeAsync("advisor");
 
             if (advisorPerms.Count == 0)
             {
@@ -289,38 +324,91 @@ public class AuthService : IAuthService
         return perms;
     }
 
-    private string GenerateJwtToken(User user, List<string> permissions, Guid centralId, Guid sessionId, DateTimeOffset sessionExpiresAt, DateTimeOffset expiresAt, long? careerId = null, List<long>? careerIds = null, long? advisorId = null)
+    private Result<AuthTokenResponseDto> BuildTokenResult(
+        long id,
+        string email,
+        string fullName,
+        string? controlNumber,
+        UserRole role,
+        bool isAdmin,
+        bool isActive,
+        List<string> permissions,
+        Guid centralId,
+        Guid sessionId,
+        DateTimeOffset sessionExpiresAt,
+        long? careerId = null,
+        List<long>? careerIds = null,
+        List<string>? careerNames = null,
+        long? advisorId = null)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var configuredExpiry = now.AddMinutes(_jwtSettings.ExpirationMinutes);
+        var expiresAt = sessionExpiresAt < configuredExpiry ? sessionExpiresAt : configuredExpiry;
+        var expiresIn = (int)(expiresAt - now).TotalSeconds;
+        if (expiresIn < 1)
+            return Result<AuthTokenResponseDto>.Failure("La sesión central venció. Inicia sesión nuevamente.", 403);
+
+        var token = GenerateJwtToken(id, email, role, isAdmin, permissions, centralId, sessionId, sessionExpiresAt, expiresAt, careerId, careerIds, advisorId);
+
+        var response = new AuthTokenResponseDto
+        {
+            Token = token,
+            ExpiresIn = expiresIn,
+            User = new UserResponseDto
+            {
+                Id = id,
+                Email = email,
+                FullName = fullName,
+                ControlNumber = controlNumber,
+                CareerId = careerId,
+                AdvisorId = advisorId,
+                CareerIds = careerIds ?? new List<long>(),
+                CareerNames = careerNames ?? new List<string>(),
+                Role = ToRoleCode(role),
+                IsActive = isActive,
+                IsAdmin = isAdmin,
+                Permissions = permissions
+            }
+        };
+
+        return Result<AuthTokenResponseDto>.Success(response);
+    }
+
+    private string GenerateJwtToken(
+        long id,
+        string email,
+        UserRole role,
+        bool isAdmin,
+        List<string> permissions,
+        Guid centralId,
+        Guid sessionId,
+        DateTimeOffset sessionExpiresAt,
+        DateTimeOffset expiresAt,
+        long? careerId = null,
+        List<long>? careerIds = null,
+        long? advisorId = null)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Secret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
-        var roleCode = user.Role switch
-        {
-            UserRole.CareerHead => "jefecarrera",
-            UserRole.Coordinator => "coordinadora",
-            _ => user.Role.ToString().ToLowerInvariant()
-        };
+        var roleCode = ToRoleCode(role);
 
         var claimsList = new List<Claim>
         {
             new("central_user_id", centralId.ToString()),
             new("central_session_id", sessionId.ToString()),
             new("central_session_expires_at", sessionExpiresAt.ToUnixTimeSeconds().ToString()),
-            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new(ClaimTypes.Email, user.Email),
+            new(ClaimTypes.NameIdentifier, id.ToString()),
+            new(ClaimTypes.Email, email),
             new(ClaimTypes.Role, roleCode),
-            new("isAdmin", user.IsAdmin.ToString().ToLowerInvariant()),
-            new("is_admin", user.IsAdmin.ToString().ToLowerInvariant())
+            new("isAdmin", isAdmin.ToString().ToLowerInvariant()),
+            new("is_admin", isAdmin.ToString().ToLowerInvariant())
         };
 
-        if (user.Role == UserRole.CareerHead)
-        {
+        if (role == UserRole.CareerHead)
             claimsList.Add(new Claim(ClaimTypes.Role, "careerhead"));
-        }
-        else if (user.Role == UserRole.Coordinator)
-        {
+        else if (role == UserRole.Coordinator)
             claimsList.Add(new Claim(ClaimTypes.Role, "coordinator"));
-        }
 
         if (advisorId.HasValue && advisorId.Value > 0)
         {
@@ -347,18 +435,39 @@ public class AuthService : IAuthService
         }
 
         foreach (var perm in permissions)
-        {
             claimsList.Add(new Claim("Permission", perm));
-        }
 
         var token = new JwtSecurityToken(
             issuer: _jwtSettings.Issuer,
             audience: _jwtSettings.Audience,
             claims: claimsList,
             expires: expiresAt.UtcDateTime,
-            signingCredentials: credentials
-        );
+            signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private static string ToRoleCode(UserRole role) => role switch
+    {
+        UserRole.CareerHead => "jefecarrera",
+        UserRole.Coordinator => "coordinadora",
+        _ => role.ToString().ToLowerInvariant()
+    };
+
+    private static UserRole ResolveRoleEnum(string? code, bool isAdmin)
+    {
+        if (isAdmin) return UserRole.Admin;
+        return (code ?? "").Trim().ToLowerInvariant().Replace("_", "") switch
+        {
+            "admin" or "superadmin" => UserRole.Admin,
+            "coordinadora" or "coordinador" or "coordinator" => UserRole.Coordinator,
+            "jefecarrera" or "careerhead" => UserRole.CareerHead,
+            "advisor" or "asesor" => UserRole.Advisor,
+            "academico" or "academic" or "departmenthead" => UserRole.Academic,
+            "vinculacion" => UserRole.Vinculacion,
+            "director" => UserRole.Director,
+            "student" or "estudiante" => UserRole.Student,
+            _ => UserRole.Student
+        };
     }
 }

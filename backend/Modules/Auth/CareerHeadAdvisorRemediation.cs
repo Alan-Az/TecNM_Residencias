@@ -12,7 +12,6 @@ public static class CareerHeadAdvisorRemediation
         try
         {
             var careerHeads = await context.CareerHeads
-                .Include(ch => ch.User)
                 .Where(ch => ch.IsActive)
                 .ToListAsync();
 
@@ -22,12 +21,15 @@ public static class CareerHeadAdvisorRemediation
             int syncedCount = 0;
             foreach (var ch in careerHeads)
             {
-                var advisor = await context.Advisors.FirstOrDefaultAsync(a => a.UserId == ch.UserId);
+                var lowerEmail = ch.Email.ToLowerInvariant();
+                var advisor = await context.Advisors.FirstOrDefaultAsync(a => a.Email.ToLower() == lowerEmail);
                 if (advisor == null)
                 {
                     var newAdvisor = new Advisor
                     {
-                        UserId = ch.UserId,
+                        Email = ch.Email,
+                        LoginControlUserId = ch.LoginControlUserId,
+                        EmployeeCode = ch.EmployeeCode,
                         FullName = ch.FullName,
                         Title = ch.Title ?? "Jefe de Carrera",
                         DepartmentId = ch.CareerId > 0 ? ch.CareerId : 1,
@@ -57,7 +59,7 @@ public static class CareerHeadAdvisorRemediation
                     }
 
                     syncedCount++;
-                    logger.LogInformation("[CareerHeadAdvisorRemediation] Creado perfil dual de Asesor para Jefe de Carrera: {FullName} (UserId: {UserId})", ch.FullName, ch.UserId);
+                    logger.LogInformation("[CareerHeadAdvisorRemediation] Creado perfil dual de Asesor para Jefe de Carrera: {FullName} ({Email})", ch.FullName, ch.Email);
                 }
                 else if (!advisor.IsActive)
                 {
@@ -66,7 +68,7 @@ public static class CareerHeadAdvisorRemediation
                     context.Advisors.Update(advisor);
                     await context.SaveChangesAsync();
                     syncedCount++;
-                    logger.LogInformation("[CareerHeadAdvisorRemediation] Reactivado perfil dual de Asesor para Jefe de Carrera: {FullName} (UserId: {UserId})", ch.FullName, ch.UserId);
+                    logger.LogInformation("[CareerHeadAdvisorRemediation] Reactivado perfil dual de Asesor para Jefe de Carrera: {FullName} ({Email})", ch.FullName, ch.Email);
                 }
             }
 

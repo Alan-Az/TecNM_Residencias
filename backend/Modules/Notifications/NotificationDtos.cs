@@ -23,6 +23,7 @@ public class CreateNotificationDto
 
     // Destinatario específico para pruebas o envíos unitarios
     public long? TargetUserId { get; set; }
+    public string? TargetEmail { get; set; }
 }
 
 public class NotificationResponseDto

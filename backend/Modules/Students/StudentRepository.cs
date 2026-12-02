@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
+using TecNM.Residency.Documents;
 using TecNM.Residency.Projects;
 
 namespace TecNM.Residency.Students;
@@ -28,12 +29,14 @@ public class StudentRepository : IStudentRepository
         string? residencyStage = null,
         long? advisorId = null)
     {
-        IQueryable<Student> q = _context.Students.Include(s => s.User).Include(s => s.Advisor)
-            .Where(s => s.User == null || s.User.Role == UserRole.Student);
+        IQueryable<Student> q = _context.Students
+            .Include(s => s.Advisor)
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement);
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
-            var myAdvisorId = _context.Advisors.Where(a => a.UserId == _currentUser.UserId).Select(a => (long?)a.Id).FirstOrDefault();
+            var myAdvisorId = _context.Advisors.Where(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower()).Select(a => (long?)a.Id).FirstOrDefault();
             if (careerId.HasValue && careerId.Value > 0)
             {
                 q = q.Where(s => s.CareerId == careerId.Value);
@@ -106,7 +109,7 @@ public class StudentRepository : IStudentRepository
             q = q.Where(s => s.ControlNumber.ToLower().Contains(term)
                              || s.FirstName.ToLower().Contains(term)
                              || s.LastName.ToLower().Contains(term)
-                             || (s.User != null && s.User.Email.ToLower().Contains(term)));
+                             || s.Email.ToLower().Contains(term));
         }
 
         var sortBy = query.SortBy;
@@ -122,8 +125,8 @@ public class StudentRepository : IStudentRepository
         if (string.Equals(sortBy, "Email", StringComparison.OrdinalIgnoreCase))
         {
             q = isDesc
-                ? q.OrderByDescending(s => s.User != null ? s.User.Email : "")
-                : q.OrderBy(s => s.User != null ? s.User.Email : "");
+                ? q.OrderByDescending(s => s.Email)
+                : q.OrderBy(s => s.Email);
             return await q.ToPaginatedAsync(query.PageNumber, query.PageSize);
         }
         if (string.Equals(sortBy, "AdvisorName", StringComparison.OrdinalIgnoreCase))
@@ -196,12 +199,14 @@ public class StudentRepository : IStudentRepository
         string? residencyStage = null,
         long? advisorId = null)
     {
-        IQueryable<Student> q = _context.Students.Include(s => s.User).AsNoTracking()
-            .Where(s => s.User == null || s.User.Role == UserRole.Student);
+        IQueryable<Student> q = _context.Students
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .AsNoTracking();
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
-            var myAdvisorId = _context.Advisors.Where(a => a.UserId == _currentUser.UserId).Select(a => (long?)a.Id).FirstOrDefault();
+            var myAdvisorId = _context.Advisors.Where(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower()).Select(a => (long?)a.Id).FirstOrDefault();
             if (careerId.HasValue && careerId.Value > 0)
             {
                 q = q.Where(s => s.CareerId == careerId.Value);
@@ -270,7 +275,7 @@ public class StudentRepository : IStudentRepository
             q = q.Where(s => s.ControlNumber.ToLower().Contains(term)
                              || s.FirstName.ToLower().Contains(term)
                              || s.LastName.ToLower().Contains(term)
-                             || (s.User != null && s.User.Email.ToLower().Contains(term)));
+                             || s.Email.ToLower().Contains(term));
         }
 
         q = q.ApplySort(sortBy, sortDir,
@@ -372,9 +377,7 @@ public class StudentRepository : IStudentRepository
     public async Task<List<Student>> GetOptionsAsync()
     {
         IQueryable<Student> q = _context.Students
-            .Include(s => s.User)
-            .AsNoTracking()
-            .Where(s => s.User == null || s.User.Role == UserRole.Student);
+            .AsNoTracking();
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
@@ -394,14 +397,16 @@ public class StudentRepository : IStudentRepository
     public async Task<Student?> GetByIdAsync(long id)
     {
         var student = await _context.Students
-            .Include(s => s.User)
             .Include(s => s.Advisor)
-            .FirstOrDefaultAsync(s => s.Id == id && (s.User == null || s.User.Role == UserRole.Student));
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .FirstOrDefaultAsync(s => s.Id == id);
 
         if (student != null && _currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue && student.CareerId != _currentUser.CareerId.Value)
         {
-            var isMyAdvised = (student.AdvisorId.HasValue && _context.Advisors.Any(a => a.UserId == _currentUser.UserId && a.Id == student.AdvisorId.Value))
-                || _context.Projects.Any(p => p.StudentId == student.Id && p.IsActive && _context.Advisors.Any(a => a.UserId == _currentUser.UserId && a.Id == p.AdvisorId));
+            var myEmail = (_currentUser.Email ?? "").ToLowerInvariant();
+            var isMyAdvised = (student.AdvisorId.HasValue && _context.Advisors.Any(a => a.Email.ToLower() == myEmail && a.Id == student.AdvisorId.Value))
+                || _context.Projects.Any(p => p.StudentId == student.Id && p.IsActive && _context.Advisors.Any(a => a.Email.ToLower() == myEmail && a.Id == p.AdvisorId));
             if (!isMyAdvised)
                 return null;
         }
@@ -416,13 +421,15 @@ public class StudentRepository : IStudentRepository
     {
         var clean = (controlNumber ?? "").Trim().ToUpperInvariant();
         var student = await _context.Students
-            .Include(s => s.User)
-            .FirstOrDefaultAsync(s => s.ControlNumber.ToUpper() == clean && (s.User == null || s.User.Role == UserRole.Student));
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .FirstOrDefaultAsync(s => s.ControlNumber.ToUpper() == clean);
 
         if (student != null && _currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue && student.CareerId != _currentUser.CareerId.Value)
         {
-            var isMyAdvised = (student.AdvisorId.HasValue && _context.Advisors.Any(a => a.UserId == _currentUser.UserId && a.Id == student.AdvisorId.Value))
-                || _context.Projects.Any(p => p.StudentId == student.Id && p.IsActive && _context.Advisors.Any(a => a.UserId == _currentUser.UserId && a.Id == p.AdvisorId));
+            var myEmail = (_currentUser.Email ?? "").ToLowerInvariant();
+            var isMyAdvised = (student.AdvisorId.HasValue && _context.Advisors.Any(a => a.Email.ToLower() == myEmail && a.Id == student.AdvisorId.Value))
+                || _context.Projects.Any(p => p.StudentId == student.Id && p.IsActive && _context.Advisors.Any(a => a.Email.ToLower() == myEmail && a.Id == p.AdvisorId));
             if (!isMyAdvised)
                 return null;
         }
@@ -433,17 +440,20 @@ public class StudentRepository : IStudentRepository
         return student;
     }
 
-    public async Task<Student?> GetByUserIdAsync(long userId)
+    public async Task<Student?> GetByEmailAsync(string email)
     {
+        var clean = (email ?? "").Trim().ToLowerInvariant();
         var student = await _context.Students
-            .Include(s => s.User)
             .Include(s => s.Advisor)
-            .FirstOrDefaultAsync(s => s.UserId == userId && (s.User == null || s.User.Role == UserRole.Student));
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .FirstOrDefaultAsync(s => s.Email.ToLower() == clean);
 
         if (student != null && _currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue && student.CareerId != _currentUser.CareerId.Value)
         {
-            var isMyAdvised = (student.AdvisorId.HasValue && _context.Advisors.Any(a => a.UserId == _currentUser.UserId && a.Id == student.AdvisorId.Value))
-                || _context.Projects.Any(p => p.StudentId == student.Id && p.IsActive && _context.Advisors.Any(a => a.UserId == _currentUser.UserId && a.Id == p.AdvisorId));
+            var myEmail = (_currentUser.Email ?? "").ToLowerInvariant();
+            var isMyAdvised = (student.AdvisorId.HasValue && _context.Advisors.Any(a => a.Email.ToLower() == myEmail && a.Id == student.AdvisorId.Value))
+                || _context.Projects.Any(p => p.StudentId == student.Id && p.IsActive && _context.Advisors.Any(a => a.Email.ToLower() == myEmail && a.Id == p.AdvisorId));
             if (!isMyAdvised)
                 return null;
         }
@@ -493,6 +503,162 @@ public class StudentRepository : IStudentRepository
         return await _context.StudentBlocks
             .Where(b => b.StudentId == studentId)
             .OrderByDescending(b => b.BlockedAt)
+            .ToListAsync();
+    }
+
+    public async Task<Student?> GetActiveWithRequirementsByIdAsync(long studentId, CancellationToken ct = default)
+    {
+        return await _context.Students
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .FirstOrDefaultAsync(s => s.Id == studentId && s.IsActive, ct);
+    }
+
+    public async Task<List<EligibilityRequirement>> GetActiveEligibilityRequirementsAsync(CancellationToken ct = default)
+    {
+        return await _context.EligibilityRequirements
+            .Where(r => r.IsActive)
+            .ToListAsync(ct);
+    }
+
+    public void AddRequirementStatus(StudentRequirementStatus status)
+    {
+        _context.StudentRequirementStatuses.Add(status);
+    }
+
+    public Task SaveChangesAsync(CancellationToken ct = default)
+    {
+        return _context.SaveChangesAsync(ct);
+    }
+
+    public async Task<List<Project>> GetActiveProjectsByStudentIdsAsync(List<long> studentIds)
+    {
+        return await _context.Projects
+            .AsNoTracking()
+            .Where(p => studentIds.Contains(p.StudentId) && p.IsActive)
+            .ToListAsync();
+    }
+
+    public async Task<List<Document>> GetActiveDocumentsByProjectIdsAsync(List<long> projectIds, params string[] documentTypes)
+    {
+        return await _context.Documents
+            .AsNoTracking()
+            .Where(d => projectIds.Contains(d.ProjectId) && d.IsActive && documentTypes.Contains(d.DocumentType))
+            .OrderByDescending(d => d.Id)
+            .ToListAsync();
+    }
+
+    public async Task<Dictionary<long, string>> GetCareerNamesByIdsAsync(List<long> careerIds)
+    {
+        return await _context.Careers
+            .Where(c => careerIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.Name);
+    }
+
+    public async Task<string?> GetCareerNameByIdAsync(long careerId)
+    {
+        return await _context.Careers
+            .Where(c => c.Id == careerId)
+            .Select(c => c.Name)
+            .FirstOrDefaultAsync();
+    }
+
+    public async Task<Document?> GetFirstActiveDocumentByProjectAndTypesAsync(long projectId, params string[] documentTypes)
+    {
+        return await _context.Documents
+            .FirstOrDefaultAsync(d => d.ProjectId == projectId && d.IsActive && documentTypes.Contains(d.DocumentType));
+    }
+
+    public async Task<bool> HasActiveDocumentByProjectAndTypesAsync(long projectId, params string[] documentTypes)
+    {
+        return await _context.Documents
+            .AnyAsync(d => d.ProjectId == projectId && d.IsActive && documentTypes.Contains(d.DocumentType));
+    }
+
+    public async Task<Student?> GetByControlNumberWithRequirementsAsync(string normalizedControlNumber)
+    {
+        return await _context.Students
+            .Include(st => st.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .FirstOrDefaultAsync(st => st.ControlNumber.ToUpper() == normalizedControlNumber);
+    }
+
+    public async Task<bool> ExistsByEmailExcludingStudentAsync(string normalizedEmail, long excludeStudentId)
+    {
+        return await _context.Students
+            .AnyAsync(st => st.Email.ToLower() == normalizedEmail && st.Id != excludeStudentId);
+    }
+
+    public async Task<List<Student>> GetActiveStudentsPendingPresentationLetterAsync()
+    {
+        return await _context.Students
+            .Where(s => s.IsActive && !s.IsPresentationLetterSent)
+            .ToListAsync();
+    }
+
+    public async Task<Student?> GetActiveByIdAsync(long studentId)
+    {
+        return await _context.Students
+            .FirstOrDefaultAsync(s => s.Id == studentId && s.IsActive);
+    }
+
+    public async Task<Student?> GetActiveByEmailAsync(string normalizedEmail)
+    {
+        return await _context.Students
+            .FirstOrDefaultAsync(s => s.Email.ToLower() == normalizedEmail && s.IsActive);
+    }
+
+    public async Task<Project?> GetActiveProjectWithCompanyByStudentIdAsync(long studentId)
+    {
+        return await _context.Projects
+            .Include(p => p.Company)
+            .FirstOrDefaultAsync(p => p.StudentId == studentId && p.IsActive);
+    }
+
+    public async Task<Project?> GetLatestActiveProjectByStudentIdAsync(long studentId)
+    {
+        return await _context.Projects
+            .Where(p => p.StudentId == studentId && p.IsActive)
+            .OrderByDescending(p => p.Id)
+            .FirstOrDefaultAsync();
+    }
+
+    public async Task<List<Document>> GetActiveDocumentsByProjectIdAsync(long projectId)
+    {
+        return await _context.Documents
+            .Where(d => d.ProjectId == projectId && d.IsActive)
+            .OrderByDescending(d => d.Id)
+            .ToListAsync();
+    }
+
+    public async Task<List<EligibilityRequirement>> EnsureDefaultEligibilityRequirementsAsync()
+    {
+        var reqs = await _context.EligibilityRequirements
+            .Where(r => r.IsActive)
+            .ToListAsync();
+
+        if (reqs.Count == 0)
+        {
+            var seeds = new[]
+            {
+                new EligibilityRequirement { Code = "SOCIAL_SERVICE", Name = "Servicio Social", IsActive = true, DisplayOrder = 1 },
+                new EligibilityRequirement { Code = "COMPLEMENTARY_ACTIVITIES", Name = "Actividades Complementarias", IsActive = true, DisplayOrder = 2 },
+                new EligibilityRequirement { Code = "NO_SPECIAL_COURSES", Name = "Sin Cursos Especiales", IsActive = true, DisplayOrder = 3 },
+                new EligibilityRequirement { Code = "REQUIRED_SEMESTER", Name = "Semestre / Créditos Requeridos", IsActive = true, DisplayOrder = 4 }
+            };
+            _context.EligibilityRequirements.AddRange(seeds);
+            await _context.SaveChangesAsync();
+            reqs = seeds.ToList();
+        }
+
+        return reqs;
+    }
+
+    public async Task<List<StudentRequirementStatus>> GetRequirementStatusesByStudentIdAsync(long studentId)
+    {
+        return await _context.StudentRequirementStatuses
+            .Include(s => s.Requirement)
+            .Where(s => s.StudentId == studentId)
             .ToListAsync();
     }
 }

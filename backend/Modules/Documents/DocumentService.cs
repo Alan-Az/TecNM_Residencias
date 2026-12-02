@@ -1,5 +1,4 @@
 using System.Data;
-using Microsoft.EntityFrameworkCore;
 using MiniExcelLibs;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
@@ -18,7 +17,6 @@ public class DocumentService : IDocumentService
     private readonly ICurrentUserService _currentUser;
     private readonly IEmailQueue _emailQueue;
     private readonly IEmailTemplateService _emailTemplateService;
-    private readonly AppDbContext _context;
 
     public DocumentService(
         IDocumentRepository repository,
@@ -26,8 +24,7 @@ public class DocumentService : IDocumentService
         IStudentRepository studentRepository,
         ICurrentUserService currentUser,
         IEmailQueue emailQueue,
-        IEmailTemplateService emailTemplateService,
-        AppDbContext context)
+        IEmailTemplateService emailTemplateService)
     {
         _repository = repository;
         _projectRepository = projectRepository;
@@ -35,7 +32,6 @@ public class DocumentService : IDocumentService
         _currentUser = currentUser;
         _emailQueue = emailQueue;
         _emailTemplateService = emailTemplateService;
-        _context = context;
     }
 
     public async Task<DocumentResponseDto> UploadDocumentAsync(UploadDocumentDto dto, string uploadsRootPath)
@@ -107,9 +103,7 @@ public class DocumentService : IDocumentService
 
         // Si se está re-subiendo un avance o formato que ya existía (ej. devuelto / con observaciones),
         // desactivamos lógicamente la versión previa para mantener el mismo identificador y correlativo
-        var previousActiveDocs = await _context.Documents
-            .Where(d => d.ProjectId == dto.ProjectId && d.DocumentType.ToLower() == normalizedType && d.IsActive)
-            .ToListAsync();
+        var previousActiveDocs = await _repository.GetActiveByProjectAndTypeAsync(dto.ProjectId, normalizedType);
 
         foreach (var prev in previousActiveDocs)
         {
@@ -117,7 +111,7 @@ public class DocumentService : IDocumentService
             prev.DeletedAt = DateTime.UtcNow;
             prev.DeletedBy = _currentUser.UserId;
             prev.UpdatedAt = DateTime.UtcNow;
-            _context.Documents.Update(prev);
+            await _repository.UpdateAsync(prev);
         }
 
         bool isAdvisorUploading = _currentUser.IsInRole(UserRole.Advisor);
@@ -153,12 +147,12 @@ public class DocumentService : IDocumentService
                     if (student != null)
                     {
                         var friendlyName = GetFriendlyDocumentTypeName(document.DocumentType);
-                        await _context.Notifications.AddAsync(new Notification
+                        await _repository.AddNotificationAsync(new Notification
                         {
                             Title = "Actualización de Documento por tu Asesor",
                             Description = $"Tu asesor académico ha subido una versión corregida de tu documento '{friendlyName}'. Consúltala en tu Expediente Digital.",
-                            TargetUserId = student.UserId,
-                            SenderId = _currentUser.UserId,
+                            TargetEmail = student.Email,
+                            SenderEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx",
                             Type = "system",
                             TargetRoles = "student",
                             ExpiresAt = DateTime.UtcNow.AddMonths(3),
@@ -166,7 +160,6 @@ public class DocumentService : IDocumentService
                             CreatedAt = DateTime.UtcNow,
                             UpdatedAt = DateTime.UtcNow
                         });
-                        await _context.SaveChangesAsync();
                     }
                 }
                 catch
@@ -315,7 +308,7 @@ public class DocumentService : IDocumentService
             try
             {
                 var student = await _studentRepository.GetByIdAsync(project.StudentId);
-                if (student != null && student.User != null && !string.IsNullOrWhiteSpace(student.User.Email))
+                if (student != null && !string.IsNullOrWhiteSpace(student.Email))
                 {
                     var friendlyName = GetFriendlyDocumentTypeName(documentType);
                     var loginUrl = "http://localhost:5085/auth/login";
@@ -324,7 +317,7 @@ public class DocumentService : IDocumentService
                         friendlyName,
                         loginUrl
                     );
-                    email.ToEmail = student.User.Email;
+                    email.ToEmail = student.Email;
                     email.ToName = $"{student.FirstName} {student.LastName}".Trim();
                     _emailQueue.Enqueue(email);
                 }
@@ -432,10 +425,9 @@ private static DocumentResponseDto MapToDto(Document doc)
             var docTypeLower = documentType.Trim().ToLowerInvariant();
 
             // Documentos existentes del proyecto
-            var existingDocs = await _context.Documents
-                .Where(d => d.ProjectId == projectId && d.IsActive)
+            var existingDocs = (await _repository.GetActiveByProjectIdAsync(projectId))
                 .OrderByDescending(d => d.Id)
-                .ToListAsync();
+                .ToList();
 
             var f29 = existingDocs.FirstOrDefault(d => d.DocumentType.Equals(DocumentType.Formato29, StringComparison.OrdinalIgnoreCase));
             bool isF29Approved = f29 != null && string.Equals(f29.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase);
@@ -508,8 +500,7 @@ private static DocumentResponseDto MapToDto(Document doc)
             // Regla: El alumno debe haber completado al menos una sesión de asesoría antes de entregar formatos subsecuentes (excepto proyectos de acreditación)
             if (!isAccreditation && (docTypeLower == DocumentType.Formato29V2 || docTypeLower == DocumentType.Formato30 || (DocumentType.IsAdvanceType(docTypeLower) && DocumentType.GetAdvanceNumber(docTypeLower) >= 2)))
             {
-                var sessionCount = await _context.AdvisorySessions
-                    .CountAsync(s => s.ProjectId == projectId && s.IsActive);
+                var sessionCount = await _repository.CountActiveAdvisorySessionsAsync(projectId);
                 if (sessionCount < 1)
                 {
                     throw new InvalidOperationException("Debe contar con al menos una sesión de asesoría registrada por su asesor antes de entregar el siguiente seguimiento.");
@@ -549,8 +540,7 @@ private static DocumentResponseDto MapToDto(Document doc)
                     throw new InvalidOperationException($"Para subir el Proyecto Final es obligatorio contar con los siguientes documentos acreditados: {string.Join(", ", missing)}.");
                 }
 
-                var sessionCount = await _context.AdvisorySessions
-                    .CountAsync(s => s.ProjectId == projectId && s.IsActive);
+                var sessionCount = await _repository.CountActiveAdvisorySessionsAsync(projectId);
                 if (sessionCount < 2)
                 {
                     throw new InvalidOperationException("Debe contar con al menos 2 sesiones de asesoría registradas por su asesor antes de subir el Reporte de Proyecto Final.");
@@ -576,42 +566,19 @@ private static DocumentResponseDto MapToDto(Document doc)
             }
         }
 
-        var query = _context.Projects
-            .Include(p => p.Student)
-                .ThenInclude(s => s!.Advisor)
-            .Include(p => p.Advisor)
-            .Include(p => p.Company)
-            .Where(p => p.IsActive && p.Student != null && p.Student.IsActive)
-            .Where(p => p.ProjectType != "acreditacion_innovatec" && p.ProjectType != "acreditacion_hackatec")
-            .Where(p => p.Status != ProjectStatus.Cancelled && p.Status != ProjectStatus.Draft);
-
+        long? filterAdvisorId = null;
         if (_currentUser.Role == UserRole.Advisor)
         {
-            var adv = await _context.Advisors.FirstOrDefaultAsync(a => a.UserId == _currentUser.UserId && a.IsActive);
+            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
             if (adv != null)
             {
-                query = query.Where(p => p.AdvisorId == adv.Id || p.Student!.AdvisorId == adv.Id);
+                filterAdvisorId = adv.Id;
             }
         }
 
-        if (careerId.HasValue && careerId.Value > 0)
-        {
-            query = query.Where(p => p.Student!.CareerId == careerId.Value);
-        }
-
-        var acceptedProjectIds = await _context.Documents
-            .Where(d => d.IsActive && (d.DocumentType == DocumentType.CartaAceptacion || d.DocumentType == DocumentType.CartaAprobacion))
-            .Select(d => d.ProjectId)
-            .Distinct()
-            .ToListAsync();
-
-        var pendingProjects = await query
-            .Where(p => !acceptedProjectIds.Contains(p.Id))
-            .OrderByDescending(p => p.CreatedAt)
-            .Take(50)
-            .ToListAsync();
-
-        var careers = await _context.Careers.ToDictionaryAsync(c => c.Id, c => c.Name);
+        var acceptedProjectIds = await _repository.GetAcceptedProjectIdsAsync();
+        var pendingProjects = await _repository.GetPendingAcceptanceProjectsAsync(careerId, filterAdvisorId, acceptedProjectIds);
+        var careers = await _repository.GetCareersMapAsync();
 
         var result = pendingProjects.Select(p => new PendingAcceptanceDto
         {
@@ -652,46 +619,15 @@ private static DocumentResponseDto MapToDto(Document doc)
             }
         }
 
-        var q = _context.Projects
-            .Include(p => p.Student)
-                .ThenInclude(s => s!.Advisor)
-            .Include(p => p.Advisor)
-            .Include(p => p.Company)
-            .Where(p => p.IsActive && p.Student != null && p.Student.IsActive)
-            .Where(p => p.Status != ProjectStatus.Cancelled);
-
+        long? effectiveAdvisorId = advisorId;
         if (_currentUser.Role == UserRole.Advisor)
         {
-            var adv = await _context.Advisors.FirstOrDefaultAsync(a => a.UserId == _currentUser.UserId && a.IsActive);
+            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
             if (adv != null)
             {
-                q = q.Where(p => p.AdvisorId == adv.Id || (p.Student != null && p.Student.AdvisorId == adv.Id));
+                effectiveAdvisorId = adv.Id;
             }
         }
-        else if (advisorId.HasValue && advisorId.Value > 0)
-        {
-            q = q.Where(p => p.AdvisorId == advisorId.Value || (p.Student != null && p.Student.AdvisorId == advisorId.Value));
-        }
-
-        if (careerId.HasValue && careerId.Value > 0)
-        {
-            q = q.Where(p => p.Student!.CareerId == careerId.Value);
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim().ToLowerInvariant();
-            q = q.Where(p =>
-                p.Title.ToLower().Contains(term) ||
-                p.Student!.FirstName.ToLower().Contains(term) ||
-                p.Student!.LastName.ToLower().Contains(term) ||
-                (p.Student.LastName2 != null && p.Student.LastName2.ToLower().Contains(term)) ||
-                p.Student.ControlNumber.ToLower().Contains(term) ||
-                (p.Advisor != null && p.Advisor.FullName.ToLower().Contains(term)) ||
-                (p.Student.Advisor != null && p.Student.Advisor.FullName.ToLower().Contains(term)));
-        }
-
-        q = q.OrderByDescending(p => p.CreatedAt);
 
         var coreTypes = new[]
         {
@@ -701,16 +637,13 @@ private static DocumentResponseDto MapToDto(Document doc)
             DocumentType.Libranza
         };
 
-        var allMatchingProjects = await q.ToListAsync();
+        var allMatchingProjects = await _repository.GetProjectsForMatrixAsync(search, careerId, effectiveAdvisorId);
         var projectIds = allMatchingProjects.Select(p => p.Id).ToList();
 
-        var docs = await _context.Documents
-            .Where(d => d.IsActive && projectIds.Contains(d.ProjectId))
-            .Where(d => d.DocumentType != DocumentType.Anteproyecto && d.DocumentType != DocumentType.CartaPresentacion)
-            .ToListAsync();
+        var docs = await _repository.GetActiveDocumentsByProjectIdsForMatrixAsync(projectIds);
 
         var docsByProject = docs.GroupBy(d => d.ProjectId).ToDictionary(g => g.Key, g => g.ToList());
-        var careers = await _context.Careers.ToDictionaryAsync(c => c.Id, c => c.Name);
+        var careers = await _repository.GetCareersMapAsync();
 
         var matrixItems = new List<DocumentMatrixItemDto>();
 
@@ -883,11 +816,7 @@ private static DocumentResponseDto MapToDto(Document doc)
 
     public async Task<Result<MissingDocumentsChecklistDto>> GetMissingDocumentsChecklistAsync(long projectId)
     {
-        var project = await _context.Projects
-            .Include(p => p.Student)
-            .Include(p => p.Advisor)
-            .Include(p => p.Company)
-            .FirstOrDefaultAsync(p => p.Id == projectId && p.IsActive);
+        var project = await _repository.GetActiveProjectWithDetailsAsync(projectId);
 
         if (project == null)
             return Result<MissingDocumentsChecklistDto>.Failure("Anteproyecto no encontrado o inactivo.", 404);
@@ -897,7 +826,7 @@ private static DocumentResponseDto MapToDto(Document doc)
         // Validación estricta de alcance según roles:
         if (_currentUser.Role == UserRole.Advisor)
         {
-            var adv = await _context.Advisors.FirstOrDefaultAsync(a => a.UserId == _currentUser.UserId && a.IsActive);
+            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
             if (adv == null || resolvedAdvisorId != adv.Id)
             {
                 return Result<MissingDocumentsChecklistDto>.Failure("No autorizado: Solo puedes consultar los documentos faltantes de tus propios alumnos asesorados.", 403);
@@ -905,7 +834,7 @@ private static DocumentResponseDto MapToDto(Document doc)
         }
         else if (_currentUser.Role == UserRole.CareerHead)
         {
-            var adv = await _context.Advisors.FirstOrDefaultAsync(a => a.UserId == _currentUser.UserId && a.IsActive);
+            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
             if (adv == null || resolvedAdvisorId != adv.Id)
             {
                 return Result<MissingDocumentsChecklistDto>.Failure("Como Jefe de Carrera, esta vista de documentos faltantes de asesor solo está disponible para tus propios alumnos asesorados.", 403);
@@ -917,10 +846,9 @@ private static DocumentResponseDto MapToDto(Document doc)
         }
 
         var student = project.Student;
-        var activeDocs = await _context.Documents
-            .Where(d => d.ProjectId == projectId && d.IsActive)
+        var activeDocs = (await _repository.GetActiveByProjectIdAsync(projectId))
             .OrderByDescending(d => d.Id)
-            .ToListAsync();
+            .ToList();
 
         var isAccreditation = project.ProjectType is "acreditacion_innovatec" or "acreditacion_hackatec";
 
@@ -1016,7 +944,7 @@ private static DocumentResponseDto MapToDto(Document doc)
             }
         }
 
-        var career = student != null ? await _context.Careers.FirstOrDefaultAsync(c => c.Id == student.CareerId) : null;
+        var careerName = student != null ? await _repository.GetCareerNameByIdAsync(student.CareerId) : null;
 
         var resultDto = new MissingDocumentsChecklistDto
         {
@@ -1025,7 +953,7 @@ private static DocumentResponseDto MapToDto(Document doc)
             StudentName = $"{student?.FirstName} {student?.LastName} {student?.LastName2}".Trim(),
             StudentControlNumber = student?.ControlNumber ?? string.Empty,
             CareerId = student?.CareerId ?? 0,
-            CareerName = career?.Name ?? "Carrera",
+            CareerName = careerName ?? "Carrera",
             AdvisorId = resolvedAdvisorId,
             AdvisorName = project.Advisor?.FullName ?? student?.Advisor?.FullName,
             IsAccreditation = isAccreditation,

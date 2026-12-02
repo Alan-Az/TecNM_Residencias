@@ -36,6 +36,10 @@ artifacts/
 ## Environment & Secrets / DB
 *.env
 *.local
+*.crt
+*.key
+*.pem
+docker/nginx/certs/
 pgdata/
 uploads/
 

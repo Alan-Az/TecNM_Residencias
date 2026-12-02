@@ -5,6 +5,18 @@ services:
     image: postgres:18-alpine
     container_name: residencia-v2-db
     restart: unless-stopped
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "max_wal_senders=5"
+      - "-c"
+      - "max_replication_slots=5"
+      - "-c"
+      - "wal_keep_size=256MB"
+      - "-c"
+      - "hot_standby=on"
     environment:
       POSTGRES_DB: ${DB_NAME:-postgre_recidencias}
       POSTGRES_USER: ${DB_USER:-residency_user}
@@ -14,6 +26,8 @@ services:
     volumes:
       - postgres_v2_data:/var/lib/postgresql
       - ./docs/database/01_schema_and_essential_seeds.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./docs/database/02_views_and_triggers.sql:/docker-entrypoint-initdb.d/02-views-and-triggers.sql:ro
+      - ./docker/postgres/init-replication.sh:/docker-entrypoint-initdb.d/03-replication.sh:ro
     networks:
       - tecnm_internal
     deploy:
@@ -27,7 +41,40 @@ services:
       timeout: 5s
       retries: 10
 
+  postgres_replica:
+    image: postgres:18-alpine
+    container_name: residencia-v2-db-replica
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/replica-entrypoint.sh"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-postgre_recidencias}
+      POSTGRES_USER: ${DB_USER:-residency_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      PRIMARY_HOST: postgres
+      PRIMARY_PORT: "5432"
+    ports:
+      - "127.0.0.1:${DB_REPLICA_EXTERNAL_PORT:-5440}:5432"
+    volumes:
+      - postgres_v2_replica_data:/var/lib/postgresql
+      - ./docker/postgres/replica-entrypoint.sh:/usr/local/bin/replica-entrypoint.sh:ro
+    networks:
+      - tecnm_internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 384M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-residency_user} -d ${DB_NAME:-postgre_recidencias}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
   backend:
+    image: residenciastecnm-v2-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -44,6 +91,7 @@ services:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       - Seed__Enabled=${SEED_ENABLED:-false}
       - ConnectionStrings__DefaultConnection=Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      - ConnectionStrings__ReadReplicaConnection=Host=${DB_REPLICA_HOST:-postgres_replica};Port=${DB_REPLICA_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
       - Jwt__Secret=${JWT_SECRET:?Configura JWT_SECRET en .env}
       - Jwt__Issuer=${JWT_ISSUER:-TecNM_Residency_System}
       - Jwt__Audience=${JWT_AUDIENCE:-TecNM_Residency_Users}
@@ -71,6 +119,55 @@ services:
         limits:
           cpus: "1.5"
           memory: 768M
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5185 && printf 'GET /api/v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  backend-2:
+    image: residenciastecnm-v2-backend:latest
+    pull_policy: if_not_present
+    container_name: residencia-v2-backend-2
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${BACKEND_2_PORT:-5186}:5185"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      - Seed__Enabled=false
+      - ConnectionStrings__DefaultConnection=Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      - ConnectionStrings__ReadReplicaConnection=Host=${DB_REPLICA_HOST:-postgres_replica};Port=${DB_REPLICA_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      - Jwt__Secret=${JWT_SECRET:?Configura JWT_SECRET en .env}
+      - Jwt__Issuer=${JWT_ISSUER:-TecNM_Residency_System}
+      - Jwt__Audience=${JWT_AUDIENCE:-TecNM_Residency_Users}
+      - LoginControl__AuthorizeUrl=${LOGIN_CONTROL_AUTHORIZE_URL:-https://localhost:5175/api/modules/authorize}
+      - LoginControl__ExchangeUrl=${LOGIN_CONTROL_EXCHANGE_URL:-https://host.docker.internal:7001/api/modules/exchange}
+      - LoginControl__ModuleId=${LOGIN_CONTROL_MODULE_ID:-}
+      - LoginControl__ApiKey=${LOGIN_CONTROL_API_KEY:-}
+      - LoginControl__CertificateSha256=${LOGIN_CONTROL_CERTIFICATE_SHA256:-}
+      - Uploads__Path=uploads
+    volumes:
+      - ./backend/uploads:/app/uploads
+    networks:
+      - tecnm_internal
+      - tecnm_public
+    depends_on:
+      backend:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 768M
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5185 && printf 'GET /api/v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
   frontend:
     build:
@@ -99,13 +196,16 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PROXY_PORT:-8080}:80"
+      - "127.0.0.1:${PROXY_TLS_PORT:-8443}:443"
     volumes:
       - ./docker/nginx/reverse-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/nginx/certs:/etc/nginx/certs:ro
     networks:
       - tecnm_public
     depends_on:
       - frontend
       - backend
+      - backend-2
     deploy:
       resources:
         limits:
@@ -121,3 +221,4 @@ networks:
 
 volumes:
   postgres_v2_data:
+  postgres_v2_replica_data:

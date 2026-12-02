@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
 using TecNM.Residency.Projects;
+using TecNM.Residency.Students;
 
 namespace TecNM.Residency.Evaluations;
 
@@ -45,7 +46,6 @@ public class EvaluationRepository : IEvaluationRepository
         return await _context.Evaluations
             .Include(e => e.Project)
                 .ThenInclude(p => p!.Student)
-                .ThenInclude(s => s!.User)
             .FirstOrDefaultAsync(e => e.Id == id);
     }
 
@@ -69,7 +69,6 @@ public class EvaluationRepository : IEvaluationRepository
         var q = _context.Evaluations
             .Include(e => e.Project)
                 .ThenInclude(p => p!.Student)
-                .ThenInclude(s => s!.User)
             .Where(e => e.ProjectId == projectId && e.IsActive);
 
         q = q.ApplySort(query.SortBy, query.SortDir,
@@ -91,7 +90,6 @@ public class EvaluationRepository : IEvaluationRepository
         var session = await _context.AdvisorySessions
             .Include(s => s.Project)
                 .ThenInclude(p => p!.Student)
-                .ThenInclude(s => s!.User)
             .Include(s => s.Advisor)
             .FirstOrDefaultAsync(s => s.Id == id);
 
@@ -132,7 +130,6 @@ public class EvaluationRepository : IEvaluationRepository
         IQueryable<AdvisorySession> q = _context.AdvisorySessions
             .Include(s => s.Project)
                 .ThenInclude(p => p!.Student)
-                .ThenInclude(s => s!.User)
             .Include(s => s.Advisor)
             .Where(s => s.ProjectId == projectId);
 
@@ -185,7 +182,6 @@ public class EvaluationRepository : IEvaluationRepository
         IQueryable<AdvisorySession> q = _context.AdvisorySessions
             .Include(s => s.Project)
                 .ThenInclude(p => p!.Student)
-                .ThenInclude(s => s!.User)
             .Include(s => s.Advisor);
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
@@ -240,7 +236,6 @@ public class EvaluationRepository : IEvaluationRepository
         IQueryable<AdvisorySession> q = _context.AdvisorySessions
             .Include(s => s.Project)
                 .ThenInclude(p => p!.Student)
-                .ThenInclude(s => s!.User)
             .Include(s => s.Advisor)
             .AsNoTracking();
 
@@ -278,11 +273,9 @@ public class EvaluationRepository : IEvaluationRepository
         IQueryable<AdvisorySession> q = _context.AdvisorySessions
             .Include(s => s.Project)
                 .ThenInclude(p => p!.Student)
-                    .ThenInclude(st => st!.User)
             .Include(s => s.Project)
                 .ThenInclude(p => p!.Company)
-            .Include(s => s.Advisor)
-                .ThenInclude(a => a!.User);
+            .Include(s => s.Advisor);
 
         // RBAC: Jefe de Carrera sólo puede consultar de su carrera
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
@@ -419,7 +412,6 @@ public class EvaluationRepository : IEvaluationRepository
 
         // Asesores relevantes
         var advisorsQuery = _context.Advisors
-            .Include(a => a.User)
             .Where(a => a.IsActive && (advisorIdsWithStudents.Contains(a.Id) || (!effectiveCareerId.HasValue && a.DepartmentId > 0)));
 
         var advisors = await advisorsQuery.ToListAsync();
@@ -622,7 +614,7 @@ public class EvaluationRepository : IEvaluationRepository
                 AdvisorId = adv.Id,
                 AdvisorName = adv.FullName,
                 AdvisorTitle = adv.Title,
-                AdvisorEmail = adv.User?.Email,
+                AdvisorEmail = adv.Email,
                 DepartmentId = adv.DepartmentId,
                 DepartmentName = deptName,
                 TotalAssignedResidents = totalResidents,
@@ -691,5 +683,11 @@ public class EvaluationRepository : IEvaluationRepository
         _context.AdvisorySessions.Update(session);
         await _context.SaveChangesAsync();
         return true;
+    }
+
+    public async Task<Student?> GetStudentByIdAsync(long studentId)
+    {
+        return await _context.Students
+            .FirstOrDefaultAsync(st => st.Id == studentId);
     }
 }

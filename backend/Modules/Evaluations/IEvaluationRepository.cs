@@ -1,4 +1,5 @@
 using TecNM.Residency.Common;
+using TecNM.Residency.Students;
 
 namespace TecNM.Residency.Evaluations;
 
@@ -18,4 +19,5 @@ public interface IEvaluationRepository
     Task<PaginatedResult<AdvisorySession>> GetAdvisoryTimelinePagedAsync(AdvisoryTimelineQuery query);
     Task<AdvisoryTimelineSummaryDto> GetAdvisorsHealthStatusAsync(long? careerId);
     Task<bool> SaveSupervisionNoteAsync(long id, string? notes, long supervisorId);
+    Task<Student?> GetStudentByIdAsync(long studentId);
 }

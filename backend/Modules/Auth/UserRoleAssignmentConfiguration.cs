@@ -15,9 +15,17 @@ public class UserRoleAssignmentConfiguration : IEntityTypeConfiguration<UserRole
             .HasColumnName("id")
             .ValueGeneratedOnAdd();
 
-        builder.Property(ur => ur.UserId)
-            .HasColumnName("user_id")
+        builder.Property(ur => ur.Email)
+            .HasColumnName("email")
+            .HasMaxLength(150)
             .IsRequired();
+
+        builder.Property(ur => ur.LoginControlUserId)
+            .HasColumnName("login_control_user_id");
+
+        builder.Property(ur => ur.IsAdmin)
+            .HasColumnName("is_admin")
+            .HasDefaultValue(false);
 
         builder.Property(ur => ur.RoleId)
             .HasColumnName("role_id")
@@ -34,16 +42,13 @@ public class UserRoleAssignmentConfiguration : IEntityTypeConfiguration<UserRole
         builder.Property(ur => ur.UpdatedAt).HasColumnName("updated_at");
         builder.Property(ur => ur.DeletedAt).HasColumnName("deleted_at");
 
-        builder.HasOne(ur => ur.User)
-            .WithMany(u => u.UserRoles)
-            .HasForeignKey(ur => ur.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
-
         builder.HasOne(ur => ur.Role)
             .WithMany(r => r.UserRoles)
             .HasForeignKey(ur => ur.RoleId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasIndex(ur => new { ur.UserId, ur.RoleId }).IsUnique();
+        builder.HasIndex(ur => new { ur.Email, ur.RoleId }).IsUnique();
+        builder.HasIndex(ur => ur.Email);
+        builder.HasIndex(ur => ur.LoginControlUserId);
     }
 }

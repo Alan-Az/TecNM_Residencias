@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
 
@@ -8,6 +9,12 @@ public class ReportGeneratorService : IReportGeneratorService
 {
     private readonly AppDbContext _context;
     private readonly ICurrentUserService _currentUser;
+
+    [ActivatorUtilitiesConstructor]
+    public ReportGeneratorService(AppReadDbContext context, ICurrentUserService currentUser)
+        : this((AppDbContext)context, currentUser)
+    {
+    }
 
     public ReportGeneratorService(AppDbContext context, ICurrentUserService currentUser)
     {
@@ -19,7 +26,6 @@ public class ReportGeneratorService : IReportGeneratorService
     {
         var projectsQuery = _context.Projects
             .Include(p => p.Student)
-                .ThenInclude(s => s!.User)
             .Include(p => p.Advisor)
             .Where(p => p.IsActive);
 

@@ -227,7 +227,7 @@ function Start-BackendInMode {
         Write-Host "[Backend] Iniciando Backend .NET local -> 127.0.0.1:$DbPort ($DbMode)..." -ForegroundColor Yellow
         $env:ConnectionStrings__DefaultConnection = "Host=127.0.0.1;Port=$DbPort;Database=$DbName;Username=$DbUser;Password=$DbPass"
         $env:Jwt__Secret = $EnvConfig["JWT_SECRET"]
-        $p = Start-Process -FilePath "dotnet" -ArgumentList "run --project `"$ScriptDir\RTecNM_V2_Backend\TecNM.Residency.csproj`" --launch-profile http" -PassThru
+        $p = Start-Process -FilePath "dotnet" -ArgumentList "run --project `"$ScriptDir\backend\TecNM.Residency.csproj`" --launch-profile http" -PassThru
         $p.Id | Out-File (Join-Path $RunDir "backend.pid")
     }
 }
@@ -242,7 +242,7 @@ function Start-FrontendInMode {
         Ensure-Dependency "node" "Node.js" "OpenJS.NodeJS.LTS"
         Stop-LocalPid (Join-Path $RunDir "frontend.pid") "Frontend"
         $pkg = if (Get-Command "pnpm" -ErrorAction SilentlyContinue) { "pnpm" } else { "npm" }
-        $feDir = Join-Path $ScriptDir "RTecNM_V2_Frontend"
+        $feDir = Join-Path $ScriptDir "frontend"
         Write-Host "[Frontend] Iniciando Frontend local en nueva ventana..." -ForegroundColor Yellow
         $cmd = if ($pkg -eq "pnpm") { "pnpm dev" } else { "npm run dev" }
         $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/c cd /d `"$feDir`" && $cmd" -PassThru

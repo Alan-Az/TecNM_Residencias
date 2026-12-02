@@ -222,7 +222,7 @@ start_backend_in_mode() {
         DOTNET_ROLL_FORWARD=Major \
         ConnectionStrings__DefaultConnection="Host=127.0.0.1;Port=${DB_EXTERNAL_PORT};Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASSWORD}" \
         Jwt__Secret="$JWT_SECRET" \
-        nohup dotnet run --project "$SCRIPT_DIR/RTecNM_V2_Backend/TecNM.Residency.csproj" --launch-profile http \
+        nohup dotnet run --project "$SCRIPT_DIR/backend/TecNM.Residency.csproj" --launch-profile http \
             > "$PID_DIR/backend.log" 2>&1 &
         echo $! > "$PID_DIR/backend.pid"
         echo -e "   ${GREEN}✅ Backend local iniciado (PID $(cat "$PID_DIR/backend.pid"), log: .run/backend.log).${NC}"
@@ -246,8 +246,11 @@ start_frontend_in_mode() {
             if command -v npm >/dev/null 2>&1; then pkg="npm"; else ensure_dependency "pnpm" "pnpm" "pnpm"; fi
         fi
         (
-            cd "$SCRIPT_DIR/RTecNM_V2_Frontend"
+            cd "$SCRIPT_DIR/frontend"
             [ ! -d "node_modules" ] && $pkg install
+            if [ -d "$SCRIPT_DIR/tests/frontend" ] && [ ! -d "$SCRIPT_DIR/tests/frontend/node_modules" ]; then
+                (cd "$SCRIPT_DIR/tests/frontend" && $pkg install)
+            fi
             if [ "$pkg" = "pnpm" ]; then
                 nohup pnpm dev > "$PID_DIR/frontend.log" 2>&1 &
             else

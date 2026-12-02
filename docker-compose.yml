@@ -29,7 +29,7 @@ services:
 
   backend:
     build:
-      context: ./RTecNM_V2_Backend
+      context: ./backend
       dockerfile: Dockerfile
       network: host
       pull: false
@@ -62,7 +62,7 @@ services:
       - SmtpSettings__EnableSsl=${SMTP_ENABLE_SSL:-true}
       - SmtpSettings__UseMockInDev=${SMTP_USE_MOCK:-true}
     volumes:
-      - ./RTecNM_V2_Backend/uploads:/app/uploads
+      - ./backend/uploads:/app/uploads
     networks:
       - tecnm_internal
       - tecnm_public
@@ -74,7 +74,7 @@ services:
 
   frontend:
     build:
-      context: ./RTecNM_V2_Frontend
+      context: ./frontend
       dockerfile: Dockerfile
       network: host
       pull: false

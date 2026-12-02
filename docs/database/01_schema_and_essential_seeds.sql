@@ -42,7 +42,6 @@ CREATE TABLE users (
     role VARCHAR(50) NOT NULL,
     is_admin BOOLEAN NOT NULL DEFAULT FALSE,
     avatar_path VARCHAR(255) NULL,
-    phone VARCHAR(30) NULL,
     first_name VARCHAR(100) NULL,
     last_name VARCHAR(100) NULL,
     last_name_2 VARCHAR(100) NULL,
@@ -188,9 +187,6 @@ CREATE TABLE students (
     first_name VARCHAR(100) NOT NULL,
     last_name_1 VARCHAR(100) NOT NULL,
     last_name_2 VARCHAR(100) NULL,
-    curp VARCHAR(20) NULL,
-    gender VARCHAR(20) NULL,
-    phone VARCHAR(30) NULL,
     career_id BIGINT NOT NULL,
     academic_period_id INT NULL,
     advisor_id BIGINT NULL,
@@ -257,7 +253,6 @@ CREATE TABLE advisors (
     advisor_type TEXT NOT NULL DEFAULT 'Internal',
     full_name VARCHAR(200) NOT NULL,
     title VARCHAR(100) NULL,
-    phone VARCHAR(30) NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
     display_order INT NOT NULL DEFAULT 0,
@@ -281,7 +276,6 @@ CREATE TABLE career_heads (
     career_id BIGINT NOT NULL,
     full_name VARCHAR(150) NOT NULL,
     title VARCHAR(50) NULL,
-    phone VARCHAR(20) NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
     display_order INT NOT NULL DEFAULT 0,
@@ -569,7 +563,6 @@ SELECT
     s.control_number AS control_number,
     CONCAT(s.first_name, ' ', s.last_name_1, COALESCE(' ' || s.last_name_2, '')) AS full_name,
     COALESCE(u.email, '') AS email,
-    COALESCE(s.curp, '') AS curp,
     s.career_id AS career_id,
     s.is_active AS is_active
 FROM students s
@@ -584,7 +577,6 @@ SELECT
     a.advisor_type::text AS advisor_type,
     a.department_id AS department_id,
     COALESCE(u.email, '') AS email,
-    COALESCE(a.phone, '') AS phone,
     (SELECT COUNT(*)::int FROM students s WHERE s.advisor_id = a.id AND s.is_active = true) AS assigned_students_count,
     a.is_active AS is_active
 FROM advisors a

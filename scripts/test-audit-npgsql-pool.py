@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='residencias-audit-npgsql-') as tmpdir:
         res = subprocess.run(
             [
                 'dotnet', 'test',
-                str(root / 'RTecNM_V2_Backend.Tests/RTecNM_V2_Backend.Tests.csproj'),
+                str(root / 'tests/backend/tests/backend.csproj'),
                 '--no-restore',
                 '--filter', 'AuditSessionInterceptorTests',
             ],

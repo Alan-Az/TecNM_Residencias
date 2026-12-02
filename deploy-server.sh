@@ -114,9 +114,9 @@ fi
 
 # 3. Asegurar estructura de directorios persistentes
 echo -e "\n${CYAN}3. Preparando volúmenes y directorios de almacenamiento...${NC}"
-mkdir -p RTecNM_V2_Backend/uploads/documents
-mkdir -p RTecNM_V2_Backend/uploads/templates/excel
-chmod -R 775 RTecNM_V2_Backend/uploads 2>/dev/null || true
+mkdir -p backend/uploads/documents
+mkdir -p backend/uploads/templates/excel
+chmod -R 775 backend/uploads 2>/dev/null || true
 echo -e "   ${GREEN}✅ Carpetas de archivos subidos configuradas.${NC}"
 
 # 4. Construcción e inicio con Docker Compose

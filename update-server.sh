@@ -101,7 +101,7 @@ fi
 if [ "$SKIP_PROMPT" = false ] && [ -t 0 ]; then
     echo -e "\n${CYAN}📋 Resumen de la Actualización:${NC}"
     echo -e "   🐘 Base de Datos : ${GREEN}Preservada intacta${NC} (Volumen: postgres_v2_data, sin alteraciones)"
-    echo -e "   📁 Archivos Uploads: ${GREEN}Preservados intactos${NC} (./RTecNM_V2_Backend/uploads)"
+    echo -e "   📁 Archivos Uploads: ${GREEN}Preservados intactos${NC} (./backend/uploads)"
     echo -e "   ⚙️  Backend API   : Recompilación e inicio en caliente (.NET 10)"
     echo -e "   🌐 Frontend Web  : Recompilación de bundle de producción (Vue 3 + Nginx)"
     echo ""

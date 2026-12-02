@@ -446,6 +446,33 @@ action_recreate_services() {
     echo -e "${GREEN}✅ Servicios recreados correctamente.${NC}"
 }
 
+action_recreate_all_nocache() {
+    echo -e "\n${MAGENTA}${BOLD}🧹 Recrear TODO el Stack sin caché (Pull + Build --no-cache + Force Recreate)${NC}"
+    echo -e "   ${GRAY}• Descargará imágenes base actualizadas (ej. PostgreSQL 19, Nginx, .NET, Node)${NC}"
+    echo -e "   ${GRAY}• Reconstruirá Backend, Backend-2 y Frontend sin usar caché de Docker${NC}"
+    echo -e "   ${GRAY}• Recreará todos los contenedores preservando los volúmenes de datos${NC}"
+
+    if [ "$SKIP_PROMPT" != true ]; then
+        read -r -p "👉 ¿Continuar con la reconstrucción total sin caché? [s/N]: " confirm
+        [[ "$confirm" =~ ^[sS]$ ]] || { echo -e "   Operación cancelada."; return 0; }
+    fi
+
+    ensure_dependency "docker" "Docker" "docker"
+    ensure_docker_compose
+    sync_env_db_target "docker"
+
+    echo -e "\n${CYAN}[1/3] Actualizando imágenes base remotas (PostgreSQL y Proxy)...${NC}"
+    dc_cmd pull postgres postgres_replica proxy
+
+    echo -e "\n${CYAN}[2/3] Reconstruyendo servicios sin caché (--no-cache --pull)...${NC}"
+    dc_cmd build --no-cache --pull
+
+    echo -e "\n${CYAN}[3/3] Recreando todo el stack (--force-recreate --remove-orphans)...${NC}"
+    dc_cmd up -d --force-recreate --remove-orphans
+
+    echo -e "${GREEN}✅ Todo el stack fue reconstruido y recreado sin caché.${NC}"
+}
+
 action_recreate_db() {
     echo -e "\n${CYAN}${BOLD}🗄️  Recrear Base de Datos PostgreSQL${NC}"
     echo -e "   ${WHITE}1)${NC} Base de Datos Contenerizada (Docker)"
@@ -620,6 +647,7 @@ main_menu() {
         echo -e "  ${MAGENTA}5)${NC} 🔨 Recrear servicios (Rebuild sin perder datos)"
         echo -e "  ${RED}6)${NC} 🗄️  Recrear Base de Datos (Contenerizada o Local | Con o sin datos)"
         echo -e "  ${CYAN}7)${NC} 🔀 Cambiar de Base de Datos (Docker ↔ Local, con migración opcional)"
+        echo -e "  ${MAGENTA}8)${NC} 🧹 Recrear TODO sin caché (Pull + Build --no-cache + Force Recreate)"
         echo -e "  ${GRAY}0)${NC} 👋 Salir"
         echo ""
         read -r -p "👉 Opción: " opt
@@ -632,6 +660,7 @@ main_menu() {
             5) action_recreate_services ;;
             6) action_recreate_db ;;
             7) action_switch_db ;;
+            8) action_recreate_all_nocache ;;
             0)
                 echo -e "${CYAN}👋 Saliendo del panel de control.${NC}"
                 exit 0
@@ -645,8 +674,9 @@ main_menu() {
     done
 }
 
-# Permitir invocación directa con subcomando (ej. ./control.sh status)
+# Permitir invocación directa con subcomando (ej. ./control.sh status | recreate-all)
 case "${1:-}" in
     status) print_header; action_status ;;
+    recreate-all) action_recreate_all_nocache ;;
     *) main_menu ;;
 esac

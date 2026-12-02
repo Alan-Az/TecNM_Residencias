@@ -2,7 +2,7 @@ name: residenciastecnm-v2
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: residencia-v2-db
     restart: unless-stopped
     command:
@@ -42,7 +42,7 @@ services:
       retries: 10
 
   postgres_replica:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: residencia-v2-db-replica
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/replica-entrypoint.sh"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PGDATA="${PGDATA:-/var/lib/postgresql/18/docker}"
+PGDATA="${PGDATA:-/var/lib/postgresql/19/docker}"
 PRIMARY_HOST="${PRIMARY_HOST:-postgres}"
 PRIMARY_PORT="${PRIMARY_PORT:-5432}"
 REPL_USER="${POSTGRES_USER:-residency_user}"

@@ -71,116 +71,25 @@ Vite Dev Server ─►│  Host Local: Frontend Vue 3 (Puerto 5085 / Hot Reload)
                   │       │                                                     │
                   │       └──────────────────────┐                              │
                   │                              ▼                              │
-                  │                   [residencia-v2-db] (Docker - Puerto 5439) │
+                  │                   [residencia-v2-db] (Docker - red privada) │
                   └─────────────────────────────────────────────────────────────┘
 ```
 
 > [!IMPORTANT]
 > **Comparativa: Producción (3 Contenedores) vs Desarrollador (1 Contenedor DB)**
 > - **Modo Producción / Staging (3 Contenedores)**: Todos los servicios (`residencia-v2-db`, `residencia-v2-backend` y `residencia-v2-frontend`) corren dentro de la red aislada de Docker. Garantiza reproducibilidad exacta ("Write once, run anywhere"), cero dependencias instaladas en el servidor anfitrión y Proxy Reverso seguro con Nginx.
-> - **Modo Desarrollador (1 Contenedor DB)**: Se ejecuta en Docker exclusivamente la base de datos PostgreSQL (`residencia-v2-db` en puerto `5439`). El Backend .NET 10 (`dotnet run` en `:5185`) y el Frontend SPA (`pnpm dev` en `:5085`) se ejecutan directamente en el sistema operativo host.
+> - **Modo desarrollador**: el override de Compose publica PostgreSQL en loopback para un backend o cliente ejecutado en el host.
 > - **¿Por qué esta decisión?**: Evita tener que reconstruir imágenes Docker pesadas con cada pequeño cambio de código en desarrollo. Permite **Hot Reload instantáneo (Vite HMR)** en frontend, **recarga en caliente/compilación veloz** en C# .NET 10, **depuración fluida con breakpoints directos** desde la IDE (VS Code / Rider / Visual Studio) y reduce sustancialmente el consumo de recursos de CPU y memoria RAM.
 
 ---
 
-## 🚀 Guía de Inicio Rápido
+## Inicio rápido
 
-### Requisitos Previos
+Para iniciar el entorno contenerizado, prepara Docker con Compose, Python 3 y OpenSSL, y sigue la [guía de entorno local](docs/operations/local-deployment-verification.md). Abre **https://localhost:8443** para entrar mediante LoginControl.
 
-- **Node.js 20+** y gestor de paquetes (**pnpm** o **npm**) para el Frontend SPA (Vue 3 / Vite).
-- **.NET 10 SDK** para el servidor Backend Web API.
-- **Docker & Docker Compose** (para PostgreSQL 18-alpine y despliegue en contenedores).
-- **PostgreSQL 17/18** (opcional, solo si se ejecuta sin Docker).
+Compose mantiene PostgreSQL y su réplica en la red privada. Para conectar una herramienta desde el host, activa explícitamente el override de desarrollo descrito en la guía.
 
----
-
-### Opción A: Despliegue Automatizado en Producción / Servidor Ubuntu (`deploy-server.sh` — Recomendado para Servidor)
-
-Para desplegar automáticamente el stack completo en un servidor de producción (Ubuntu 24.04 LTS / Debian):
-
-```bash
-chmod +x deploy-server.sh
-./deploy-server.sh
-```
-
-El script ejecuta un flujo de despliegue completo de producción:
-1. Verificación de **Docker** y **Docker Compose v2**.
-2. Diagnóstico y liberación interactiva de los puertos `5085` (Frontend Nginx), `5185` (Backend API) y `5439` (PostgreSQL DB).
-3. Creación y asignación de permisos de almacenamiento persistente (`uploads/documents`, `uploads/templates/excel`).
-4. Compilación e inicio en segundo plano de los 3 contenedores (`docker compose up -d --build`).
-5. Verificación de salud (*Healthcheck*) automatizada en bucle hasta detectar la respuesta de la API REST.
-6. Resumen de despliegue con URLs e IP del servidor.
-
----
-
-### Opción B: Despliegue Manual en Producción / Staging (3 Contenedores)
-
-Para iniciar manualmente todos los servicios del stack encapsulados en contenedores Docker:
-
-```bash
-docker-compose up -d --build
-```
-
-Esto levantará automáticamente los 3 contenedores:
-1. **`residencia-v2-db`** (PostgreSQL 18-alpine en puerto `5439`): Inicializado con esquemas DDL, semillas esenciales (`docs/database/01_schema_and_essential_seeds.sql`) y datos demo opcionales (`docs/database/02_demo_data.sql`).
-2. **`residencia-v2-backend`** (Web API C# .NET 10 en puerto `5185`): API REST compilada en Release, conectada internamente a la BD.
-3. **`residencia-v2-frontend`** (Nginx + Vue 3 SPA en puerto `5085:80`): Servidor Web estático Nginx que sirve los assets compilados y procesa las llamadas `/api/*` mediante Reverse Proxy transparente hacia el contenedor del Backend.
-
----
-
-### Opción C: Modo Desarrollador (Scripts de Inicio Rápido — Recomendado en Dev)
-
-Se incluyen scripts automatizados para PowerShell (Windows) y Bash (Linux/macOS) que verifican requisitos, inician el contenedor de PostgreSQL en Docker y ejecutan Backend y Frontend en el host con depuración activa y puerto liberado:
-
-- **Levantar todo el Stack en Desarrollo (Base de Datos en Docker + Backend & Frontend en Host):**
-  - PowerShell: `.\start-all.ps1`
-  - Bash: `./start-all.sh`
-
-- **Levantar solo Backend (Contenedor PostgreSQL + API REST .NET 10 en Host):**
-  - PowerShell: `.\start-backend.ps1`
-  - Bash: `./start-backend.sh`
-
-- **Levantar solo Frontend SPA (Vite + Vue 3 en Host):**
-  - PowerShell: `.\start-frontend.ps1`
-  - Bash: `./start-frontend.sh`
-
----
-
-### Opción D: Ejecución Manual Paso a Paso en Desarrollo
-
-#### 1. Iniciar Base de Datos PostgreSQL (vía Docker)
-
-```bash
-docker-compose up -d postgres
-```
-*PostgreSQL escuchará en `localhost:5439` con la base de datos `postgre_recidencias`.*
-
-Para integrar alumnos con LoginControl local, registra el módulo con URL `http://localhost:8080/api/v1/auth/central/callback` cuando uses el proxy de Compose, o el puerto del frontend que utilices, y asigna los usuarios autorizados. En el `.env` de Residencias configura `LOGIN_CONTROL_MODULE_ID` y `LOGIN_CONTROL_API_KEY` con los valores entregados por LoginControl, y configura las URL indicadas en `.env.example`. El navegador usa `LOGIN_CONTROL_AUTHORIZE_URL` y el backend usa `LOGIN_CONTROL_EXCHANGE_URL`; sus valores de ejemplo corresponden a LoginControl en los puertos 5175 y 7001. Si utiliza el certificado autofirmado local, copia su huella SHA-256 a `LOGIN_CONTROL_CERTIFICATE_SHA256` con `openssl x509 -in ../TecNM_LoginControl/.docker/certs/localhost.crt -noout -fingerprint -sha256`; actualízala si se reemplaza el certificado. Sin huella se exige un certificado confiable. Recrea los backends después de modificar sus configuraciones. Los puertos Compose están limitados al equipo local; consulta [despliegue local y verificación](docs/operations/local-deployment-verification.md).
-
-Aplica primero `docs/database/migrations/20261201_login_control_identity.sql` sobre una copia respaldada. La migración conserva los datos y marca el semestre como no verificado; un administrador debe revisar los requisitos de cada alumno. El correo importado en Residencias debe coincidir con uno de los correos devueltos por LoginControl. Todo el personal y alumnado ingresa mediante LoginControl y debe tener un usuario activo con correo coincidente en Residencias. El acceso de alumnos además requiere servicio social, actividades complementarias, requisitos especiales y semestre verificado. El inicio de sesión local fue retirado.
-
-Para ejecutar también LoginControl, mantén su PostgreSQL nativo en `5432` y usa su base `tecnm_logincontrol`; el PostgreSQL de Residencias en Docker publica `5439` y usa `postgre_recidencias`. El panel de Residencias no detiene PostgreSQL nativo al iniciar Docker. Si se usa PostgreSQL nativo para ambos proyectos, configura `DB_EXTERNAL_PORT` en el `.env` de Residencias con el puerto existente (normalmente `5432`) y conserva las bases separadas. El instalador no cambia el puerto del servidor existente. No cargues los SQL de ambos proyectos en la misma base.
-
-#### 2. Iniciar Backend Web API (C# .NET 10 en Host)
-
-```bash
-cd RTecNM_V2_Backend
-dotnet restore
-dotnet build
-dotnet run
-```
-*La API REST estará escuchando en `http://localhost:5185` (Swagger/OpenAPI interactivo disponible en `http://localhost:5185/swagger`).*
-
-#### 3. Iniciar Frontend SPA (Vite + Vue 3 en Host)
-
-```bash
-cd RTecNM_V2_Frontend
-pnpm install   # O bien: npm install
-pnpm dev       # O bien: npm run dev
-```
-*El cliente web estará disponible en `http://localhost:5085` (con proxy reverso Vite configurado internamente hacia `http://localhost:5185`).*
-
----
+Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para compilar y verificar backend y frontend.
 
 ## 📁 Estructura del Proyecto
 
@@ -227,7 +136,7 @@ El backend se compone de **11 módulos funcionales**:
 #### 1. `Auth/` (Autenticación y Seguridad RBAC)
 - **Responsabilidad**: Gestión de identidad de usuarios, hashing seguro de contraseñas con `BCrypt.Net`, generación y validación de JSON Web Tokens (JWT), refresco de claims, limpieza/sincronización de perfiles según cambios de rol y control de permisos RBAC.
 - **Componentes Clave**: `AuthController`, `RoleController`, `AuthService`, `RoleService`, `AuthRepository`, `RoleRepository`, `DbSeeder`.
-- **Destacado**: `DbSeeder.cs` ejecuta automáticamente al iniciar la API la creación e inserción idempotente de los 6 roles institucionales, módulos, matriz de permisos y el usuario Super Administrador por defecto (`admin@monclova.tecnm.mx`).
+- **Inicialización**: el esquema SQL base carga los catálogos y permisos esenciales. Las migraciones se aplican fuera del proceso de la API.
 
 #### 2. `Students/` (Expedientes y Gestión Estudiantil)
 - **Responsabilidad**: Alta, edición, consulta y expediente integral del estudiante residente. Control de carreras institucionales (ISC, IIA, IME, CP, LA, IE), semestres, periodos lectivos, validación estricta del rol `student` y dictaminación del estado de elegibilidad (Elegible, No Elegible, En Proceso).
@@ -384,7 +293,7 @@ Construido con **Vue 3 (`<script setup>`)**, **Vite**, **Pinia**, **Vue Router**
 | **Estudiante** | `juan.perez@monclova.tecnm.mx` | `20680123` *(N° Control)* |
 | **Asesor Académico** | `fernando.rivera@monclova.tecnm.mx` | `Advisor2026!` |
 
-> **Nota**: Los correos deben pertenecer al dominio institucional `@monclova.tecnm.mx`. Al inicializarse el sistema mediante `DbSeeder.cs`, la base de datos se precarga automáticamente con los 6 roles, usuarios y permisos requeridos.
+> **Nota**: las cuentas de Residencias se vinculan por correo institucional con LoginControl.
 
 ---
 

@@ -1,7 +1,7 @@
 # Documentación Técnica y Justificación de la Base de Datos (`postgre_recidencias`)
 
 **Motor:** PostgreSQL (instancia nativa en SO puerto `5439` / contenedor `residencia-v2-db` puerto interno `5432`)  
-**Fuentes de definición:** `docs/database/01_schema_and_essential_seeds.sql`, `docs/database/migrations/*.sql` y `RTecNM_V2_Backend/Common/DbSeeder.cs`
+**Fuentes de definición:** `docs/database/01_schema_and_essential_seeds.sql`, `docs/database/migrations/*.sql` y `backend/Data/AppDbContext.cs`
 
 ---
 
@@ -33,7 +33,7 @@
 
 ## 2. Vistas (`VIEW`) — Por qué existen y por qué se eligieron sobre otras alternativas
 
-Las vistas se definen en `01_schema_and_essential_seeds.sql`, `03_companies_and_agreements_migration.sql` y se aseguran al arranque en `DbSeeder.EnsureSearchViewsCreatedAsync`.
+El esquema inicial y las vistas se cargan mediante `01_schema_and_essential_seeds.sql` y `02_views_and_triggers.sql`. Las actualizaciones posteriores se aplican en el orden de `migrations/current.txt`, fuera de la API.
 
 ### 2.1 Inventario y Razón de Ser de Cada Vista
 

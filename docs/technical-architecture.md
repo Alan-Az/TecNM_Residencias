@@ -56,7 +56,7 @@ flowchart TB
 - **WebSockets:** Cliente nativo SignalR JSON protocol sobre `WebSocket` en `frontend/src/services/notificationHub.js` (sin paquetes externos).
 
 ### 2.3 Contenedores e Infraestructura (`docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`)
-- **Base de datos:** `postgres:18-alpine`.
+- **Base de datos:** `postgres:19-alpine`.
 - **Proxy inverso y servidor web SPA:** `nginx:alpine`.
 - **Build backend:** `mcr.microsoft.com/dotnet/sdk:10.0` (etapa `build`) y `mcr.microsoft.com/dotnet/aspnet:10.0` (etapa `final`).
 - **Build frontend:** `node:20-alpine` (etapa `build` con `npm ci && npm run build`) y `nginx:alpine` (etapa `final`).
@@ -76,11 +76,11 @@ Definida en `docker-compose.yml` bajo el proyecto `residenciastecnm-v2`:
 
 | Servicio | Contenedor | Imagen / Build | Puerto Local (`127.0.0.1`) | Límites CPU / RAM | Redes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `postgres` | `residencia-v2-db` | `postgres:18-alpine` | `5439:5432` | `1.0` CPU / `512M` | `tecnm_internal` |
-| `postgres_replica` | `residencia-v2-db-replica` | `postgres:18-alpine` | `5440:5432` | `0.75` CPU / `384M` | `tecnm_internal` |
+| `postgres` | `residencia-v2-db` | `postgres:19-alpine` | `Privado (5432)` | `1.0` CPU / `512M` | `tecnm_internal` |
+| `postgres_replica` | `residencia-v2-db-replica` | `postgres:19-alpine` | `Privado (5432)` | `0.75` CPU / `384M` | `tecnm_internal` |
 | `backend` | `residencia-v2-backend` | `./backend/Dockerfile` | `5185:5185` | `1.5` CPU / `768M` | `tecnm_internal`, `tecnm_public` |
 | `backend-2` | `residencia-v2-backend-2` | `residenciastecnm-v2-backend:latest` | `5186:5185` | `1.5` CPU / `768M` | `tecnm_internal`, `tecnm_public` |
-| `frontend` | `residencia-v2-frontend` | `./frontend/Dockerfile` | `5085:80` | `0.5` CPU / `256M` | `tecnm_public` |
+| `frontend` | `residencia-v2-frontend` | `./frontend/Dockerfile` | `5085:443` | `0.5` CPU / `256M` | `tecnm_public` |
 | `proxy` | `residencia-v2-proxy` | `nginx:alpine` | `8080:80`, `8443:443` | `0.5` CPU / `128M` | `tecnm_public` |
 
 ### 3.2 Aislamiento de red

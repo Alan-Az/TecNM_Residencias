@@ -81,3 +81,7 @@ skill.md
 .atl/
 .run/
 backups/
+
+# Python
+__pycache__/
+*.py[cod]

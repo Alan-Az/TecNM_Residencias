@@ -3,6 +3,7 @@ using TecNM.Residency.Advisors;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
 using TecNM.Residency.Common.Notifications;
+using TecNM.Residency.Documents;
 using TecNM.Residency.Notifications;
 using TecNM.Residency.Projects;
 
@@ -541,6 +542,167 @@ public class EvaluationService : IEvaluationService
             CreatedAt = s.CreatedAt,
             UpdatedAt = s.UpdatedAt,
             IsActive = s.IsActive
+        };
+    }
+
+    public async Task<Result<ProjectDocumentEvaluationSummaryDto>> GetProjectDocumentEvaluationSummaryAsync(long projectId)
+    {
+        var project = await _context.Projects
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == projectId && p.IsActive);
+
+        if (project is null)
+            return Result<ProjectDocumentEvaluationSummaryDto>.Failure("El anteproyecto especificado no existe.", 404);
+
+        var isAccreditation = project.ProjectType is "acreditacion_innovatec" or "acreditacion_hackatec";
+
+        var activeDocs = await _context.Documents
+            .AsNoTracking()
+            .Where(d => d.ProjectId == projectId && d.IsActive)
+            .OrderBy(d => d.UploadedAt)
+            .ThenBy(d => d.Id)
+            .ToListAsync();
+
+        var gradableDocs = activeDocs
+            .Where(d => DocumentType.IsGradableType(d.DocumentType))
+            .ToList();
+
+        (string Type, string Label)[] essentialFormats = isAccreditation
+            ? Array.Empty<(string Type, string Label)>()
+            : new (string Type, string Label)[]
+            {
+                (DocumentType.Formato29, "Formato 29 (Parcial 1)"),
+                (DocumentType.Formato29V2, "Formato 29 (Parcial 2)"),
+                (DocumentType.Formato30, "Formato 30 (Evaluación Final)"),
+                (DocumentType.ProyectoFinal, "Reporte de Proyecto Final")
+            };
+
+        const int minimumAdvancesRequired = 2;
+        var missingEssentials = new List<string>();
+
+        if (!isAccreditation)
+        {
+            foreach (var (type, label) in essentialFormats)
+            {
+                var doc = gradableDocs
+                    .Where(d => string.Equals(d.DocumentType, type, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(d => d.Id)
+                    .FirstOrDefault();
+
+                if (doc is null ||
+                    !string.Equals(doc.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase) ||
+                    !doc.Score.HasValue)
+                {
+                    missingEssentials.Add(label);
+                }
+            }
+
+            var approvedGradedAdvances = gradableDocs
+                .Where(d => DocumentType.IsAdvanceType(d.DocumentType) &&
+                            string.Equals(d.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase) &&
+                            d.Score.HasValue)
+                .Select(d => d.DocumentType.ToLowerInvariant())
+                .Distinct()
+                .Count();
+
+            if (approvedGradedAdvances < minimumAdvancesRequired)
+            {
+                missingEssentials.Add($"Mínimo {minimumAdvancesRequired} avances aprobados y calificados ({approvedGradedAdvances}/{minimumAdvancesRequired})");
+            }
+        }
+
+        var essentialTypeSet = essentialFormats
+            .Select(e => e.Type.ToLowerInvariant())
+            .ToHashSet();
+
+        var items = gradableDocs.Select(d =>
+        {
+            var advNum = DocumentType.GetAdvanceNumber(d.DocumentType);
+            var isEssential = essentialTypeSet.Contains(d.DocumentType.ToLowerInvariant()) ||
+                              (advNum.HasValue && advNum.Value <= minimumAdvancesRequired);
+
+            return new EvaluatedDocumentItemDto
+            {
+                Id = d.Id,
+                DocumentType = d.DocumentType,
+                DisplayName = GetDocumentDisplayName(d.DocumentType),
+                FileName = d.FileName,
+                Status = d.Status,
+                Score = d.Score,
+                RejectionReason = d.RejectionReason,
+                IsEssential = isEssential,
+                UploadedAt = d.UploadedAt,
+                UpdatedAt = d.UpdatedAt
+            };
+        }).ToList();
+
+        var approvedAndGraded = items
+            .Where(d => string.Equals(d.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase) && d.Score.HasValue)
+            .ToList();
+
+        var totalUploadedCount = items.Count;
+        var approvedAndGradedCount = approvedAndGraded.Count;
+        var pendingEvaluationCount = totalUploadedCount - approvedAndGradedCount;
+        var meetsMinimumRequirements = missingEssentials.Count == 0;
+        var allUploadedApprovedAndGraded = totalUploadedCount > 0 && pendingEvaluationCount == 0;
+        var isFinalGradeReady = meetsMinimumRequirements && allUploadedApprovedAndGraded;
+
+        decimal? partialAverageScore = approvedAndGradedCount > 0
+            ? Math.Round(approvedAndGraded.Average(d => d.Score!.Value), 2)
+            : null;
+
+        decimal? finalCalculatedScore = isFinalGradeReady ? partialAverageScore : null;
+
+        string statusMessage;
+        if (totalUploadedCount == 0)
+        {
+            statusMessage = "El alumno aún no ha subido formatos o reportes evaluables.";
+        }
+        else if (!meetsMinimumRequirements)
+        {
+            statusMessage = $"Pendiente de requisitos mínimos aprobados y calificados: {string.Join(", ", missingEssentials)}.";
+        }
+        else if (!allUploadedApprovedAndGraded)
+        {
+            statusMessage = $"Cumple con los mínimos requeridos, pero faltan {pendingEvaluationCount} documento(s) por aprobar y calificar para generar la calificación final.";
+        }
+        else
+        {
+            statusMessage = $"Calificación final calculada sobre {totalUploadedCount} documento(s) aprobado(s) y calificado(s).";
+        }
+
+        return Result<ProjectDocumentEvaluationSummaryDto>.Success(new ProjectDocumentEvaluationSummaryDto
+        {
+            ProjectId = projectId,
+            ProjectType = project.ProjectType,
+            IsAccreditation = isAccreditation,
+            MinimumAdvancesRequired = isAccreditation ? 0 : minimumAdvancesRequired,
+            MissingEssentials = missingEssentials,
+            MeetsMinimumRequirements = meetsMinimumRequirements,
+            TotalUploadedCount = totalUploadedCount,
+            ApprovedAndGradedCount = approvedAndGradedCount,
+            PendingEvaluationCount = pendingEvaluationCount,
+            AllUploadedApprovedAndGraded = allUploadedApprovedAndGraded,
+            IsFinalGradeReady = isFinalGradeReady,
+            PartialAverageScore = partialAverageScore,
+            FinalCalculatedScore = finalCalculatedScore,
+            StatusMessage = statusMessage,
+            Documents = items
+        });
+    }
+
+    private static string GetDocumentDisplayName(string type)
+    {
+        var advNum = DocumentType.GetAdvanceNumber(type);
+        if (advNum.HasValue) return $"Avance #{advNum.Value}";
+
+        return type.ToLowerInvariant() switch
+        {
+            "formato_29" => "Formato 29 (Parcial 1)",
+            "formato_29v2" => "Formato 29 (Parcial 2)",
+            "formato_30" => "Formato 30 (Evaluación Final)",
+            "proyecto_final" => "Reporte de Proyecto Final",
+            _ => type
         };
     }
 }

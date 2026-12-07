@@ -13,6 +13,7 @@ public class Document : BaseEntity
     public string ContentType { get; set; } = "application/pdf";
     public string Status { get; set; } = DocumentStatus.Uploaded;
     public string? RejectionReason { get; set; }
+    public decimal? Score { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 
     public Project? Project { get; set; }

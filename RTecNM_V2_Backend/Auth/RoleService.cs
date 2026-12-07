@@ -642,7 +642,13 @@ public class RoleService : IRoleService
     {
         UserId = u.Id,
         Email = u.Email,
-        Role = u.Role.ToString().ToLowerInvariant(),
+        Role = u.Role switch
+        {
+            UserRole.CareerHead => "jefecarrera",
+            UserRole.Coordinator => "coordinadora",
+            UserRole.Academic => "academico",
+            _ => u.Role.ToString().ToLowerInvariant()
+        },
         IsAdmin = u.IsAdmin,
         IsActive = u.IsActive,
         IsVisible = u.IsVisible,

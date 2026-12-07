@@ -420,6 +420,7 @@ public static class DbSeeder
         }
 
         // 6. Reconciliación idempotente de asignaciones rol-usuario
+        existingUserRoles = await db.UserRoles.ToListAsync();
         var allUsers = await db.Users.Where(u => u.IsActive).ToListAsync();
 
         foreach (var user in allUsers)

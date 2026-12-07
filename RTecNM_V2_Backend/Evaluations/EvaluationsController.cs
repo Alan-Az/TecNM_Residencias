@@ -60,6 +60,20 @@ public class EvaluationsController : ControllerBase
         return Ok(result.Data);
     }
 
+    [HttpGet("project/{projectId:long}/document-summary")]
+    public async Task<IActionResult> GetDocumentEvaluationSummary(long projectId)
+    {
+        var access = await _projectService.CanAccessProjectAsync(projectId);
+        if (!access.IsSuccess)
+            return StatusCode(access.StatusCode ?? 403, new { message = access.ErrorMessage });
+
+        var result = await _evaluationService.GetProjectDocumentEvaluationSummaryAsync(projectId);
+        if (!result.IsSuccess)
+            return StatusCode(result.StatusCode ?? 400, new { message = result.ErrorMessage });
+
+        return Ok(result.Data);
+    }
+
     [HttpPost("sessions")]
     [Authorize(Roles = "admin,advisor,careerhead,jefecarrera")]
     [RequirePermission("advisories.session.record")]

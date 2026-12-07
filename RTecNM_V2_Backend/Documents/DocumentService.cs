@@ -273,10 +273,11 @@ public class DocumentService : IDocumentService
         if (DocumentType.IsAdvanceType(document.DocumentType))
         {
             var isAdvisor = _currentUser.IsInRole(UserRole.Advisor);
+            var isCareerHead = _currentUser.IsInRole(UserRole.CareerHead);
             var isAdmin = _currentUser.IsInRole(UserRole.Admin);
-            if (!isAdvisor && !isAdmin)
+            if (!isAdvisor && !isCareerHead && !isAdmin)
             {
-                throw new UnauthorizedAccessException("Los avances de residencia únicamente pueden ser calificados y validados por el Asesor asignado.");
+                throw new UnauthorizedAccessException("Los avances de residencia únicamente pueden ser calificados y validados por el Asesor asignado o Jefe de Carrera.");
             }
         }
 
@@ -285,10 +286,23 @@ public class DocumentService : IDocumentService
             document.DocumentType = dto.DocumentType.Trim().ToLowerInvariant();
         }
 
+        if (dto.Score.HasValue && (dto.Score.Value < 0 || dto.Score.Value > 100))
+        {
+            throw new ArgumentException("La calificación debe estar comprendida entre 0 y 100.");
+        }
+
         document.Status = dto.Status.ToLowerInvariant();
         document.RejectionReason = dto.Status.Equals(DocumentStatus.Rejected, StringComparison.OrdinalIgnoreCase)
             ? dto.RejectionReason
             : null;
+        if (dto.Status.Equals(DocumentStatus.Rejected, StringComparison.OrdinalIgnoreCase))
+        {
+            document.Score = null;
+        }
+        else if (dto.Score.HasValue)
+        {
+            document.Score = Math.Round(dto.Score.Value, 2);
+        }
         document.UpdatedAt = DateTime.UtcNow;
         document.UpdatedBy = _currentUser.UserId;
 
@@ -407,6 +421,7 @@ private static DocumentResponseDto MapToDto(Document doc)
                 ContentType = doc.ContentType,
                 Status = doc.Status,
                 RejectionReason = doc.RejectionReason,
+                Score = doc.Score,
                 UploadedAt = doc.UploadedAt,
                 IsActive = doc.IsActive,
                 IsVisible = doc.IsVisible,

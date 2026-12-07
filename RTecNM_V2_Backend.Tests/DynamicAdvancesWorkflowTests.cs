@@ -7,6 +7,7 @@ using TecNM.Residency.Common.Notifications;
 using TecNM.Residency.Companies;
 using TecNM.Residency.Documents;
 using TecNM.Residency.Evaluations;
+using TecNM.Residency.Notifications;
 using TecNM.Residency.Projects;
 using TecNM.Residency.Students;
 using Xunit;
@@ -386,6 +387,183 @@ public class DynamicAdvancesWorkflowTests
         Assert.Equal(95, result.Data!.Score);
         // Verificar auto-healing del campo
         Assert.Equal(advisor.Id, project.AdvisorId);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_AllowsCareerHead_ToEvaluateAdvanceDocument()
+    {
+        using var db = CreateInMemoryDbContext();
+        var doc = new Document
+        {
+            Id = 501,
+            ProjectId = 10,
+            DocumentType = DocumentType.Avance1,
+            FileName = "avance1.pdf",
+            Status = DocumentStatus.Uploaded,
+            IsActive = true
+        };
+
+        var mockDocRepo = new Mock<IDocumentRepository>();
+        mockDocRepo.Setup(r => r.GetByIdAsync(501)).ReturnsAsync(doc);
+        mockDocRepo.Setup(r => r.UpdateAsync(It.IsAny<Document>())).Returns(Task.CompletedTask);
+        mockDocRepo.Setup(r => r.SaveChangesAsync()).Returns(Task.CompletedTask);
+
+        var mockProjectRepo = new Mock<IProjectRepository>();
+        var mockStudentRepo = new Mock<IStudentRepository>();
+        var mockCurrentUser = new Mock<ICurrentUserService>();
+        mockCurrentUser.Setup(u => u.UserId).Returns(99);
+        mockCurrentUser.Setup(u => u.IsInRole(UserRole.CareerHead)).Returns(true);
+
+        var service = new DocumentService(
+            mockDocRepo.Object,
+            mockProjectRepo.Object,
+            mockStudentRepo.Object,
+            mockCurrentUser.Object,
+            new Mock<IEmailQueue>().Object,
+            new Mock<IEmailTemplateService>().Object,
+            db);
+
+        var result = await service.UpdateStatusAsync(501, new UpdateDocumentStatusDto { Status = DocumentStatus.Approved });
+
+        Assert.NotNull(result);
+        Assert.Equal(DocumentStatus.Approved, result!.Status);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_RejectsUnauthorizedRole_EvaluatingAdvanceDocument()
+    {
+        using var db = CreateInMemoryDbContext();
+        var doc = new Document
+        {
+            Id = 502,
+            ProjectId = 10,
+            DocumentType = DocumentType.Avance1,
+            FileName = "avance1.pdf",
+            Status = DocumentStatus.Uploaded,
+            IsActive = true
+        };
+
+        var mockDocRepo = new Mock<IDocumentRepository>();
+        mockDocRepo.Setup(r => r.GetByIdAsync(502)).ReturnsAsync(doc);
+
+        var mockCurrentUser = new Mock<ICurrentUserService>();
+        mockCurrentUser.Setup(u => u.IsInRole(UserRole.Student)).Returns(true);
+
+        var service = new DocumentService(
+            mockDocRepo.Object,
+            new Mock<IProjectRepository>().Object,
+            new Mock<IStudentRepository>().Object,
+            mockCurrentUser.Object,
+            new Mock<IEmailQueue>().Object,
+            new Mock<IEmailTemplateService>().Object,
+            db);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.UpdateStatusAsync(502, new UpdateDocumentStatusDto { Status = DocumentStatus.Approved }));
+    }
+
+    [Fact]
+    public async Task DocumentEvaluationSummary_CalculatesOverAll11Docs_WhenEssentialsMetAndAllApprovedGraded()
+    {
+        using var db = CreateInMemoryDbContext();
+        var project = new Project { Title = "Proyecto 11 Docs", StudentId = 1, ProjectType = "residencia", Status = ProjectStatus.Approved, IsActive = true };
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+
+        var types = new[]
+        {
+            DocumentType.Formato29, DocumentType.Formato29V2, DocumentType.Formato30, DocumentType.ProyectoFinal,
+            "avance_1", "avance_2", "avance_3", "avance_4", "avance_5", "avance_6", "avance_7"
+        };
+
+        foreach (var t in types)
+        {
+            db.Documents.Add(new Document
+            {
+                ProjectId = project.Id,
+                DocumentType = t,
+                FileName = $"{t}.pdf",
+                Status = DocumentStatus.Approved,
+                Score = 90m,
+                IsActive = true
+            });
+        }
+        await db.SaveChangesAsync();
+
+        var evalService = CreateEvaluationService(db);
+        var result = await evalService.GetProjectDocumentEvaluationSummaryAsync(project.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Data!.MeetsMinimumRequirements);
+        Assert.True(result.Data.AllUploadedApprovedAndGraded);
+        Assert.True(result.Data.IsFinalGradeReady);
+        Assert.Equal(11, result.Data.TotalUploadedCount);
+        Assert.Equal(11, result.Data.ApprovedAndGradedCount);
+        Assert.Equal(90m, result.Data.FinalCalculatedScore);
+    }
+
+    [Fact]
+    public async Task DocumentEvaluationSummary_BlocksFinalScore_WhenExtraDocumentIsPendingApprovalOrScore()
+    {
+        using var db = CreateInMemoryDbContext();
+        var project = new Project { Title = "Proyecto Pendiente", StudentId = 1, ProjectType = "residencia", Status = ProjectStatus.Approved, IsActive = true };
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+
+        var approvedTypes = new[]
+        {
+            DocumentType.Formato29, DocumentType.Formato29V2, DocumentType.Formato30, DocumentType.ProyectoFinal,
+            "avance_1", "avance_2"
+        };
+
+        foreach (var t in approvedTypes)
+        {
+            db.Documents.Add(new Document
+            {
+                ProjectId = project.Id,
+                DocumentType = t,
+                FileName = $"{t}.pdf",
+                Status = DocumentStatus.Approved,
+                Score = 95m,
+                IsActive = true
+            });
+        }
+
+        // Un avance adicional subido pero aún sin aprobar/calificar
+        db.Documents.Add(new Document
+        {
+            ProjectId = project.Id,
+            DocumentType = "avance_3",
+            FileName = "avance_3.pdf",
+            Status = DocumentStatus.Uploaded,
+            Score = null,
+            IsActive = true
+        });
+        await db.SaveChangesAsync();
+
+        var evalService = CreateEvaluationService(db);
+        var result = await evalService.GetProjectDocumentEvaluationSummaryAsync(project.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Data!.MeetsMinimumRequirements);
+        Assert.False(result.Data.AllUploadedApprovedAndGraded);
+        Assert.False(result.Data.IsFinalGradeReady);
+        Assert.Null(result.Data.FinalCalculatedScore);
+        Assert.Equal(95m, result.Data.PartialAverageScore);
+        Assert.Equal(1, result.Data.PendingEvaluationCount);
+    }
+
+    private EvaluationService CreateEvaluationService(AppDbContext db)
+    {
+        return new EvaluationService(
+            new Mock<IEvaluationRepository>().Object,
+            new Mock<ICurrentUserService>().Object,
+            new Mock<IAdvisorRepository>().Object,
+            new Mock<IProjectRepository>().Object,
+            new Mock<INotificationService>().Object,
+            new Mock<IEmailQueue>().Object,
+            new Mock<IEmailTemplateService>().Object,
+            db);
     }
 
     private DocumentService CreateDocumentService(AppDbContext db)

@@ -153,6 +153,12 @@ using (var scope = app.Services.CreateScope())
             if (!app.Environment.IsDevelopment())
                 Console.WriteLine("[Seed Warning] 'Seed:AdminPassword' no configurada; usando contraseña por defecto para el admin inicial.");
         }
+        if (dbContext.Database.IsRelational())
+        {
+            await dbContext.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE documents ADD COLUMN IF NOT EXISTS score numeric(5,2) NULL;");
+        }
+
         await DbSeeder.BootstrapSystemAsync(dbContext, adminPassword);
 
         // Remediación idempotente de acreditaciones InnovaTec completadas indebidamente

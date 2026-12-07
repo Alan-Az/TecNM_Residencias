@@ -73,4 +73,15 @@ public static class DocumentType
     }
 
     public static bool IsOmitted(string type) => OmittedTypes.Contains(type);
+
+    public static bool IsGradableType(string? type)
+    {
+        if (string.IsNullOrWhiteSpace(type)) return false;
+        var t = type.Trim().ToLowerInvariant();
+        return t == Formato29 ||
+               t == Formato29V2 ||
+               t == Formato30 ||
+               t == ProyectoFinal ||
+               IsAdvanceType(t);
+    }
 }

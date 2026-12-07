@@ -20,16 +20,19 @@ const { showAudit } = useAudit()
 const { confirm } = useConfirm()
 
 const isStudent = computed(() =>
-  authStore.hasRole('student') && !authStore.hasRole('admin', 'departmenthead', 'advisor', 'vinculacion', 'director')
+  authStore.hasRole('student') && !authStore.hasRole('admin', 'departmenthead', 'advisor', 'vinculacion', 'director', 'jefecarrera', 'careerhead')
 )
 const isAdvisor = computed(() =>
   authStore.hasRole('advisor') && !authStore.hasRole('admin', 'departmenthead')
+)
+const isCareerHead = computed(() =>
+  authStore.isCareerHead || authStore.hasRole('jefecarrera', 'careerhead')
 )
 const isStaff = computed(() =>
   authStore.hasRole('admin') || authStore.hasRole('departmenthead') || authStore.hasRole('vinculacion') || authStore.hasRole('director')
 )
 const canEvaluateDoc = computed(() =>
-  !authStore.isReadOnly && (isStaff.value || isAdvisor.value)
+  !authStore.isReadOnly && (isStaff.value || isAdvisor.value || isCareerHead.value)
 )
 
 function canEvaluateThisDoc(doc) {
@@ -37,9 +40,9 @@ function canEvaluateThisDoc(doc) {
   if (authStore.isAdmin) return true
   const docType = (doc?.documentType || '').toLowerCase()
   if (docType.startsWith('avance_')) {
-    return isAdvisor.value
+    return isAdvisor.value || isCareerHead.value
   }
-  return isStaff.value || isAdvisor.value
+  return isStaff.value || isAdvisor.value || isCareerHead.value
 }
 const canAssignAdvisor = computed(() => {
   if (authStore.isReadOnly) return false
@@ -394,7 +397,7 @@ const isProjectReadOnly = computed(() => {
 
 const canUploadDocument = computed(() => {
   if (authStore.hasRole('vinculacion')) return false
-  if (isStaff.value) return true
+  if (isStaff.value || isCareerHead.value) return true
   if (isAdvisor.value) return !!currentProject.value?.id && !isProjectReadOnly.value
   if (!currentProject.value?.id) return false
   // Los estudiantes con InnovaTecNM pueden seguir subiendo diplomas/evidencias libremente
@@ -408,6 +411,11 @@ const canUploadDocument = computed(() => {
 function isAdvanceDoc(doc) {
   const t = (doc?.documentType || '').toLowerCase()
   return t.startsWith('avance_') || t === 'proyecto_final'
+}
+
+function isGradableDocType(type) {
+  const t = (type || '').toLowerCase()
+  return ['formato_29', 'formato_29v2', 'formato_30', 'proyecto_final'].includes(t) || t.startsWith('avance_')
 }
 
 // Paginación y Filtros
@@ -445,8 +453,10 @@ const statusForm = ref({
   id: null,
   typeLabel: '',
   fileName: '',
+  documentType: '',
   status: 'approved',
   rejectionReason: '',
+  score: null,
 })
 
 const rawDocumentTypeLabels = {
@@ -1141,6 +1151,7 @@ async function openStatusModal(doc) {
     documentType: (doc.documentType || '').toLowerCase(),
     status: doc.status || 'approved',
     rejectionReason: doc.rejectionReason || '',
+    score: doc.score ?? null,
   }
   isStatusModalOpen.value = true
   if (previewObjectUrl.value) {
@@ -1199,12 +1210,23 @@ async function handleSaveStatus() {
     }
   }
 
+  const needsScore = statusForm.value.status === 'approved' && isGradableDocType(statusForm.value.documentType)
+  let parsedScore = null
+  if (needsScore) {
+    parsedScore = parseFloat(statusForm.value.score)
+    if (isNaN(parsedScore) || parsedScore < 0 || parsedScore > 100) {
+      showAlert('Para aprobar este formato o reporte debes ingresar una calificación válida entre 0 y 100.', 'warning')
+      return
+    }
+  }
+
   isSubmitting.value = true
   try {
     const payload = {
       status: statusForm.value.status,
       rejectionReason: statusForm.value.rejectionReason.trim(),
       documentType: statusForm.value.documentType,
+      ...(needsScore ? { score: parsedScore } : {}),
     }
     await apiClient.patch(`/v1/documents/${statusForm.value.id}/status`, payload)
 
@@ -1983,6 +2005,12 @@ onMounted(() => {
                 <td>
                   <TecnmBadge :status="doc.status" />
                   <div
+                    v-if="doc.score !== null && doc.score !== undefined"
+                    style="margin-top: 0.3rem; font-size: 0.8rem; font-weight: 600; color: #166534; background: #dcfce7; display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px;"
+                  >
+                    Calificación: {{ doc.score }} / 100
+                  </div>
+                  <div
                     v-if="doc.rejectionReason"
                     style="margin-top: 0.35rem; font-size: 0.8rem; color: #b91c1c; background: #fef2f2; padding: 0.25rem 0.5rem; border-radius: 4px; border-left: 3px solid #dc2626;"
                   >
@@ -2034,7 +2062,7 @@ onMounted(() => {
                       📄 Convertir a Carta
                     </button>
                     <button
-                      v-if="isAdvisor && isAdvanceDoc(doc) && !isProjectReadOnly"
+                      v-if="(isAdvisor || isCareerHead) && isAdvanceDoc(doc) && !isProjectReadOnly"
                       type="button"
                       class="tecnm-btn tecnm-btn-secondary tecnm-btn-sm"
                       title="Subir actualización o corrección editada de este archivo"
@@ -2051,7 +2079,7 @@ onMounted(() => {
                       Auditoría
                     </button>
                     <button
-                      v-if="(isStaff || (isAdvisor && isAdvanceDoc(doc))) && !authStore.hasRole('vinculacion')"
+                      v-if="(isStaff || ((isAdvisor || isCareerHead) && isAdvanceDoc(doc))) && !authStore.hasRole('vinculacion')"
                       type="button"
                       class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
                       @click="handleDeleteDocument(doc)"
@@ -2542,6 +2570,25 @@ onMounted(() => {
               <option value="rejected">Rechazado</option>
               <option value="under_review">En Revisión</option>
             </select>
+          </div>
+
+          <div
+            v-if="statusForm.status === 'approved' && isGradableDocType(statusForm.documentType)"
+            id="docScoreGroup"
+            class="tecnm-form-group"
+          >
+            <label for="docScoreInput" class="tecnm-label">Calificación del Documento (0 - 100) *</label>
+            <input
+              id="docScoreInput"
+              v-model.number="statusForm.score"
+              type="number"
+              min="0"
+              max="100"
+              step="0.1"
+              class="tecnm-form-control"
+              placeholder="Ej. 95"
+              required
+            />
           </div>
 
           <div

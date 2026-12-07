@@ -25,6 +25,8 @@ const isStaff = computed(() =>
 
 const currentProject = ref(null)
 const evaluations = ref([])
+const documentSummary = ref(null)
+const isSummaryLoading = ref(false)
 const isLoading = ref(false)
 const errorMessage = ref('')
 const alertMessage = ref('')
@@ -359,12 +361,14 @@ async function selectProject(project) {
 async function loadEvaluations() {
   if (!currentProject.value?.id) {
     evaluations.value = []
+    documentSummary.value = null
     totalCount.value = 0
     totalPages.value = 0
     return
   }
 
   isLoading.value = true
+  isSummaryLoading.value = true
   errorMessage.value = ''
 
   try {
@@ -375,22 +379,25 @@ async function loadEvaluations() {
       sortDir: sortDir.value,
     }
 
-    const res = await apiClient.get(
-      `/v1/evaluations/project/${currentProject.value.id}`,
-      { params }
-    )
-    const data = res.data || {}
+    const [evalRes, summaryRes] = await Promise.all([
+      apiClient.get(`/v1/evaluations/project/${currentProject.value.id}`, { params }),
+      apiClient.get(`/v1/evaluations/project/${currentProject.value.id}/document-summary`).catch(() => ({ data: null }))
+    ])
+    const data = evalRes.data || {}
     evaluations.value = data.items || []
     totalCount.value = data.totalCount || 0
     totalPages.value = data.totalPages || 0
+    documentSummary.value = summaryRes.data || null
   } catch (err) {
     errorMessage.value =
       err.response?.data?.message || 'Error al obtener las calificaciones.'
     evaluations.value = []
+    documentSummary.value = null
     totalCount.value = 0
     totalPages.value = 0
   } finally {
     isLoading.value = false
+    isSummaryLoading.value = false
   }
 }
 
@@ -675,6 +682,99 @@ onMounted(() => {
       </div>
 
       <div class="tecnm-card-body">
+        <!-- Resumen Automático de Formatos y Reportes Evaluados -->
+        <div
+          v-if="currentProject && documentSummary"
+          style="margin-bottom: 1.5rem; padding: 1rem; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc;"
+        >
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
+            <div>
+              <h2 style="margin: 0; font-size: 1.05rem; font-weight: 700; color: #0f172a;">
+                Cálculo por Formatos y Reportes Evaluados
+              </h2>
+              <p style="margin: 0.25rem 0 0; font-size: 0.875rem; color: #475569;">
+                {{ documentSummary.statusMessage }}
+              </p>
+            </div>
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+              <div style="background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.4rem 0.75rem; text-align: center;">
+                <div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase;">Documentos Evaluados</div>
+                <div style="font-size: 1rem; font-weight: 700; color: #0f172a;">
+                  {{ documentSummary.approvedAndGradedCount }} / {{ documentSummary.totalUploadedCount }}
+                </div>
+              </div>
+              <div style="background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.4rem 0.75rem; text-align: center;">
+                <div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase;">Mínimos Esenciales</div>
+                <div :style="{ fontSize: '1rem', fontWeight: '700', color: documentSummary.meetsMinimumRequirements ? '#15803d' : '#b45309' }">
+                  {{ documentSummary.meetsMinimumRequirements ? 'Cumplidos' : 'Pendientes' }}
+                </div>
+              </div>
+              <div
+                :style="{
+                  background: documentSummary.isFinalGradeReady ? '#dcfce7' : '#fff',
+                  border: documentSummary.isFinalGradeReady ? '1px solid #16a34a' : '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '0.4rem 0.85rem',
+                  textAlign: 'center'
+                }"
+              >
+                <div style="font-size: 0.72rem; color: #475569; text-transform: uppercase;">
+                  {{ documentSummary.isFinalGradeReady ? 'Calificación Final' : 'Promedio Parcial' }}
+                </div>
+                <div :style="{ fontSize: '1.1rem', fontWeight: '800', color: documentSummary.isFinalGradeReady ? '#166534' : '#1e293b' }">
+                  {{ (documentSummary.finalCalculatedScore ?? documentSummary.partialAverageScore) !== null ? `${documentSummary.finalCalculatedScore ?? documentSummary.partialAverageScore} / 100` : '—' }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="documentSummary.documents && documentSummary.documents.length > 0" class="tecnm-table-responsive">
+            <table class="tecnm-table tecnm-table-striped" style="background: #fff; margin-bottom: 0;">
+              <thead>
+                <tr>
+                  <th>Formato / Reporte</th>
+                  <th>Archivo</th>
+                  <th>Estado</th>
+                  <th>Calificación</th>
+                  <th>Fecha</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="doc in documentSummary.documents" :key="doc.id">
+                  <td>
+                    <strong>{{ doc.displayName }}</strong>
+                    <span
+                      v-if="doc.isEssential"
+                      class="tecnm-badge tecnm-badge-info"
+                      style="margin-left: 0.4rem; font-size: 0.7rem;"
+                    >
+                      Esencial
+                    </span>
+                  </td>
+                  <td>{{ doc.fileName }}</td>
+                  <td>
+                    <span
+                      class="tecnm-badge"
+                      :class="{
+                        'tecnm-badge-success': doc.status === 'approved',
+                        'tecnm-badge-danger': doc.status === 'rejected',
+                        'tecnm-badge-warning': doc.status !== 'approved' && doc.status !== 'rejected'
+                      }"
+                    >
+                      {{ doc.status === 'approved' ? 'Aprobado' : doc.status === 'rejected' ? 'Rechazado' : 'Pendiente' }}
+                    </span>
+                  </td>
+                  <td>
+                    <strong v-if="doc.score !== null && doc.score !== undefined">{{ doc.score }} / 100</strong>
+                    <span v-else class="tecnm-text-muted">Sin calificar</span>
+                  </td>
+                  <td>{{ formatDate(doc.updatedAt || doc.uploadedAt) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
@@ -868,7 +968,7 @@ onMounted(() => {
             </div>
           </div>
 
-          <div v-if="!isAdvisor" id="evaluatorFormGroup" class="tecnm-form-group">
+          <div v-if="!isAdvisor && !authStore.isCareerHead" id="evaluatorFormGroup" class="tecnm-form-group">
             <label for="evaluatorId" class="tecnm-label">Evaluador / Asesor *</label>
             <div id="evaluatorAutocompleteWrapper">
               <TecnmAutocomplete

@@ -20,6 +20,7 @@ public class DocumentConfiguration : IEntityTypeConfiguration<Document>
         builder.Property(d => d.ContentType).HasColumnName("content_type").HasMaxLength(100).HasDefaultValue("application/pdf").IsRequired();
         builder.Property(d => d.Status).HasColumnName("status").HasMaxLength(50).HasDefaultValue(DocumentStatus.Uploaded).IsRequired();
         builder.Property(d => d.RejectionReason).HasColumnName("rejection_reason");
+        builder.Property(d => d.Score).HasColumnName("score").HasPrecision(5, 2);
         builder.Property(d => d.UploadedAt).HasColumnName("uploaded_at").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
 
         builder.Property(d => d.IsActive).HasColumnName("is_active").HasDefaultValue(true).IsRequired();

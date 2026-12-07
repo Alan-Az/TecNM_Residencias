@@ -5,6 +5,7 @@ namespace TecNM.Residency.Evaluations;
 public interface IEvaluationService
 {
     Task<Result<EvaluationResponseDto>> GradeEvaluationAsync(GradeEvaluationDto dto);
+    Task<Result<ProjectDocumentEvaluationSummaryDto>> GetProjectDocumentEvaluationSummaryAsync(long projectId);
     Task<Result<bool>> DeleteEvaluationAsync(long id);
     Task<Result<PaginatedResult<EvaluationResponseDto>>> GetEvaluationsByProjectIdPagedAsync(long projectId, PaginationQuery query);
     Task<Result<AdvisorySessionResponseDto>> RecordAdvisorySessionAsync(CreateAdvisorySessionDto dto);

@@ -14,6 +14,7 @@ public class UpdateDocumentStatusDto
     public string Status { get; set; } = string.Empty;
     public string? RejectionReason { get; set; }
     public string? DocumentType { get; set; }
+    public decimal? Score { get; set; }
 }
 
 public class DocumentResponseDto
@@ -27,6 +28,7 @@ public class DocumentResponseDto
     public string ContentType { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public string? RejectionReason { get; set; }
+    public decimal? Score { get; set; }
     public DateTime UploadedAt { get; set; }
     public bool IsActive { get; set; }
     public bool IsVisible { get; set; }

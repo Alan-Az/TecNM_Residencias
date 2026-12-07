@@ -309,12 +309,15 @@ public class CompanyRepository : ICompanyRepository
             _context.AgreementCompanies.RemoveRange(toRemove);
         }
 
-        // 2. Actualizar las existentes que permanecen (por si cambió AgreementScope)
+        // 2. Actualizar/reactivar las existentes que permanecen (por si cambió AgreementScope o estaba dada de baja lógica)
         foreach (var link in existingLinks.Where(l => newCompanyIds.Contains(l.CompanyId)))
         {
             var match = incomingDistinct.FirstOrDefault(c => c.CompanyId == link.CompanyId);
             if (match != null)
             {
+                link.IsActive = true;
+                link.DeletedAt = null;
+                link.DeletedBy = null;
                 link.AgreementScope = match.AgreementScope?.Trim();
             }
         }
@@ -340,7 +343,8 @@ public class CompanyRepository : ICompanyRepository
         foreach (var cid in allAffectedIds)
         {
             var hasActive = await _context.AgreementCompanies
-                .AnyAsync(ac => ac.CompanyId == cid && ac.Agreement != null && ac.Agreement.IsActive &&
+                .AnyAsync(ac => ac.CompanyId == cid && ac.IsActive && ac.DeletedAt == null &&
+                    ac.Agreement != null && ac.Agreement.IsActive &&
                     ac.Agreement.ProcessStatus != "CANCELADO" &&
                     (!ac.Agreement.ExpirationDate.HasValue || ac.Agreement.ExpirationDate.Value >= today));
             var comp = await _context.Companies.FindAsync(cid);

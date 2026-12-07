@@ -174,17 +174,17 @@ fi
 
 # 6. Crear rol y base de datos si no existen
 echo -e "\n${CYAN}🔧 Verificando rol '${DB_USER}' y base de datos '${DB_NAME}'...${NC}"
-ROLE_EXISTS="$(run_privileged env DB_PORT="$DB_PORT" DB_USER="$DB_USER" su -m postgres -c 'psql -p "$DB_PORT" -tA -v db_user="$DB_USER" -c "SELECT 1 FROM pg_roles WHERE rolname = :'\''db_user'\'';"' | tr -d '[:space:]')"
+ROLE_EXISTS="$(run_privileged env DB_PORT="$DB_PORT" DB_USER="$DB_USER" su -m postgres -c 'printf "%s\n" "SELECT 1 FROM pg_roles WHERE rolname = :'\''db_user'\'';" | psql -p "$DB_PORT" -tA -v db_user="$DB_USER"' | tr -d '[:space:]')"
 if [ "$ROLE_EXISTS" != "1" ]; then
-    run_privileged env DB_PORT="$DB_PORT" DB_USER="$DB_USER" DB_PASSWORD="$DB_PASSWORD" su -m postgres -c 'psql -p "$DB_PORT" -v ON_ERROR_STOP=1 -v db_user="$DB_USER" -v db_pass="$DB_PASSWORD" -c "CREATE ROLE :\"db_user\" WITH LOGIN PASSWORD :'\''db_pass'\'';"'
+    run_privileged env DB_PORT="$DB_PORT" DB_USER="$DB_USER" DB_PASSWORD="$DB_PASSWORD" su -m postgres -c 'printf "%s\n" "CREATE ROLE :\"db_user\" WITH LOGIN PASSWORD :'\''db_pass'\'';" | psql -p "$DB_PORT" -v ON_ERROR_STOP=1 -v db_user="$DB_USER" -v db_pass="$DB_PASSWORD"'
     echo -e "   ${GREEN}✅ Rol '${DB_USER}' creado.${NC}"
 else
     echo -e "   ${GREEN}✅ Rol '${DB_USER}' existente; se conserva su contraseña.${NC}"
 fi
 
-DB_EXISTS="$(run_privileged env DB_PORT="$DB_PORT" DB_NAME="$DB_NAME" su -m postgres -c 'psql -p "$DB_PORT" -tA -v db_name="$DB_NAME" -c "SELECT 1 FROM pg_database WHERE datname = :'\''db_name'\'';"' | tr -d '[:space:]')"
+DB_EXISTS="$(run_privileged env DB_PORT="$DB_PORT" DB_NAME="$DB_NAME" su -m postgres -c 'printf "%s\n" "SELECT 1 FROM pg_database WHERE datname = :'\''db_name'\'';" | psql -p "$DB_PORT" -tA -v db_name="$DB_NAME"' | tr -d '[:space:]')"
 if [ "$DB_EXISTS" != "1" ]; then
-    run_privileged env DB_PORT="$DB_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" su -m postgres -c 'psql -p "$DB_PORT" -v ON_ERROR_STOP=1 -v db_name="$DB_NAME" -v db_user="$DB_USER" -c "CREATE DATABASE :\"db_name\" OWNER :\"db_user\";"'
+    run_privileged env DB_PORT="$DB_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" su -m postgres -c 'printf "%s\n" "CREATE DATABASE :\"db_name\" OWNER :\"db_user\";" | psql -p "$DB_PORT" -v ON_ERROR_STOP=1 -v db_name="$DB_NAME" -v db_user="$DB_USER"'
     echo -e "   ${GREEN}✅ Base de datos '${DB_NAME}' creada.${NC}"
 else
     echo -e "   ${GREEN}✅ Base de datos '${DB_NAME}' ya existe (datos preservados).${NC}"

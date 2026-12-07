@@ -56,9 +56,9 @@ public class EvaluationRepository : IEvaluationRepository
 
         eval.IsActive = false;
         eval.DeletedAt = DateTime.UtcNow;
-        eval.DeletedBy = deletedBy;
+        eval.DeletedBy = deletedBy.HasValue && deletedBy.Value > 0 ? deletedBy.Value.ToString() : null;
         eval.UpdatedAt = DateTime.UtcNow;
-        eval.UpdatedBy = deletedBy;
+        eval.UpdatedBy = deletedBy.HasValue && deletedBy.Value > 0 ? deletedBy.Value.ToString() : null;
         _context.Evaluations.Update(eval);
         await _context.SaveChangesAsync();
         return true;
@@ -117,9 +117,9 @@ public class EvaluationRepository : IEvaluationRepository
 
         session.IsActive = false;
         session.DeletedAt = DateTime.UtcNow;
-        session.DeletedBy = deletedBy;
+        session.DeletedBy = deletedBy.HasValue && deletedBy.Value > 0 ? deletedBy.Value.ToString() : null;
         session.UpdatedAt = DateTime.UtcNow;
-        session.UpdatedBy = deletedBy;
+        session.UpdatedBy = deletedBy.HasValue && deletedBy.Value > 0 ? deletedBy.Value.ToString() : null;
         _context.AdvisorySessions.Update(session);
         await _context.SaveChangesAsync();
         return true;
@@ -678,7 +678,7 @@ public class EvaluationRepository : IEvaluationRepository
         session.ReviewedAt = trimmedNotes != null ? DateTime.UtcNow : null;
         session.ReviewedBy = trimmedNotes != null ? supervisorId : null;
         session.UpdatedAt = DateTime.UtcNow;
-        session.UpdatedBy = supervisorId;
+        session.UpdatedBy = supervisorId > 0 ? supervisorId.ToString() : null;
 
         _context.AdvisorySessions.Update(session);
         await _context.SaveChangesAsync();

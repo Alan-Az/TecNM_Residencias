@@ -131,7 +131,7 @@ public class CompanyService : ICompanyService
             HasAgreement = false,
             IsActive = true,
             IsVisible = true,
-            CreatedBy = createdByUserId,
+            CreatedBy = null,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -204,7 +204,7 @@ public class CompanyService : ICompanyService
         company.ContactName = dto.ContactName.Trim();
         company.ContactEmail = dto.ContactEmail.Trim();
         company.ContactPhone = dto.ContactPhone?.Trim();
-        company.UpdatedBy = updatedByUserId;
+        company.UpdatedBy = null;
         company.UpdatedAt = DateTime.UtcNow;
 
         await _repository.UpdateAsync(company);
@@ -220,7 +220,7 @@ public class CompanyService : ICompanyService
         }
 
         company.IsActive = false;
-        company.DeletedBy = deletedByUserId;
+        company.DeletedBy = null;
         company.DeletedAt = DateTime.UtcNow;
 
         await _repository.UpdateAsync(company);
@@ -545,7 +545,7 @@ public class CompanyService : ICompanyService
                 if (modified)
                 {
                     existing.UpdatedAt = DateTime.UtcNow;
-                    existing.UpdatedBy = createdByUserId;
+                    existing.UpdatedBy = null;
                     await _repository.UpdateAsync(existing);
                     result.SuccessCount++;
                 }
@@ -587,7 +587,7 @@ public class CompanyService : ICompanyService
                     HasAgreement = false,
                     IsActive = true,
                     IsVisible = true,
-                    CreatedBy = createdByUserId,
+                    CreatedBy = null,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow
                 };
@@ -628,7 +628,7 @@ public class CompanyService : ICompanyService
                         CiaType = !string.IsNullOrWhiteSpace(cia) ? cia : null,
                         IsActive = true,
                         IsVisible = true,
-                        CreatedBy = createdByUserId,
+                        CreatedBy = null,
                         CreatedAt = DateTime.UtcNow,
                         UpdatedAt = DateTime.UtcNow
                     };
@@ -753,7 +753,7 @@ public class CompanyService : ICompanyService
             CiaType = dto.CiaType?.Trim(),
             IsActive = true,
             IsVisible = true,
-            CreatedBy = userId,
+            CreatedBy = null,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -778,7 +778,7 @@ public class CompanyService : ICompanyService
         agreement.ProcessStatus = !string.IsNullOrWhiteSpace(dto.ProcessStatus) ? dto.ProcessStatus.Trim().ToUpperInvariant() : null;
         agreement.PitCode = dto.PitCode?.Trim();
         agreement.CiaType = dto.CiaType?.Trim();
-        agreement.UpdatedBy = userId;
+        agreement.UpdatedBy = null;
         agreement.UpdatedAt = DateTime.UtcNow;
 
         var companies = dto.Companies ?? new List<SaveAgreementCompanyItemDto>();

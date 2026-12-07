@@ -16,13 +16,17 @@ namespace TecNM.Residency.Common;
 
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    private readonly ICurrentUserService? _currentUser;
+
+    public AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserService? currentUser = null) : base(options)
     {
+        _currentUser = currentUser;
         Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
     }
 
-    protected AppDbContext(DbContextOptions options) : base(options)
+    protected AppDbContext(DbContextOptions options, ICurrentUserService? currentUser = null) : base(options)
     {
+        _currentUser = currentUser;
         Database.AutoTransactionBehavior = AutoTransactionBehavior.Never;
     }
 
@@ -89,6 +93,53 @@ public class AppDbContext : DbContext
         modelBuilder.ApplyConfiguration(new UserNotificationReadConfiguration());
         modelBuilder.ApplyConfiguration(new OfficialTemplateConfiguration());
         modelBuilder.ApplyConfiguration(new OfficialTemplateVersionConfiguration());
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ApplyAuditAndSoftDeleteRules();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        ApplyAuditAndSoftDeleteRules();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void ApplyAuditAndSoftDeleteRules()
+    {
+        var now = DateTime.UtcNow;
+        var actor = string.IsNullOrWhiteSpace(_currentUser?.Email) ? "system" : _currentUser.Email!.Trim().ToLowerInvariant();
+
+        foreach (var entry in ChangeTracker.Entries<IAuditableEntity>())
+        {
+            switch (entry.State)
+            {
+                case EntityState.Added:
+                    entry.Entity.CreatedAt = entry.Entity.CreatedAt == default ? now : entry.Entity.CreatedAt;
+                    entry.Entity.CreatedBy = string.IsNullOrWhiteSpace(entry.Entity.CreatedBy) ? actor : entry.Entity.CreatedBy;
+                    entry.Entity.UpdatedAt = entry.Entity.UpdatedAt == default ? now : entry.Entity.UpdatedAt;
+                    entry.Entity.DeletedAt = null;
+                    entry.Entity.DeletedBy = null;
+                    break;
+
+                case EntityState.Modified:
+                    entry.Entity.UpdatedAt = now;
+                    entry.Entity.UpdatedBy = string.IsNullOrWhiteSpace(entry.Entity.UpdatedBy) ? actor : entry.Entity.UpdatedBy;
+                    break;
+
+                case EntityState.Deleted:
+                    // Eliminación lógica obligatoria: nunca ejecutar DELETE físico en PostgreSQL
+                    entry.State = EntityState.Modified;
+                    entry.Entity.IsActive = false;
+                    entry.Entity.DeletedAt = now;
+                    entry.Entity.DeletedBy = string.IsNullOrWhiteSpace(entry.Entity.DeletedBy) ? actor : entry.Entity.DeletedBy;
+                    entry.Entity.UpdatedAt = now;
+                    entry.Entity.UpdatedBy = actor;
+                    break;
+            }
+        }
     }
 }
 

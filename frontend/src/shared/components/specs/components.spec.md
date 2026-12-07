@@ -103,6 +103,7 @@ const name = ref('')
 
 - `MainLayout` vive en ruta padre autenticada. `RouterView` cambia únicamente contenido. Login queda fuera.
 - `UiShell` acepta `showHeader` y `showSidebar`; permite ambos, cualquiera o ninguno.
+- En Residencias, el encabezado permanece visible al desplazar la página y un botón accesible permite ocultar o mostrar la navegación lateral. Al ocultarla, el contenido ocupa el ancho disponible. La barra lateral visible mantiene su propio desplazamiento debajo del encabezado en escritorio.
 - `UiHeader` y `UiSidebar` son independientes. Ambos aceptan `showTitle`, `showLogo`, `title`, `subtitle` y `logo`.
 - Logo predeterminado: `shared/assets/tecnm-isologo.svg`.
 - Navegación acepta enlaces `{ label, to }` y grupos `{ label, children }` sin destino propio.

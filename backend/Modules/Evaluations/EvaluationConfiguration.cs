@@ -24,7 +24,7 @@ public class EvaluationConfiguration : IEntityTypeConfiguration<Evaluation>
             .IsRequired();
 
         builder.Property(e => e.EvaluationPeriod)
-            .HasColumnName("evaluation_period")
+            .HasColumnName("period")
             .HasMaxLength(30)
             .IsRequired();
 

@@ -43,9 +43,9 @@ ensure_dependency "pg_basebackup" "PostgreSQL pg_basebackup" "postgresql"
 
 # 1. Crear rol de replicación en el nodo Maestro
 echo -e "\n${CYAN}[1/3] Configurando rol de replicación '${REPL_USER}' en Maestro (${PRIMARY_PORT})...${NC}"
-REPL_EXISTS="$(run_privileged env PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" su -m postgres -c 'psql -p "$PRIMARY_PORT" -tA -v repl_user="$REPL_USER" -c "SELECT 1 FROM pg_roles WHERE rolname = :'\''repl_user'\'';"' | tr -d '[:space:]')"
+REPL_EXISTS="$(run_privileged env PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" su -m postgres -c 'printf "%s\n" "SELECT 1 FROM pg_roles WHERE rolname = :'\''repl_user'\'';" | psql -p "$PRIMARY_PORT" -tA -v repl_user="$REPL_USER"' | tr -d '[:space:]')"
 if [ "$REPL_EXISTS" != "1" ]; then
-    run_privileged env PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" REPL_PASSWORD="$REPL_PASSWORD" su -m postgres -c 'psql -p "$PRIMARY_PORT" -v ON_ERROR_STOP=1 -v repl_user="$REPL_USER" -v repl_pass="$REPL_PASSWORD" -c "CREATE ROLE :\"repl_user\" WITH REPLICATION LOGIN PASSWORD :'\''repl_pass'\'';"'
+    run_privileged env PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" REPL_PASSWORD="$REPL_PASSWORD" su -m postgres -c 'printf "%s\n" "CREATE ROLE :\"repl_user\" WITH REPLICATION LOGIN PASSWORD :'\''repl_pass'\'';" | psql -p "$PRIMARY_PORT" -v ON_ERROR_STOP=1 -v repl_user="$REPL_USER" -v repl_pass="$REPL_PASSWORD"'
     echo -e "   ${GREEN}✅ Rol '${REPL_USER}' creado.${NC}"
 else
     echo -e "   ${GREEN}✅ Rol '${REPL_USER}' ya existe.${NC}"

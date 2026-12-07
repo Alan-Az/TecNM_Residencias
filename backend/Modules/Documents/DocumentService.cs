@@ -109,7 +109,7 @@ public class DocumentService : IDocumentService
         {
             prev.IsActive = false;
             prev.DeletedAt = DateTime.UtcNow;
-            prev.DeletedBy = _currentUser.UserId;
+            prev.DeletedBy = _currentUser.Email;
             prev.UpdatedAt = DateTime.UtcNow;
             await _repository.UpdateAsync(prev);
         }
@@ -130,7 +130,7 @@ public class DocumentService : IDocumentService
             IsVisible = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         await _repository.AddAsync(document);
@@ -283,7 +283,7 @@ public class DocumentService : IDocumentService
             ? dto.RejectionReason
             : null;
         document.UpdatedAt = DateTime.UtcNow;
-        document.UpdatedBy = _currentUser.UserId;
+        document.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(document);
         await _repository.SaveChangesAsync();
@@ -361,9 +361,9 @@ public class DocumentService : IDocumentService
 
         document.IsActive = false;
         document.DeletedAt = DateTime.UtcNow;
-        document.DeletedBy = _currentUser.UserId;
+        document.DeletedBy = _currentUser.Email;
         document.UpdatedAt = DateTime.UtcNow;
-        document.UpdatedBy = _currentUser.UserId;
+        document.UpdatedBy = _currentUser.Email;
         await _repository.UpdateAsync(document);
         await _repository.SaveChangesAsync();
         return true;
@@ -381,7 +381,7 @@ public class DocumentService : IDocumentService
         document.DeletedAt = null;
         document.DeletedBy = null;
         document.UpdatedAt = DateTime.UtcNow;
-        document.UpdatedBy = _currentUser.UserId;
+        document.UpdatedBy = _currentUser.Email;
         await _repository.UpdateAsync(document);
         await _repository.SaveChangesAsync();
         return true;

@@ -16,21 +16,7 @@ withDefaults(defineProps<BrandOptions & { items: NavigationItem[]; note?: string
 </template>
 
 <style scoped>
-.ui-sidebar {
-  position: sticky;
-  top: 0;
-  align-self: start;
-  height: 100dvh;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-}
-@media (max-width: 640px) {
-  .ui-sidebar {
-    position: static;
-    height: auto;
-    overflow-y: visible;
-  }
-}
+.ui-sidebar { min-height: 100%; }
 .ui-sidebar > :deep(.brand) { margin-bottom: 24px; }
 .ui-sidebar :deep(.brand small) { color: var(--color-text-secondary); }
 </style>

@@ -12,9 +12,9 @@ public record AdvisorResponseDto(
     DateTime UpdatedAt,
     bool IsVisible,
     int DisplayOrder,
-    long? CreatedBy,
-    long? UpdatedBy,
-    long? DeletedBy,
+    string? CreatedBy,
+    string? UpdatedBy,
+    string? DeletedBy,
     DateTime? DeletedAt,
     int AssignedStudentsCount = 0
 );

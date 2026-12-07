@@ -62,9 +62,9 @@ CREATE INDEX IF NOT EXISTS ix_agreement_companies_agreement_id ON agreement_comp
 CREATE INDEX IF NOT EXISTS ix_projects_student_id ON projects (student_id);
 CREATE INDEX IF NOT EXISTS ix_projects_advisor_id ON projects (advisor_id);
 CREATE INDEX IF NOT EXISTS ix_projects_company_id ON projects (company_id);
-CREATE UNIQUE INDEX IF NOT EXISTS ix_project_objectives_project_number ON project_objectives (project_id, objective_number);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_project_objectives_project_number ON project_objectives (project_id, number) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_weekly_activities_project_id ON weekly_activities (project_id);
-CREATE UNIQUE INDEX IF NOT EXISTS ix_weekly_progress_activity_week ON weekly_progress (activity_id, week_number);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_weekly_progress_activity_week ON weekly_progress (activity_id, week) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_documents_project_id ON documents (project_id);
 CREATE INDEX IF NOT EXISTS ix_evaluations_project_id ON evaluations (project_id);
 CREATE INDEX IF NOT EXISTS ix_advisory_sessions_project_id ON advisory_sessions (project_id);
@@ -76,13 +76,13 @@ CREATE INDEX IF NOT EXISTS ix_official_templates_code ON official_templates (cod
 CREATE INDEX IF NOT EXISTS ix_official_templates_is_active ON official_templates (is_active);
 CREATE INDEX IF NOT EXISTS ix_official_templates_category ON official_templates (category);
 CREATE INDEX IF NOT EXISTS ix_official_template_versions_template_id ON official_template_versions (official_template_id);
-CREATE INDEX IF NOT EXISTS ix_official_template_versions_version ON official_template_versions (official_template_id, version_number);
+CREATE INDEX IF NOT EXISTS ix_official_template_versions_version ON official_template_versions (official_template_id, version);
 
 -- Notificaciones
 CREATE INDEX IF NOT EXISTS ix_notifications_expires_at ON notifications (expires_at);
 CREATE INDEX IF NOT EXISTS ix_notifications_type ON notifications (type);
 CREATE INDEX IF NOT EXISTS ix_notifications_target_email ON notifications (target_email);
-CREATE INDEX IF NOT EXISTS ix_user_notification_reads_user_email ON user_notification_reads (user_email);
+CREATE INDEX IF NOT EXISTS ix_user_notification_reads_user_email ON user_notification_reads (email);
 
 -- Auditoría
 CREATE INDEX IF NOT EXISTS idx_audit_logs_table_time ON audit_logs (table_name, executed_at DESC);
@@ -136,7 +136,7 @@ SELECT
     a.full_name AS full_name,
     COALESCE(a.title, '') AS title,
     COALESCE(a.employee_code, '') AS employee_code,
-    a.advisor_type::text AS advisor_type,
+    a.type::text AS advisor_type,
     a.department_id AS department_id,
     a.email AS email,
     (SELECT COUNT(*)::int FROM students s WHERE s.advisor_id = a.id AND s.is_active = true) AS assigned_students_count,
@@ -148,7 +148,7 @@ CREATE OR REPLACE VIEW vw_search_projects AS
 SELECT
     p.id AS id,
     p.title AS title,
-    COALESCE(p.project_type, '') AS project_type,
+    COALESCE(p.type, '') AS project_type,
     p.status::text AS status,
     CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
     COALESCE(a.full_name, 'Sin Asignar') AS advisor_name,
@@ -210,7 +210,7 @@ CREATE OR REPLACE VIEW vw_search_documents AS
 SELECT
     d.id AS id,
     d.file_name AS file_name,
-    d.document_type::text AS document_type,
+    d.type::text AS document_type,
     d.status::text AS status,
     CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
     COALESCE(s.control_number, '') AS control_number,

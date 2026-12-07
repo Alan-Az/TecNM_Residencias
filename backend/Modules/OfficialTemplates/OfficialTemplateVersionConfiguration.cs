@@ -12,7 +12,7 @@ public class OfficialTemplateVersionConfiguration : IEntityTypeConfiguration<Off
         builder.HasKey(v => v.Id);
         builder.Property(v => v.Id).HasColumnName("id").ValueGeneratedOnAdd();
         builder.Property(v => v.OfficialTemplateId).HasColumnName("official_template_id").IsRequired();
-        builder.Property(v => v.VersionNumber).HasColumnName("version_number").IsRequired();
+        builder.Property(v => v.VersionNumber).HasColumnName("version").IsRequired();
         builder.Property(v => v.FileName).HasColumnName("file_name").HasMaxLength(255).IsRequired();
         builder.Property(v => v.FilePath).HasColumnName("file_path").HasMaxLength(500).IsRequired();
         builder.Property(v => v.FileSize).HasColumnName("file_size").IsRequired();

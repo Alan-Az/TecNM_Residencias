@@ -24,11 +24,32 @@ public class SystemSettingConfiguration : IEntityTypeConfiguration<SystemSetting
             .HasColumnName("description")
             .HasMaxLength(255);
 
+        builder.Property(s => s.IsActive)
+            .HasColumnName("is_active")
+            .HasDefaultValue(true)
+            .IsRequired();
+
+        builder.Property(s => s.CreatedAt)
+            .HasColumnName("created_at")
+            .IsRequired();
+
+        builder.Property(s => s.CreatedBy)
+            .HasColumnName("created_by")
+            .HasMaxLength(150);
+
         builder.Property(s => s.UpdatedAt)
             .HasColumnName("updated_at")
             .IsRequired();
 
         builder.Property(s => s.UpdatedBy)
-            .HasColumnName("updated_by");
+            .HasColumnName("updated_by")
+            .HasMaxLength(150);
+
+        builder.Property(s => s.DeletedAt)
+            .HasColumnName("deleted_at");
+
+        builder.Property(s => s.DeletedBy)
+            .HasColumnName("deleted_by")
+            .HasMaxLength(150);
     }
 }

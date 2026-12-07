@@ -424,7 +424,7 @@ public class StudentService : IStudentService
             AcademicPeriodId = dto.AcademicPeriodId,
             Gpa = dto.Gpa,
             IsActive = true,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var createdStudent = await _studentRepository.AddAsync(newStudent);
@@ -523,7 +523,7 @@ public class StudentService : IStudentService
         }
         student.Gpa = dto.Gpa;
         student.UpdatedAt = DateTime.UtcNow;
-        student.UpdatedBy = _currentUser.UserId;
+        student.UpdatedBy = _currentUser.Email;
 
         await _studentRepository.UpdateAsync(student);
 
@@ -549,7 +549,7 @@ public class StudentService : IStudentService
 
         student.IsActive = false;
         student.DeletedAt = DateTime.UtcNow;
-        student.DeletedBy = deletedByUserId;
+        student.DeletedBy = _currentUser.Email;
 
         await _studentRepository.UpdateAsync(student);
         return Result<bool>.Success(true);
@@ -628,13 +628,13 @@ public class StudentService : IStudentService
         student.Advisor = advisor;
         student.AdvisorAssignedAt = DateTime.UtcNow;
         student.UpdatedAt = DateTime.UtcNow;
-        student.UpdatedBy = _currentUser.UserId;
+        student.UpdatedBy = _currentUser.Email;
 
         await _studentRepository.UpdateAsync(student);
 
         project.AdvisorId = advisor.Id;
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
         await _projectRepository.UpdateAsync(project);
 
         return Result<StudentResponseDto>.Success(MapToResponseDto(student));
@@ -669,7 +669,7 @@ public class StudentService : IStudentService
         student.Advisor = null;
         student.AdvisorAssignedAt = null;
         student.UpdatedAt = DateTime.UtcNow;
-        student.UpdatedBy = _currentUser.UserId;
+        student.UpdatedBy = _currentUser.Email;
         await _studentRepository.UpdateAsync(student);
 
         var project = await _projectRepository.GetByStudentIdAsync(studentId);
@@ -677,7 +677,7 @@ public class StudentService : IStudentService
         {
             project.AdvisorId = null;
             project.UpdatedAt = DateTime.UtcNow;
-            project.UpdatedBy = _currentUser.UserId;
+            project.UpdatedBy = _currentUser.Email;
             await _projectRepository.UpdateAsync(project);
         }
 
@@ -747,12 +747,12 @@ public class StudentService : IStudentService
                 student.Advisor = advisor;
                 student.AdvisorAssignedAt = DateTime.UtcNow;
                 student.UpdatedAt = DateTime.UtcNow;
-                student.UpdatedBy = _currentUser.UserId;
+                student.UpdatedBy = _currentUser.Email;
                 await _studentRepository.UpdateAsync(student);
 
                 project.AdvisorId = advisor.Id;
                 project.UpdatedAt = DateTime.UtcNow;
-                project.UpdatedBy = _currentUser.UserId;
+                project.UpdatedBy = _currentUser.Email;
                 await _projectRepository.UpdateAsync(project);
 
                 updatedCount++;
@@ -973,7 +973,7 @@ public class StudentService : IStudentService
                 existingStudent.AcademicPeriodId = periodId;
                 existingStudent.IsActive = true;
                 existingStudent.UpdatedAt = DateTime.UtcNow;
-                existingStudent.UpdatedBy = _currentUser.UserId;
+                existingStudent.UpdatedBy = _currentUser.Email;
 
                 if (!string.Equals(existingStudent.Email, cleanEmail, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1024,7 +1024,7 @@ public class StudentService : IStudentService
                 AcademicPeriodId = periodId,
                 Gpa = 0.0m,
                 IsActive = true,
-                CreatedBy = _currentUser.UserId
+                CreatedBy = _currentUser.Email
             };
 
             await _studentRepository.AddAsync(newStudent);
@@ -1163,7 +1163,7 @@ public class StudentService : IStudentService
             student.IsPresentationLetterSent = true;
             student.PresentationLetterSentAt = DateTime.UtcNow;
             student.UpdatedAt = DateTime.UtcNow;
-            student.UpdatedBy = _currentUser.UserId;
+            student.UpdatedBy = _currentUser.Email;
 
             sentCount++;
         }
@@ -1216,7 +1216,7 @@ public class StudentService : IStudentService
         student.IsPresentationLetterSent = true;
         student.PresentationLetterSentAt = DateTime.UtcNow;
         student.UpdatedAt = DateTime.UtcNow;
-        student.UpdatedBy = _currentUser.UserId;
+        student.UpdatedBy = _currentUser.Email;
 
         await _studentRepository.SaveChangesAsync();
         return Result<bool>.Success(true);

@@ -165,7 +165,7 @@ public class NotificationRepository : INotificationRepository
 
         item.IsActive = false;
         item.DeletedAt = DateTime.UtcNow;
-        item.DeletedBy = deletedBy;
+        item.DeletedBy = deletedBy > 0 ? deletedBy.ToString() : null;
         await _context.SaveChangesAsync();
         return true;
     }

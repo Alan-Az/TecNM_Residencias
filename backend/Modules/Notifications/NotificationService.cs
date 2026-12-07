@@ -65,7 +65,7 @@ public class NotificationService : INotificationService
             Type = "manual",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId,
+            CreatedBy = _currentUser.Email,
             IsActive = true
         };
 
@@ -312,7 +312,7 @@ public class NotificationService : INotificationService
             TargetUserId = null,
             TargetUserName = n.TargetEmail,
             TargetUserEmail = n.TargetEmail,
-            SenderId = n.CreatedBy ?? 0,
+            SenderId = 0,
             SenderName = string.IsNullOrWhiteSpace(n.SenderEmail) ? "Personal Académico" : n.SenderEmail,
             Type = n.Type,
             CreatedAt = n.CreatedAt,

@@ -150,7 +150,7 @@ public class ProjectService : IProjectService
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var normalizedObjs = dto.GetNormalizedObjectives();
@@ -219,7 +219,7 @@ public class ProjectService : IProjectService
             project.AdvisorId = dto.AdvisorId.Value > 0 ? dto.AdvisorId.Value : null;
         }
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
 
         // Solo actualizar objetivos si fueron proporcionados explícitamente en el payload
         bool hasObjectivesInPayload = (dto.SpecificObjectives != null && dto.SpecificObjectives.Count > 0) ||
@@ -304,7 +304,7 @@ public class ProjectService : IProjectService
                 UploadedAt = DateTime.UtcNow,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = project.StudentId
+                CreatedBy = _currentUser.Email
             });
             await _documentRepository.SaveChangesAsync();
         }
@@ -719,7 +719,7 @@ public class ProjectService : IProjectService
                 {
                     doc.Status = DocumentStatus.Approved;
                     doc.UpdatedAt = DateTime.UtcNow;
-                    doc.UpdatedBy = _currentUser.UserId;
+                    doc.UpdatedBy = _currentUser.Email;
                     await _documentRepository.UpdateAsync(doc);
                 }
             }
@@ -731,7 +731,7 @@ public class ProjectService : IProjectService
             project.ReviewComments = dto.Comments.Trim();
         }
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(project);
         return Result<ProjectResponseDto>.Success(MapToDto(project));
@@ -783,7 +783,7 @@ public class ProjectService : IProjectService
 
         project.Status = ProjectStatus.Cancelled;
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(project);
         return Result<ProjectResponseDto>.Success(MapToDto(project));
@@ -801,9 +801,9 @@ public class ProjectService : IProjectService
         project.IsActive = false;
         project.Status = ProjectStatus.Cancelled;
         project.DeletedAt = DateTime.UtcNow;
-        project.DeletedBy = _currentUser.UserId;
+        project.DeletedBy = _currentUser.Email;
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(project);
 
@@ -825,7 +825,7 @@ public class ProjectService : IProjectService
                 {
                     doc.IsActive = false;
                     doc.DeletedAt = DateTime.UtcNow;
-                    doc.DeletedBy = _currentUser.UserId;
+                    doc.DeletedBy = _currentUser.Email;
                     await _documentRepository.UpdateAsync(doc);
                 }
             }
@@ -851,7 +851,7 @@ public class ProjectService : IProjectService
         project.DeletedAt = null;
         project.DeletedBy = null;
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
 
         // Al reactivar un anteproyecto cancelado, se revierte a "pendiente de revisión".
         if (project.Status == ProjectStatus.Cancelled)
@@ -872,7 +872,7 @@ public class ProjectService : IProjectService
 
         project.Status = ProjectStatus.UnderReview;
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(project);
         return Result<ProjectResponseDto>.Success(MapToDto(project));
@@ -1050,7 +1050,7 @@ public class ProjectService : IProjectService
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var createdProject = await _repository.CreateAsync(project);
@@ -1094,7 +1094,7 @@ public class ProjectService : IProjectService
             IsVisible = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         await _documentRepository.AddAsync(document);
@@ -1143,7 +1143,7 @@ public class ProjectService : IProjectService
                 ? dto.Observations.Trim()
                 : "Constancia y acreditación validada con éxito. Anteproyecto aprobado para inicio de residencia.";
             project.UpdatedAt = DateTime.UtcNow;
-            project.UpdatedBy = _currentUser.UserId;
+            project.UpdatedBy = _currentUser.Email;
 
             if (dto.AdvisorId.HasValue && dto.AdvisorId.Value > 0)
             {
@@ -1159,7 +1159,7 @@ public class ProjectService : IProjectService
                             student.AdvisorId = advisor.Id;
                             student.AdvisorAssignedAt = DateTime.UtcNow;
                             student.UpdatedAt = DateTime.UtcNow;
-                            student.UpdatedBy = _currentUser.UserId;
+                            student.UpdatedBy = _currentUser.Email;
                             await _studentRepository.UpdateAsync(student);
                         }
                     }
@@ -1171,7 +1171,7 @@ public class ProjectService : IProjectService
                 constanciaDoc.Status = DocumentStatus.Approved;
                 constanciaDoc.RejectionReason = null;
                 constanciaDoc.UpdatedAt = DateTime.UtcNow;
-                constanciaDoc.UpdatedBy = _currentUser.UserId;
+                constanciaDoc.UpdatedBy = _currentUser.Email;
                 await _documentRepository.UpdateAsync(constanciaDoc);
                 await _documentRepository.SaveChangesAsync();
             }
@@ -1184,14 +1184,14 @@ public class ProjectService : IProjectService
                 ? dto.Observations.Trim()
                 : "Acreditación por InnovaTecNM Nacional no aprobada por la Jefatura de Carrera.";
             project.UpdatedAt = DateTime.UtcNow;
-            project.UpdatedBy = _currentUser.UserId;
+            project.UpdatedBy = _currentUser.Email;
 
             if (constanciaDoc != null)
             {
                 constanciaDoc.Status = DocumentStatus.Rejected;
                 constanciaDoc.RejectionReason = project.ReviewComments;
                 constanciaDoc.UpdatedAt = DateTime.UtcNow;
-                constanciaDoc.UpdatedBy = _currentUser.UserId;
+                constanciaDoc.UpdatedBy = _currentUser.Email;
                 await _documentRepository.UpdateAsync(constanciaDoc);
                 await _documentRepository.SaveChangesAsync();
             }
@@ -1204,14 +1204,14 @@ public class ProjectService : IProjectService
                 ? dto.Observations.Trim()
                 : "Se requieren correcciones en el formato o legibilidad de la constancia adjunta.";
             project.UpdatedAt = DateTime.UtcNow;
-            project.UpdatedBy = _currentUser.UserId;
+            project.UpdatedBy = _currentUser.Email;
 
             if (constanciaDoc != null)
             {
                 constanciaDoc.Status = DocumentStatus.Rejected;
                 constanciaDoc.RejectionReason = dto.Observations?.Trim();
                 constanciaDoc.UpdatedAt = DateTime.UtcNow;
-                constanciaDoc.UpdatedBy = _currentUser.UserId;
+                constanciaDoc.UpdatedBy = _currentUser.Email;
                 await _documentRepository.UpdateAsync(constanciaDoc);
                 await _documentRepository.SaveChangesAsync();
             }
@@ -1286,7 +1286,7 @@ public class ProjectService : IProjectService
             constanciaDoc.RejectionReason = null;
             constanciaDoc.UploadedAt = DateTime.UtcNow;
             constanciaDoc.UpdatedAt = DateTime.UtcNow;
-            constanciaDoc.UpdatedBy = _currentUser.UserId;
+            constanciaDoc.UpdatedBy = _currentUser.Email;
             await _documentRepository.UpdateAsync(constanciaDoc);
             await _documentRepository.SaveChangesAsync();
         }
@@ -1306,7 +1306,7 @@ public class ProjectService : IProjectService
                 IsVisible = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = _currentUser.UserId
+                CreatedBy = _currentUser.Email
             };
             await _documentRepository.AddAsync(newDoc);
             await _documentRepository.SaveChangesAsync();
@@ -1315,7 +1315,7 @@ public class ProjectService : IProjectService
         project.Status = ProjectStatus.UnderReview;
         project.ReviewComments = "Nueva constancia adjuntada por el estudiante. Pendiente de dictamen por Jefatura de Carrera.";
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(project);
         var updated = await _repository.GetByIdAsync(project.Id);

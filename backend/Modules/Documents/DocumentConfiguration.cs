@@ -13,7 +13,7 @@ public class DocumentConfiguration : IEntityTypeConfiguration<Document>
 
         builder.Property(d => d.Id).HasColumnName("id").ValueGeneratedOnAdd();
         builder.Property(d => d.ProjectId).HasColumnName("project_id").IsRequired();
-        builder.Property(d => d.DocumentType).HasColumnName("document_type").HasMaxLength(50).IsRequired();
+        builder.Property(d => d.DocumentType).HasColumnName("type").HasMaxLength(50).IsRequired();
         builder.Property(d => d.FileName).HasColumnName("file_name").HasMaxLength(255).IsRequired();
         builder.Property(d => d.FilePath).HasColumnName("file_path").HasMaxLength(500).IsRequired();
         builder.Property(d => d.FileSize).HasColumnName("file_size").IsRequired();

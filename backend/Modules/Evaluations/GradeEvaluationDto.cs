@@ -40,9 +40,9 @@ public record EvaluationResponseDto(
     bool IsVisible,
     int DisplayOrder,
     DateTime UpdatedAt,
-    long? CreatedBy,
-    long? UpdatedBy,
-    long? DeletedBy,
+    string? CreatedBy,
+    string? UpdatedBy,
+    string? DeletedBy,
     DateTime? DeletedAt
 );
 
@@ -60,9 +60,9 @@ public record AdvisorySessionResponseDto(
     bool IsVisible,
     int DisplayOrder,
     DateTime UpdatedAt,
-    long? CreatedBy,
-    long? UpdatedBy,
-    long? DeletedBy,
+    string? CreatedBy,
+    string? UpdatedBy,
+    string? DeletedBy,
     DateTime? DeletedAt,
     string ReviewStatus = "pending",
     string? ReviewNotes = null,

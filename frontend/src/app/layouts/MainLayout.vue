@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { UiHeader, UiShell, UiSidebar, UiToggle } from '@/shared/components'
@@ -17,6 +17,7 @@ const { dark } = useTheme()
 
 const isPublicRoute = computed(() => route.meta.isPublic === true)
 const showSidebar = computed(() => authStore.isAuthenticated && !isPublicRoute.value)
+const sidebarOpen = ref(true)
 const sidebarNavigation = computed(() => buildSidebarNavigation(authStore))
 
 onMounted(() => {
@@ -32,9 +33,21 @@ function handleLogout() {
 </script>
 
 <template>
-  <UiShell :show-header="true" :show-sidebar="showSidebar">
+  <UiShell :show-header="true" :show-sidebar="showSidebar" :sidebar-open="sidebarOpen">
     <template #header>
       <UiHeader v-bind="mainLayoutConfig.header" :items="[]">
+        <button
+          v-if="showSidebar"
+          type="button"
+          class="sidebar-toggle"
+          aria-controls="app-sidebar"
+          :aria-expanded="sidebarOpen"
+          :aria-label="sidebarOpen ? 'Ocultar menú lateral' : 'Mostrar menú lateral'"
+          @click="sidebarOpen = !sidebarOpen"
+        >
+          <span aria-hidden="true">☰</span>
+          <span>Menú</span>
+        </button>
         <UiToggle v-model="dark" type="switch" label="Modo oscuro" class="theme" />
         <template v-if="isPublicRoute || !authStore.isAuthenticated">
           <span class="tecnm-campus">Campus Monclova</span>

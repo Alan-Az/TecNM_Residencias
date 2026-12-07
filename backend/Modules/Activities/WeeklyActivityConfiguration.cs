@@ -20,7 +20,7 @@ public class WeeklyActivityConfiguration : IEntityTypeConfiguration<WeeklyActivi
             .IsRequired();
 
         builder.Property(a => a.ActivityNumber)
-            .HasColumnName("activity_number")
+            .HasColumnName("number")
             .IsRequired();
 
         builder.Property(a => a.Title)

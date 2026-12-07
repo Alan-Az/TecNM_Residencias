@@ -65,7 +65,7 @@ public class CareerService : ICareerService
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var created = await _repository.CreateAsync(career);
@@ -97,7 +97,7 @@ public class CareerService : ICareerService
         career.Acronym = string.IsNullOrWhiteSpace(dto.Acronym) ? cleanCode : dto.Acronym.Trim().ToUpperInvariant();
         career.DepartmentId = dto.DepartmentId;
         career.UpdatedAt = DateTime.UtcNow;
-        career.UpdatedBy = _currentUser.UserId;
+        career.UpdatedBy = _currentUser.Email;
 
         var updated = await _repository.UpdateAsync(career);
         return Result<CareerResponseDto>.Success(MapToResponseDto(updated));
@@ -111,7 +111,7 @@ public class CareerService : ICareerService
 
         career.IsActive = !career.IsActive;
         career.UpdatedAt = DateTime.UtcNow;
-        career.UpdatedBy = _currentUser.UserId;
+        career.UpdatedBy = _currentUser.Email;
 
         var updated = await _repository.UpdateAsync(career);
         return Result<CareerResponseDto>.Success(MapToResponseDto(updated));

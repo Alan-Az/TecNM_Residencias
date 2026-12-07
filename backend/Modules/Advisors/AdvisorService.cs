@@ -138,7 +138,7 @@ public class AdvisorService : IAdvisorService
             IsVisible = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var created = await _advisorRepository.AddAsync(advisor);
@@ -175,7 +175,7 @@ public class AdvisorService : IAdvisorService
         advisor.AdvisorType = dto.AdvisorType;
         advisor.Title = dto.Title;
         advisor.UpdatedAt = DateTime.UtcNow;
-        advisor.UpdatedBy = _currentUser.UserId;
+        advisor.UpdatedBy = _currentUser.Email;
 
         await _advisorRepository.UpdateAsync(advisor);
 
@@ -194,7 +194,7 @@ public class AdvisorService : IAdvisorService
 
         advisor.IsActive = false;
         advisor.DeletedAt = DateTime.UtcNow;
-        advisor.DeletedBy = deletedByUserId;
+        advisor.DeletedBy = _currentUser.Email;
         await _advisorRepository.UpdateAsync(advisor);
         return Result<bool>.Success(true);
     }
@@ -239,7 +239,7 @@ public class AdvisorService : IAdvisorService
 
         project.AdvisorId = dto.AdvisorId;
         project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.UserId;
+        project.UpdatedBy = _currentUser.Email;
         await _projectRepository.UpdateAsync(project);
 
         if (project.StudentId > 0)
@@ -249,7 +249,7 @@ public class AdvisorService : IAdvisorService
             {
                 student.AdvisorId = dto.AdvisorId;
                 student.UpdatedAt = DateTime.UtcNow;
-                student.UpdatedBy = _currentUser.UserId;
+                student.UpdatedBy = _currentUser.Email;
                 await _studentRepository.UpdateAsync(student);
             }
         }
@@ -463,7 +463,7 @@ public class AdvisorService : IAdvisorService
                 Title = cleanTitle,
                 IsActive = true,
                 IsVisible = true,
-                CreatedBy = _currentUser.UserId,
+                CreatedBy = _currentUser.Email,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };

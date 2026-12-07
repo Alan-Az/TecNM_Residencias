@@ -54,7 +54,7 @@ public static class SolicitudRemediation
                         UploadedAt = project.CreatedAt,
                         CreatedAt = project.CreatedAt,
                         UpdatedAt = DateTime.UtcNow,
-                        CreatedBy = project.StudentId
+                        CreatedBy = "system"
                     };
                     dbContext.Documents.Add(newDoc);
                     confirmedCount++;

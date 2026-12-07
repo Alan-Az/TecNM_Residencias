@@ -90,17 +90,30 @@ public class RoleRepository : IRoleRepository
             .Where(rp => rp.RoleId == role.Id)
             .ToListAsync();
 
-        _context.RolePermissions.RemoveRange(existingRolePermissions);
-        await _context.SaveChangesAsync();
-
-        if (permissionIds.Count > 0)
-        {
-            var validPermissionIds = await _context.Permissions
+        var existingByPermId = existingRolePermissions.ToDictionary(rp => rp.PermissionId);
+        var validPermissionIds = permissionIds.Count > 0
+            ? await _context.Permissions
                 .Where(p => permissionIds.Contains(p.Id) && p.IsActive)
                 .Select(p => p.Id)
-                .ToListAsync();
+                .ToListAsync()
+            : new List<long>();
+        var validSet = validPermissionIds.ToHashSet();
 
-            foreach (var permId in validPermissionIds)
+        foreach (var existingRp in existingRolePermissions.Where(rp => !validSet.Contains(rp.PermissionId)))
+        {
+            existingRp.IsActive = false;
+            existingRp.DeletedAt = DateTime.UtcNow;
+        }
+
+        foreach (var permId in validPermissionIds)
+        {
+            if (existingByPermId.TryGetValue(permId, out var existingRp))
+            {
+                existingRp.IsActive = true;
+                existingRp.DeletedAt = null;
+                existingRp.DeletedBy = null;
+            }
+            else
             {
                 _context.RolePermissions.Add(new RolePermission
                 {
@@ -111,9 +124,9 @@ public class RoleRepository : IRoleRepository
                     UpdatedAt = DateTime.UtcNow
                 });
             }
-
-            await _context.SaveChangesAsync();
         }
+
+        await _context.SaveChangesAsync();
 
         return await GetRoleByIdAsync(role.Id) ?? role;
     }
@@ -125,9 +138,9 @@ public class RoleRepository : IRoleRepository
 
         role.IsActive = false;
         role.DeletedAt = DateTime.UtcNow;
-        role.DeletedBy = deletedByUserId;
+        role.DeletedBy = null;
         role.UpdatedAt = DateTime.UtcNow;
-        role.UpdatedBy = deletedByUserId;
+        role.UpdatedBy = null;
         _context.Roles.Update(role);
         await _context.SaveChangesAsync();
         return true;
@@ -281,7 +294,7 @@ public class RoleRepository : IRoleRepository
                     IsActive = true,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow,
-                    CreatedBy = performedByUserId
+                    CreatedBy = null
                 });
             }
 
@@ -302,7 +315,7 @@ public class RoleRepository : IRoleRepository
         {
             row.IsAdmin = isAdmin;
             row.UpdatedAt = DateTime.UtcNow;
-            row.UpdatedBy = updatedByUserId;
+            row.UpdatedBy = null;
         }
         await _context.SaveChangesAsync();
         return true;
@@ -357,7 +370,7 @@ public class RoleRepository : IRoleRepository
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = performedByUserId
+                CreatedBy = null
             };
             _context.UserRoles.Add(entry);
             await _context.SaveChangesAsync();
@@ -446,7 +459,7 @@ public class RoleRepository : IRoleRepository
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = performedByUserId
+            CreatedBy = null
         });
         await _context.SaveChangesAsync();
     }
@@ -512,7 +525,7 @@ public class RoleRepository : IRoleRepository
                 IsVisible = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = createdByUserId
+                CreatedBy = null
             });
         }
         else
@@ -524,7 +537,7 @@ public class RoleRepository : IRoleRepository
             if (academicPeriodId.HasValue) existingStudent.AcademicPeriodId = academicPeriodId.Value;
             if (careerId > 0) existingStudent.CareerId = careerId.Value;
             existingStudent.UpdatedAt = DateTime.UtcNow;
-            existingStudent.UpdatedBy = updatedByUserId;
+            existingStudent.UpdatedBy = null;
             _context.Students.Update(existingStudent);
         }
         await _context.SaveChangesAsync();
@@ -552,7 +565,7 @@ public class RoleRepository : IRoleRepository
                 IsVisible = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = createdByUserId
+                CreatedBy = null
             };
             _context.Advisors.Add(newAdvisor);
             await _context.SaveChangesAsync();
@@ -565,7 +578,7 @@ public class RoleRepository : IRoleRepository
             if (departmentId > 0) existingAdvisor.DepartmentId = departmentId.Value;
             if (advisorType.HasValue && advisorType.Value > 0) existingAdvisor.AdvisorType = advisorType.Value == 2 ? AdvisorType.External : AdvisorType.Internal;
             existingAdvisor.UpdatedAt = DateTime.UtcNow;
-            existingAdvisor.UpdatedBy = updatedByUserId;
+            existingAdvisor.UpdatedBy = null;
             _context.Advisors.Update(existingAdvisor);
             await _context.SaveChangesAsync();
             savedAdvisorId = existingAdvisor.Id;
@@ -583,7 +596,7 @@ public class RoleRepository : IRoleRepository
                 IsVisible = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = createdByUserId ?? updatedByUserId
+                CreatedBy = null
             });
             await _context.SaveChangesAsync();
         }
@@ -613,7 +626,7 @@ public class RoleRepository : IRoleRepository
                 IsVisible = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = createdByUserId
+                CreatedBy = null
             });
         }
         else
@@ -622,7 +635,7 @@ public class RoleRepository : IRoleRepository
             if (!string.IsNullOrWhiteSpace(title)) existing.Title = title.Trim();
             if (careerId > 0) existing.CareerId = careerId;
             existing.UpdatedAt = DateTime.UtcNow;
-            existing.UpdatedBy = updatedByUserId;
+            existing.UpdatedBy = null;
             _context.CareerHeads.Update(existing);
 
             resolvedFullName = existing.FullName;
@@ -697,7 +710,7 @@ public class RoleRepository : IRoleRepository
                 IsActive = true,
                 IsVisible = true,
                 CreatedAt = DateTime.UtcNow,
-                CreatedBy = performedByUserId
+                CreatedBy = null
             });
         }
 

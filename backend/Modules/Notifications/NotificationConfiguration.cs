@@ -56,8 +56,15 @@ public class UserNotificationReadConfiguration : IEntityTypeConfiguration<UserNo
         builder.HasKey(r => r.Id);
         builder.Property(r => r.Id).HasColumnName("id");
         builder.Property(r => r.NotificationId).HasColumnName("notification_id").IsRequired();
-        builder.Property(r => r.UserEmail).HasColumnName("user_email").HasMaxLength(150).IsRequired();
+        builder.Property(r => r.UserEmail).HasColumnName("email").HasMaxLength(150).IsRequired();
         builder.Property(r => r.ReadAt).HasColumnName("read_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+        builder.Property(r => r.IsActive).HasColumnName("is_active").HasDefaultValue(true).IsRequired();
+        builder.Property(r => r.CreatedBy).HasColumnName("created_by").HasMaxLength(150);
+        builder.Property(r => r.UpdatedBy).HasColumnName("updated_by").HasMaxLength(150);
+        builder.Property(r => r.DeletedBy).HasColumnName("deleted_by").HasMaxLength(150);
+        builder.Property(r => r.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+        builder.Property(r => r.UpdatedAt).HasColumnName("updated_at");
+        builder.Property(r => r.DeletedAt).HasColumnName("deleted_at");
 
         builder.HasIndex(r => new { r.UserEmail, r.NotificationId }).IsUnique();
     }

@@ -36,7 +36,7 @@ public class CompanyAgreementConfiguration : IEntityTypeConfiguration<CompanyAgr
             .HasMaxLength(100);
 
         builder.Property(ca => ca.AgreementScope)
-            .HasColumnName("agreement_scope")
+            .HasColumnName("scope")
             .HasMaxLength(50);
 
         builder.Property(ca => ca.Sector)
@@ -100,12 +100,35 @@ public class AgreementCompanyConfiguration : IEntityTypeConfiguration<AgreementC
             .HasColumnName("company_id");
 
         builder.Property(ac => ac.AgreementScope)
-            .HasColumnName("agreement_scope")
+            .HasColumnName("scope")
             .HasMaxLength(50);
+
+        builder.Property(ac => ac.IsActive)
+            .HasColumnName("is_active")
+            .HasDefaultValue(true)
+            .IsRequired();
+
+        builder.Property(ac => ac.CreatedBy)
+            .HasColumnName("created_by")
+            .HasMaxLength(150);
+
+        builder.Property(ac => ac.UpdatedBy)
+            .HasColumnName("updated_by")
+            .HasMaxLength(150);
+
+        builder.Property(ac => ac.DeletedBy)
+            .HasColumnName("deleted_by")
+            .HasMaxLength(150);
 
         builder.Property(ac => ac.CreatedAt)
             .HasColumnName("created_at")
             .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+        builder.Property(ac => ac.UpdatedAt)
+            .HasColumnName("updated_at");
+
+        builder.Property(ac => ac.DeletedAt)
+            .HasColumnName("deleted_at");
 
         builder.HasOne(ac => ac.Agreement)
             .WithMany(ca => ca.AgreementCompanies)

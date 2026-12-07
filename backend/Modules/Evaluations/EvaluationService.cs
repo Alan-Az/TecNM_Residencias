@@ -136,7 +136,7 @@ public class EvaluationService : IEvaluationService
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var saved = await _repository.SaveEvaluationAsync(eval);
@@ -216,7 +216,7 @@ public class EvaluationService : IEvaluationService
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var created = await _repository.CreateAdvisorySessionAsync(session);
@@ -293,7 +293,7 @@ public class EvaluationService : IEvaluationService
         session.StudentAttended = dto.StudentAttended;
         session.DocumentId = dto.DocumentId ?? session.DocumentId;
         session.UpdatedAt = DateTime.UtcNow;
-        session.UpdatedBy = _currentUser.UserId;
+        session.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateSessionAsync(session);
         return Result<AdvisorySessionResponseDto>.Success(MapSessionToDto(session));

@@ -22,9 +22,9 @@ public record CompanyResponseDto(
     bool IsActive,
     bool IsVisible,
     int DisplayOrder,
-    long? CreatedBy,
-    long? UpdatedBy,
-    long? DeletedBy,
+    string? CreatedBy,
+    string? UpdatedBy,
+    string? DeletedBy,
     DateTime? DeletedAt,
     DateTime CreatedAt,
     DateTime UpdatedAt

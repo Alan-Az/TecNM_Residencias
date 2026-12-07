@@ -135,7 +135,7 @@ public class OfficialTemplateService : IOfficialTemplateService
             IsActive = true,
             IsVisible = true,
             DisplayOrder = 0,
-            CreatedBy = userId,
+            CreatedBy = _currentUser.Email,
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -173,7 +173,7 @@ public class OfficialTemplateService : IOfficialTemplateService
             ChangeNotes = "Versión inicial del formato institucional.",
             UploadedAt = now,
             UploadedBy = userId,
-            CreatedBy = userId,
+            CreatedBy = _currentUser.Email,
             CreatedAt = now,
             UpdatedAt = now,
             IsActive = true,
@@ -202,7 +202,7 @@ public class OfficialTemplateService : IOfficialTemplateService
         template.Name = dto.Name.Trim();
         template.Description = dto.Description?.Trim();
         template.Category = string.IsNullOrWhiteSpace(dto.Category) ? "General" : dto.Category.Trim();
-        template.UpdatedBy = userId;
+        template.UpdatedBy = _currentUser.Email;
         template.UpdatedAt = DateTime.UtcNow;
 
         await _repository.UpdateAsync(template);
@@ -254,7 +254,7 @@ public class OfficialTemplateService : IOfficialTemplateService
         template.CurrentFilePath = storedFilePath;
         template.CurrentFileSize = dto.File.Length;
         template.CurrentContentType = contentType;
-        template.UpdatedBy = userId;
+        template.UpdatedBy = _currentUser.Email;
         template.UpdatedAt = now;
 
         await _repository.UpdateAsync(template);
@@ -271,7 +271,7 @@ public class OfficialTemplateService : IOfficialTemplateService
             ChangeNotes = string.IsNullOrWhiteSpace(dto.ChangeNotes) ? $"Actualización a versión {nextVersion}." : dto.ChangeNotes.Trim(),
             UploadedAt = now,
             UploadedBy = userId,
-            CreatedBy = userId,
+            CreatedBy = _currentUser.Email,
             CreatedAt = now,
             UpdatedAt = now,
             IsActive = true,
@@ -290,10 +290,9 @@ public class OfficialTemplateService : IOfficialTemplateService
         if (template == null)
             return Result<bool>.Failure("Formato institucional no encontrado.", 404);
 
-        var userId = _currentUser.UserId > 0 ? _currentUser.UserId : (long?)null;
         template.IsActive = false;
         template.DeletedAt = DateTime.UtcNow;
-        template.DeletedBy = userId;
+        template.DeletedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(template);
         await _repository.SaveChangesAsync();
@@ -311,7 +310,7 @@ public class OfficialTemplateService : IOfficialTemplateService
         template.DeletedAt = null;
         template.DeletedBy = null;
         template.UpdatedAt = DateTime.UtcNow;
-        template.UpdatedBy = _currentUser.UserId > 0 ? _currentUser.UserId : (long?)null;
+        template.UpdatedBy = _currentUser.Email;
 
         await _repository.UpdateAsync(template);
         await _repository.SaveChangesAsync();

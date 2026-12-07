@@ -351,7 +351,7 @@ public class SearchService : ISearchService
                     a.full_name AS full_name,
                     COALESCE(a.title, '') AS title,
                     COALESCE(a.employee_code, '') AS employee_code,
-                    a.advisor_type::text AS advisor_type,
+                    a.type::text AS advisor_type,
                     a.department_id AS department_id,
                     a.email AS email,
                     (SELECT COUNT(*)::int FROM students s WHERE s.advisor_id = a.id AND s.is_active = true) AS assigned_students_count,
@@ -363,7 +363,7 @@ public class SearchService : ISearchService
                 SELECT 
                     p.id AS id,
                     p.title AS title,
-                    COALESCE(p.project_type, '') AS project_type,
+                    COALESCE(p.type, '') AS project_type,
                     p.status::text AS status,
                     CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
                     COALESCE(a.full_name, 'Sin Asignar') AS advisor_name,
@@ -425,7 +425,7 @@ public class SearchService : ISearchService
                 SELECT
                     d.id AS id,
                     d.file_name AS file_name,
-                    d.document_type::text AS document_type,
+                    d.type::text AS document_type,
                     d.status::text AS status,
                     CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
                     COALESCE(s.control_number, '') AS control_number,

@@ -56,7 +56,7 @@ public class RoleService : IRoleService
             DisplayOrder = 0,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.UserId
+            CreatedBy = _currentUser.Email
         };
 
         var created = await _roleRepository.CreateRoleAsync(role, dto.PermissionIds ?? new List<long>());
@@ -75,7 +75,7 @@ public class RoleService : IRoleService
         role.Name = dto.Name.Trim();
         role.Description = dto.Description?.Trim();
         role.UpdatedAt = DateTime.UtcNow;
-        role.UpdatedBy = _currentUser.UserId;
+        role.UpdatedBy = _currentUser.Email;
 
         var updated = await _roleRepository.UpdateRoleAsync(role, dto.PermissionIds ?? new List<long>());
         return Result<RoleResponseDto>.Success(MapRoleToDto(updated));
@@ -465,7 +465,7 @@ public class RoleService : IRoleService
         }
 
         user.UpdatedAt = DateTime.UtcNow;
-        user.UpdatedBy = _currentUser.UserId;
+        user.UpdatedBy = _currentUser.Email;
 
         try
         {

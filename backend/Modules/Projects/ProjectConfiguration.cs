@@ -47,7 +47,7 @@ public class ProjectConfiguration : IEntityTypeConfiguration<Project>
             .IsRequired();
 
         builder.Property(p => p.ProjectType)
-            .HasColumnName("project_type")
+            .HasColumnName("type")
             .HasMaxLength(100);
 
         builder.Property(p => p.ProblemStatement)

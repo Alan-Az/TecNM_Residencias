@@ -20,7 +20,7 @@ public class ProjectObjectiveConfiguration : IEntityTypeConfiguration<ProjectObj
             .IsRequired();
 
         builder.Property(o => o.ObjectiveNumber)
-            .HasColumnName("objective_number")
+            .HasColumnName("number")
             .IsRequired();
 
         builder.Property(o => o.Description)

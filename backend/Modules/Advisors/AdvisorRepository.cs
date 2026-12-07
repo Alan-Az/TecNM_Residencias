@@ -195,7 +195,7 @@ public class AdvisorRepository : IAdvisorRepository
                 IsVisible = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-                CreatedBy = createdBy
+                CreatedBy = createdBy.HasValue && createdBy.Value > 0 ? createdBy.Value.ToString() : null
             });
             await _context.SaveChangesAsync();
         }

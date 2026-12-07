@@ -67,14 +67,14 @@ public class SystemSettingService : ISystemSettingService
                     Value = kv.Value.Value,
                     Description = kv.Value.Desc,
                     UpdatedAt = DateTime.UtcNow,
-                    UpdatedBy = userId
+                    UpdatedBy = userId > 0 ? userId.ToString() : null
                 });
             }
             else
             {
                 setting.Value = kv.Value.Value;
                 setting.UpdatedAt = DateTime.UtcNow;
-                setting.UpdatedBy = userId;
+                setting.UpdatedBy = userId > 0 ? userId.ToString() : null;
                 _context.SystemSettings.Update(setting);
             }
         }
@@ -164,14 +164,14 @@ public class SystemSettingService : ISystemSettingService
                 Value = htmlContent,
                 Description = "Plantilla HTML oficial para Carta de Presentación",
                 UpdatedAt = DateTime.UtcNow,
-                UpdatedBy = userId
+                UpdatedBy = userId > 0 ? userId.ToString() : null
             });
         }
         else
         {
             setting.Value = htmlContent;
             setting.UpdatedAt = DateTime.UtcNow;
-            setting.UpdatedBy = userId;
+            setting.UpdatedBy = userId > 0 ? userId.ToString() : null;
             _context.SystemSettings.Update(setting);
         }
 
@@ -486,7 +486,7 @@ public class SystemSettingService : ISystemSettingService
         }
         setting29.Value = dto.Formato29Deadline.HasValue ? dto.Formato29Deadline.Value.ToString("O") : string.Empty;
         setting29.UpdatedAt = now;
-        setting29.UpdatedBy = userId;
+        setting29.UpdatedBy = userId > 0 ? userId.ToString() : null;
 
         var setting30 = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "documents.formato30_deadline");
         if (setting30 == null)
@@ -500,7 +500,7 @@ public class SystemSettingService : ISystemSettingService
         }
         setting30.Value = dto.Formato30Deadline.HasValue ? dto.Formato30Deadline.Value.ToString("O") : string.Empty;
         setting30.UpdatedAt = now;
-        setting30.UpdatedBy = userId;
+        setting30.UpdatedBy = userId > 0 ? userId.ToString() : null;
 
         await using var transaction = _context.Database.IsRelational()
             ? await _context.Database.BeginTransactionAsync()

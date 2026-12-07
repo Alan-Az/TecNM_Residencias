@@ -42,7 +42,7 @@ public class AdvisorConfiguration : IEntityTypeConfiguration<Advisor>
             .IsRequired();
 
         builder.Property(a => a.AdvisorType)
-            .HasColumnName("advisor_type")
+            .HasColumnName("type")
             .HasConversion<string>()
             .IsRequired();
 

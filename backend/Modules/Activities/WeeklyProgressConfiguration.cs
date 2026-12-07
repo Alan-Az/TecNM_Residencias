@@ -20,7 +20,7 @@ public class WeeklyProgressConfiguration : IEntityTypeConfiguration<WeeklyProgre
             .IsRequired();
 
         builder.Property(p => p.WeekNumber)
-            .HasColumnName("week_number")
+            .HasColumnName("week")
             .IsRequired();
 
         builder.Property(p => p.Status)

@@ -556,7 +556,7 @@ public static class DbSeeder
                     process_status VARCHAR(50) NULL,
                     pit_code VARCHAR(20) NULL,
                     cia_type VARCHAR(100) NULL,
-                    agreement_scope VARCHAR(50) NULL,
+                    scope VARCHAR(50) NULL,
                     sector VARCHAR(50) NULL,
                     business_line VARCHAR(150) NULL,
                     company_size VARCHAR(50) NULL,
@@ -588,12 +588,12 @@ public static class DbSeeder
                 CREATE TABLE IF NOT EXISTS agreement_companies (
                     agreement_id BIGINT NOT NULL REFERENCES company_agreements(id) ON DELETE CASCADE,
                     company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-                    agreement_scope VARCHAR(50) NULL,
+                    scope VARCHAR(50) NULL,
                     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (agreement_id, company_id)
                 );
 
-                ALTER TABLE agreement_companies ADD COLUMN IF NOT EXISTS agreement_scope VARCHAR(50) NULL;
+                ALTER TABLE agreement_companies ADD COLUMN IF NOT EXISTS scope VARCHAR(50) NULL;
 
                 CREATE INDEX IF NOT EXISTS ix_agreement_companies_company_id ON agreement_companies(company_id);
                 CREATE INDEX IF NOT EXISTS ix_agreement_companies_agreement_id ON agreement_companies(agreement_id);
@@ -635,14 +635,14 @@ public static class DbSeeder
                 IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='documents' AND column_name='status' AND data_type='USER-DEFINED') THEN
                     ALTER TABLE documents ALTER COLUMN status TYPE VARCHAR(50) USING status::text;
                 END IF;
-                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='documents' AND column_name='document_type' AND data_type='USER-DEFINED') THEN
-                    ALTER TABLE documents ALTER COLUMN document_type TYPE VARCHAR(50) USING document_type::text;
+                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='documents' AND column_name='type' AND data_type='USER-DEFINED') THEN
+                    ALTER TABLE documents ALTER COLUMN type TYPE VARCHAR(50) USING type::text;
                 END IF;
                 IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='evaluations' AND column_name='period' AND data_type='USER-DEFINED') THEN
                     ALTER TABLE evaluations ALTER COLUMN period TYPE VARCHAR(50) USING period::text;
                 END IF;
-                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='advisors' AND column_name='advisor_type' AND data_type='USER-DEFINED') THEN
-                    ALTER TABLE advisors ALTER COLUMN advisor_type TYPE VARCHAR(50) USING advisor_type::text;
+                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='advisors' AND column_name='type' AND data_type='USER-DEFINED') THEN
+                    ALTER TABLE advisors ALTER COLUMN type TYPE VARCHAR(50) USING type::text;
                 END IF;
                 ALTER TABLE companies ADD COLUMN IF NOT EXISTS company_size VARCHAR(50);
                 UPDATE companies SET company_size = 'Mediana' WHERE company_size IS NULL;
@@ -718,11 +718,11 @@ public static class DbSeeder
                 CREATE TABLE IF NOT EXISTS user_notification_reads (
                     id BIGSERIAL PRIMARY KEY,
                     notification_id BIGINT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-                    user_email VARCHAR(150) NOT NULL,
+                    email VARCHAR(150) NOT NULL,
                     read_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    CONSTRAINT uq_user_notification_reads UNIQUE (user_email, notification_id)
+                    CONSTRAINT uq_user_notification_reads UNIQUE (email, notification_id)
                 );
-                CREATE INDEX IF NOT EXISTS ix_user_notification_reads_email ON user_notification_reads(user_email);
+                CREATE INDEX IF NOT EXISTS ix_user_notification_reads_email ON user_notification_reads(email);
 
                 CREATE TABLE IF NOT EXISTS official_templates (
                     id BIGSERIAL PRIMARY KEY,
@@ -805,7 +805,7 @@ public static class DbSeeder
                 a.full_name AS full_name,
                 COALESCE(a.title, '') AS title,
                 COALESCE(a.employee_code, '') AS employee_code,
-                a.advisor_type::text AS advisor_type,
+                a.type::text AS advisor_type,
                 a.department_id AS department_id,
                 a.email AS email,
                 (SELECT COUNT(*)::int FROM students s WHERE s.advisor_id = a.id AND s.is_active = true) AS assigned_students_count,
@@ -817,7 +817,7 @@ public static class DbSeeder
             SELECT 
                 p.id AS id,
                 p.title AS title,
-                COALESCE(p.project_type, '') AS project_type,
+                COALESCE(p.type, '') AS project_type,
                 p.status::text AS status,
                 CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
                 COALESCE(a.full_name, 'Sin Asignar') AS advisor_name,
@@ -884,7 +884,7 @@ public static class DbSeeder
             SELECT
                 d.id AS id,
                 d.file_name AS file_name,
-                d.document_type::text AS document_type,
+                d.type::text AS document_type,
                 d.status::text AS status,
                 CONCAT(s.first_name, ' ', s.last_name_1) AS student_name,
                 COALESCE(s.control_number, '') AS control_number,

@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Caching.Memory;
 using TecNM.Residency.Common;
 
 namespace TecNM.Residency.Auth;
@@ -13,18 +12,16 @@ namespace TecNM.Residency.Auth;
 [AllowAnonymous]
 [Route("api/v1/auth/central")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class LoginControlController(IConfiguration config, IHttpClientFactory clients, IMemoryCache cache, IAuthService auth) : ControllerBase
+public class LoginControlController(IConfiguration config, IHttpClientFactory clients, LoginControlCompletionStore completions, IAuthService auth) : ControllerBase
 {
-    private static readonly object ResultLock = new();
     private const string StateCookie = "residencias_central_state";
     private const string ResultCookie = "residencias_central_result";
-    private CookieOptions Cookie() => new() { HttpOnly = true, Secure = Request.IsHttps, SameSite = SameSiteMode.Lax, Path = "/", MaxAge = TimeSpan.FromMinutes(2) };
+    private CookieOptions Cookie() => new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/", MaxAge = TimeSpan.FromMinutes(2) };
     private static string RandomValue() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
     private static bool Token(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
-    private IActionResult Finish(Result<AuthTokenResponseDto> result)
+    private async Task<IActionResult> Finish(Result<AuthTokenResponseDto> result)
     {
-        var id = RandomValue();
-        cache.Set("central-result:" + id, result, TimeSpan.FromMinutes(2));
+        var id = await completions.IssueAsync(result, HttpContext.RequestAborted);
         Response.Cookies.Append(ResultCookie, id, Cookie());
         return Redirect("/auth/login?central=1");
     }
@@ -32,6 +29,7 @@ public class LoginControlController(IConfiguration config, IHttpClientFactory cl
     [HttpGet("callback")]
     public async Task<IActionResult> Callback([FromQuery] string? ticket, [FromQuery] string? code, [FromQuery] string? state, CancellationToken ct)
     {
+        if (!Request.IsHttps) return BadRequest(new { message = "El acceso requiere HTTPS." });
         Response.Headers["Referrer-Policy"] = "no-referrer";
         var authorize = config["LoginControl:AuthorizeUrl"];
         var exchange = config["LoginControl:ExchangeUrl"];
@@ -39,7 +37,7 @@ public class LoginControlController(IConfiguration config, IHttpClientFactory cl
         if (!Uri.TryCreate(authorize, UriKind.Absolute, out var authUri) || authUri.Scheme != Uri.UriSchemeHttps ||
             !Uri.TryCreate(exchange, UriKind.Absolute, out var exchangeUri) || exchangeUri.Scheme != Uri.UriSchemeHttps ||
             !Guid.TryParse(config["LoginControl:ModuleId"], out var moduleId) || moduleId == Guid.Empty || !Token(key))
-            return Finish(Result<AuthTokenResponseDto>.Failure("LoginControl no está configurado.", 503));
+            return await Finish(Result<AuthTokenResponseDto>.Failure("LoginControl no está configurado.", 503));
         if (ticket != null && code == null && state == null && Token(ticket))
         {
             var generated = RandomValue();
@@ -49,17 +47,17 @@ public class LoginControlController(IConfiguration config, IHttpClientFactory cl
         var saved = Request.Cookies[StateCookie];
         Response.Cookies.Delete(StateCookie, Cookie());
         if (!Token(code) || !Token(state) || !Token(saved) || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(state!), System.Text.Encoding.ASCII.GetBytes(saved!)))
-            return Finish(Result<AuthTokenResponseDto>.Failure("No se pudo verificar el acceso. Inténtalo nuevamente.", 403));
+            return await Finish(Result<AuthTokenResponseDto>.Failure("No se pudo verificar el acceso. Inténtalo nuevamente.", 403));
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, exchangeUri);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             request.Content = JsonContent.Create(new { moduleId, code });
             using var response = await clients.CreateClient("LoginControl").SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode) return Finish(Result<AuthTokenResponseDto>.Failure("LoginControl rechazó el acceso.", 403));
+            if (!response.IsSuccessStatusCode) return await Finish(Result<AuthTokenResponseDto>.Failure("LoginControl rechazó el acceso.", 403));
             var payload = await response.Content.ReadFromJsonAsync<ExchangeResponse>(cancellationToken: ct);
-            if (payload?.User == null || payload.Session == null || payload.Session.Id == Guid.Empty || payload.Session.ExpiresAt <= DateTimeOffset.UtcNow) return Finish(Result<AuthTokenResponseDto>.Failure("Respuesta de LoginControl inválida.", 502));
-            return Finish(await auth.CentralStudentLoginAsync(
+            if (payload?.User == null || payload.Session == null || payload.Session.Id == Guid.Empty || payload.Session.ExpiresAt <= DateTimeOffset.UtcNow) return await Finish(Result<AuthTokenResponseDto>.Failure("Respuesta de LoginControl inválida.", 502));
+            return await Finish(await auth.CentralStudentLoginAsync(
                 payload.User.Id,
                 payload.User.GoogleEmail,
                 payload.User.MicrosoftEmail,
@@ -71,24 +69,21 @@ public class LoginControlController(IConfiguration config, IHttpClientFactory cl
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         {
-            return Finish(Result<AuthTokenResponseDto>.Failure("No fue posible conectar con LoginControl.", 503));
+            return await Finish(Result<AuthTokenResponseDto>.Failure("No fue posible conectar con LoginControl.", 503));
         }
     }
 
     [HttpPost("complete")]
-    public IActionResult Complete()
+    public async Task<IActionResult> Complete(CancellationToken ct)
     {
+        if (!Request.IsHttps) return BadRequest(new { message = "El acceso requiere HTTPS." });
         if (Request.Headers["Sec-Fetch-Site"] == "cross-site") return StatusCode(403);
         var id = Request.Cookies[ResultCookie];
         Response.Cookies.Delete(ResultCookie, Cookie());
         if (!Token(id)) return Unauthorized(new { message = "El acceso venció. Inténtalo nuevamente." });
-        lock (ResultLock)
-        {
-            if (!cache.TryGetValue<Result<AuthTokenResponseDto>>("central-result:" + id, out var result) || result == null)
-                return Unauthorized(new { message = "El acceso venció. Inténtalo nuevamente." });
-            cache.Remove("central-result:" + id);
-            return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode ?? 400, new { message = result.ErrorMessage });
-        }
+        var result = await completions.ConsumeAsync(id!, ct);
+        if (result == null) return Unauthorized(new { message = "El acceso venció. Inténtalo nuevamente." });
+        return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode ?? 400, new { message = result.ErrorMessage });
     }
 
     private sealed record ExchangeResponse(ExchangeUser? User, ExchangeSession? Session);

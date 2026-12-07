@@ -44,6 +44,12 @@ public class AuthService : IAuthService
         // 1. Buscar asignación de rol staff/administrativo primero (por centralId o email)
         var roleAssignments = await _authRepository.GetActiveRoleAssignmentsAsync(centralId, emails);
 
+        if (roleAssignments.Any(a => a.LoginControlUserId.HasValue && a.LoginControlUserId != centralId)
+            || roleAssignments.Select(a => a.Email).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any()
+            || (roleAssignments.Any(a => CareerHeadRole.IsCode(a.Role?.Code))
+                && (roleAssignments.Count != 1 || roleAssignments.Any(a => a.IsAdmin))))
+            return Result<AuthTokenResponseDto>.Failure("La identidad requiere revisión administrativa.", 403);
+
         var primaryAssignment = roleAssignments
             .OrderByDescending(ur => ur.IsAdmin || ur.Role!.Code == "admin")
             .FirstOrDefault();
@@ -74,6 +80,12 @@ public class AuthService : IAuthService
         var advisorProfile = await _authRepository.GetActiveAdvisorByCentralIdOrEmailsAsync(centralId, emails);
 
         var careerHeadProfile = await _authRepository.GetActiveCareerHeadByCentralIdOrEmailsAsync(centralId, emails);
+
+        if (careerHeadProfile?.LoginControlUserId is Guid linkedHead && linkedHead != centralId
+            || advisorProfile?.LoginControlUserId is Guid linkedAdvisor && linkedAdvisor != centralId
+            || (careerHeadProfile != null && advisorProfile != null
+                && !string.Equals(careerHeadProfile.Email, advisorProfile.Email, StringComparison.OrdinalIgnoreCase)))
+            return Result<AuthTokenResponseDto>.Failure("La identidad requiere revisión administrativa.", 403);
 
         if (careerHeadProfile != null)
         {
@@ -405,9 +417,7 @@ public class AuthService : IAuthService
             new("is_admin", isAdmin.ToString().ToLowerInvariant())
         };
 
-        if (role == UserRole.CareerHead)
-            claimsList.Add(new Claim(ClaimTypes.Role, "careerhead"));
-        else if (role == UserRole.Coordinator)
+        if (role == UserRole.Coordinator)
             claimsList.Add(new Claim(ClaimTypes.Role, "coordinator"));
 
         if (advisorId.HasValue && advisorId.Value > 0)

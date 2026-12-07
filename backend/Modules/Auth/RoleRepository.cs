@@ -14,6 +14,11 @@ public class RoleRepository : IRoleRepository
         _context = context;
     }
 
+    public async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginUserWriteAsync() =>
+        _context.Database.IsRelational()
+            ? await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable)
+            : null;
+
     public async Task<PaginatedResult<Role>> GetPagedRolesAsync(PaginationQuery query, bool includeInactive = false)
     {
         IQueryable<Role> q = _context.Roles
@@ -263,45 +268,50 @@ public class RoleRepository : IRoleRepository
     public async Task<bool> AssignUserRolesAsync(long userId, List<long> roleIds, long performedByUserId)
     {
         var anchor = await _context.UserRoles.FindAsync(userId);
-        if (anchor == null) return false;
-
-        var email = anchor.Email;
-        var lower = email.Trim().ToLowerInvariant();
-        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.Email.ToLower() == lower && ur.IsAdmin);
-
-        var existingAssignments = await _context.UserRoles
-            .Where(ur => ur.Email.ToLower() == lower)
-            .ToListAsync();
-
-        _context.UserRoles.RemoveRange(existingAssignments);
-        await _context.SaveChangesAsync();
-
-        if (roleIds.Count > 0)
-        {
-            var validRoleIds = await _context.Roles
-                .Where(r => roleIds.Contains(r.Id) && r.IsActive)
-                .Select(r => r.Id)
-                .ToListAsync();
-
-            foreach (var roleId in validRoleIds)
-            {
-                _context.UserRoles.Add(new UserRoleAssignment
-                {
-                    Email = email,
-                    LoginControlUserId = anchor.LoginControlUserId,
-                    IsAdmin = isAdmin,
-                    RoleId = roleId,
-                    IsActive = true,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow,
-                    CreatedBy = null
-                });
-            }
-
-            await _context.SaveChangesAsync();
-        }
-
+        if (anchor == null || !anchor.IsActive) return false;
+        var rows = await _context.UserRoles.Include(r => r.Role).Where(r => r.Email.ToLower() == anchor.Email.ToLower()).ToListAsync();
+        var isAdmin = rows.Any(r => r.IsActive && r.IsAdmin);
+        var roles = await ValidateRolesAsync(roleIds, isAdmin);
+        var wasCareerHead = rows.Any(r => r.IsActive && CareerHeadRole.IsCode(r.Role?.Code));
+        if (wasCareerHead != roles.Any(r => CareerHeadRole.IsCode(r.Code)))
+            throw new RoleAssignmentException("Usa la edición de usuario para cambiar el rol de jefe de carrera.");
+        await ReplaceRolesAsync(rows, roles, anchor.Email, anchor.LoginControlUserId, isAdmin);
         return true;
+    }
+
+    private async Task<List<Role>> ValidateRolesAsync(List<long> ids, bool isAdmin)
+    {
+        var roles = await _context.Roles.Where(r => r.IsActive && ids.Contains(r.Id)).ToListAsync();
+        if (roles.Count != ids.Distinct().Count())
+            throw new RoleAssignmentException("Uno de los roles seleccionados no existe o está inactivo.");
+        if (roles.Any(r => CareerHeadRole.IsCode(r.Code)) && (roles.Count != 1 || isAdmin))
+            throw new RoleAssignmentException(CareerHeadRole.Conflict);
+        return roles;
+    }
+
+    private async Task ReplaceRolesAsync(List<UserRoleAssignment> rows, List<Role> roles, string email, Guid? centralId, bool isAdmin)
+    {
+        foreach (var row in rows)
+        {
+            row.Email = email;
+            row.IsAdmin = isAdmin;
+            if (row.IsActive && roles.All(r => r.Id != row.RoleId)) _context.UserRoles.Remove(row);
+        }
+        foreach (var role in roles)
+        {
+            var row = rows.FirstOrDefault(r => r.RoleId == role.Id);
+            if (row == null)
+            {
+                row = new UserRoleAssignment { Email = email, RoleId = role.Id };
+                _context.UserRoles.Add(row);
+            }
+            row.IsAdmin = isAdmin;
+            row.LoginControlUserId ??= centralId;
+            row.IsActive = true;
+            row.DeletedAt = null;
+            row.DeletedBy = null;
+        }
+        await _context.SaveChangesAsync();
     }
 
     public async Task<bool> ToggleUserAdminStatusAsync(long userId, bool isAdmin, long updatedByUserId)
@@ -310,7 +320,9 @@ public class RoleRepository : IRoleRepository
         if (anchor == null || !anchor.IsActive) return false;
 
         var lower = anchor.Email.Trim().ToLowerInvariant();
-        var rows = await _context.UserRoles.Where(ur => ur.Email.ToLower() == lower).ToListAsync();
+        var rows = await _context.UserRoles.Include(ur => ur.Role).Where(ur => ur.Email.ToLower() == lower).ToListAsync();
+        if (isAdmin && rows.Any(r => r.IsActive && CareerHeadRole.IsCode(r.Role?.Code)))
+            throw new RoleAssignmentException(CareerHeadRole.Conflict);
         foreach (var row in rows)
         {
             row.IsAdmin = isAdmin;
@@ -354,36 +366,20 @@ public class RoleRepository : IRoleRepository
     public async Task<FederatedUserRecord> CreateUserAsync(string email, bool isAdmin, List<long> roleIds, long performedByUserId)
     {
         var cleanEmail = email.Trim().ToLowerInvariant();
-        var validRoleIds = await _context.Roles
-            .Where(r => roleIds.Contains(r.Id) && r.IsActive)
-            .Select(r => r.Id)
-            .ToListAsync();
-
-        long firstId = 0;
-        foreach (var roleId in validRoleIds)
-        {
-            var entry = new UserRoleAssignment
-            {
-                Email = cleanEmail,
-                IsAdmin = isAdmin,
-                RoleId = roleId,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-                CreatedBy = null
-            };
-            _context.UserRoles.Add(entry);
-            await _context.SaveChangesAsync();
-            if (firstId == 0) firstId = entry.Id;
-        }
-
-        return await GetUserByIdAsync(firstId) ?? new FederatedUserRecord { Id = firstId, Email = cleanEmail, IsAdmin = isAdmin, IsActive = true };
+        var roles = await ValidateRolesAsync(roleIds, isAdmin);
+        var prior = await _context.UserRoles.Where(ur => ur.Email.ToLower() == cleanEmail).ToListAsync();
+        if (prior.Any(r => r.IsActive)) throw new RoleAssignmentException("El correo electrónico ya se encuentra registrado.");
+        await ReplaceRolesAsync(prior, roles, cleanEmail, null, isAdmin);
+        var id = await _context.UserRoles.Where(r => r.Email.ToLower() == cleanEmail && r.IsActive).MinAsync(r => r.Id);
+        return (await GetUserByIdAsync(id))!;
     }
 
     public async Task<FederatedUserRecord> UpdateUserAsync(long userId, string email, bool isAdmin, List<long> roleIds, long performedByUserId)
     {
         var anchor = await _context.UserRoles.FindAsync(userId);
-        var oldEmail = (anchor?.Email ?? email).Trim().ToLowerInvariant();
+        if (anchor == null || !anchor.IsActive) throw new RoleAssignmentException("Usuario no encontrado o inactivo.");
+        var roles = await ValidateRolesAsync(roleIds, isAdmin);
+        var oldEmail = anchor.Email.Trim().ToLowerInvariant();
         var cleanEmail = email.Trim().ToLowerInvariant();
 
         if (oldEmail != cleanEmail)
@@ -398,11 +394,10 @@ public class RoleRepository : IRoleRepository
             foreach (var uc in ucs) uc.Email = cleanEmail;
         }
 
-        var existing = await _context.UserRoles.Where(ur => ur.Email.ToLower() == oldEmail || ur.Email.ToLower() == cleanEmail).ToListAsync();
-        _context.UserRoles.RemoveRange(existing);
-        await _context.SaveChangesAsync();
-
-        return await CreateUserAsync(cleanEmail, isAdmin, roleIds, performedByUserId);
+        var existing = await _context.UserRoles.Where(ur => ur.Email.ToLower() == oldEmail).ToListAsync();
+        await ReplaceRolesAsync(existing, roles, cleanEmail, anchor.LoginControlUserId, isAdmin);
+        var id = await _context.UserRoles.Where(r => r.Email.ToLower() == cleanEmail && r.IsActive).MinAsync(r => r.Id);
+        return (await GetUserByIdAsync(id))!;
     }
 
     public async Task<Student?> GetStudentByEmailAsync(string email)
@@ -449,8 +444,26 @@ public class RoleRepository : IRoleRepository
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code.ToLower() == roleCode.ToLower() && r.IsActive);
         if (role == null) return;
 
-        var existing = await _context.UserRoles.FirstOrDefaultAsync(ur => ur.Email.ToLower() == lower && ur.RoleId == role.Id);
-        if (existing != null) return;
+        var assignments = await _context.UserRoles.Include(r => r.Role).Where(r => r.Email.ToLower() == lower).ToListAsync();
+        if (assignments.Any(r => r.IsActive && CareerHeadRole.IsCode(r.Role?.Code)))
+        {
+            if (role.Code is "advisor" or "asesor" || CareerHeadRole.IsCode(role.Code)) return;
+            throw new RoleAssignmentException(CareerHeadRole.Conflict);
+        }
+        if (CareerHeadRole.IsCode(role.Code) && assignments.Any(r => r.IsActive))
+            throw new RoleAssignmentException(CareerHeadRole.Conflict);
+        var existing = assignments.FirstOrDefault(r => r.RoleId == role.Id);
+        if (existing != null)
+        {
+            if (!existing.IsActive)
+            {
+                existing.IsActive = true;
+                existing.DeletedBy = null;
+                existing.DeletedAt = null;
+                await _context.SaveChangesAsync();
+            }
+            return;
+        }
 
         _context.UserRoles.Add(new UserRoleAssignment
         {
@@ -573,6 +586,9 @@ public class RoleRepository : IRoleRepository
         }
         else
         {
+            existingAdvisor.IsActive = true;
+            existingAdvisor.DeletedAt = null;
+            existingAdvisor.DeletedBy = null;
             if (!string.IsNullOrWhiteSpace(fullName)) existingAdvisor.FullName = fullName.Trim();
             if (!string.IsNullOrWhiteSpace(title)) existingAdvisor.Title = title.Trim();
             if (departmentId > 0) existingAdvisor.DepartmentId = departmentId.Value;
@@ -631,6 +647,9 @@ public class RoleRepository : IRoleRepository
         }
         else
         {
+            existing.IsActive = true;
+            existing.DeletedAt = null;
+            existing.DeletedBy = null;
             if (!string.IsNullOrWhiteSpace(fullName)) existing.FullName = fullName.Trim();
             if (!string.IsNullOrWhiteSpace(title)) existing.Title = title.Trim();
             if (careerId > 0) existing.CareerId = careerId;

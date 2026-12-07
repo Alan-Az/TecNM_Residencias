@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -136,6 +138,7 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 
 builder.Services.AddScoped<IAuthRepository, AuthRepository>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<LoginControlCompletionStore>();
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddHttpClient("ExternalModules", client =>
@@ -187,6 +190,19 @@ builder.Services.AddScoped<IEmailVerificationService, EmailVerificationService>(
 var app = builder.Build();
 
 app.UseCors("AllowAll");
+var trustedProxy = app.Configuration["ForwardedHeaders:KnownProxy"];
+if (!string.IsNullOrWhiteSpace(trustedProxy))
+{
+    var forwarded = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedProto
+    };
+    forwarded.KnownIPNetworks.Clear();
+    forwarded.KnownProxies.Clear();
+    forwarded.KnownProxies.Add(IPAddress.Parse(trustedProxy));
+    app.UseForwardedHeaders(forwarded);
+}
+
 
 app.UseAuthentication();
 app.UseAuthorization();

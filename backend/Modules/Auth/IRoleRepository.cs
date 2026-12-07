@@ -6,6 +6,7 @@ namespace TecNM.Residency.Auth;
 
 public interface IRoleRepository
 {
+    Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginUserWriteAsync();
     Task<PaginatedResult<Role>> GetPagedRolesAsync(PaginationQuery query, bool includeInactive = false);
     Task<Role?> GetRoleByIdAsync(long id);
     Task<Role?> GetRoleByCodeAsync(string code);

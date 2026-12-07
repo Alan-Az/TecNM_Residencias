@@ -42,13 +42,14 @@ public class RoleService : IRoleService
         if (string.IsNullOrWhiteSpace(dto.Code) || string.IsNullOrWhiteSpace(dto.Name))
             return Result<RoleResponseDto>.Failure("El código y el nombre del rol son obligatorios", 400);
 
-        var existing = await _roleRepository.GetRoleByCodeAsync(dto.Code);
+        var code = CareerHeadRole.IsCode(dto.Code) ? "jefecarrera" : dto.Code.Trim().ToLowerInvariant();
+        var existing = await _roleRepository.GetRoleByCodeAsync(code);
         if (existing != null)
             return Result<RoleResponseDto>.Failure("Ya existe un rol con ese código", 400);
 
         var role = new Role
         {
-            Code = dto.Code.Trim().ToLowerInvariant(),
+            Code = code,
             Name = dto.Name.Trim(),
             Description = dto.Description?.Trim(),
             IsActive = true,
@@ -274,20 +275,34 @@ public class RoleService : IRoleService
 
     public async Task<Result<bool>> AssignUserRolesAsync(long userId, AssignUserRolesDto dto)
     {
-        var success = await _roleRepository.AssignUserRolesAsync(userId, dto.RoleIds ?? new List<long>(), _currentUser.UserId);
-        if (!success)
-            return Result<bool>.Failure("Usuario no encontrado o inactivo", 404);
-
-        return Result<bool>.Success(true);
+        try
+        {
+            await using var transaction = await _roleRepository.BeginUserWriteAsync();
+            var success = await _roleRepository.AssignUserRolesAsync(userId, dto.RoleIds ?? [], _currentUser.UserId);
+            if (!success) return Result<bool>.Failure("Usuario no encontrado o inactivo", 404);
+            if (transaction != null) await transaction.CommitAsync();
+            return Result<bool>.Success(true);
+        }
+        catch (RoleAssignmentException ex)
+        {
+            return Result<bool>.Failure(ex.Message, 400);
+        }
     }
 
     public async Task<Result<bool>> ToggleUserAdminStatusAsync(long userId, ToggleAdminDto dto)
     {
-        var success = await _roleRepository.ToggleUserAdminStatusAsync(userId, dto.IsAdmin, _currentUser.UserId);
-        if (!success)
-            return Result<bool>.Failure("Usuario no encontrado o inactivo", 404);
-
-        return Result<bool>.Success(true);
+        try
+        {
+            await using var transaction = await _roleRepository.BeginUserWriteAsync();
+            var success = await _roleRepository.ToggleUserAdminStatusAsync(userId, dto.IsAdmin, _currentUser.UserId);
+            if (!success) return Result<bool>.Failure("Usuario no encontrado o inactivo", 404);
+            if (transaction != null) await transaction.CommitAsync();
+            return Result<bool>.Success(true);
+        }
+        catch (RoleAssignmentException ex)
+        {
+            return Result<bool>.Failure(ex.Message, 400);
+        }
     }
 
     public async Task<Result<UserRoleManagementDto>> CreateUserAsync(CreateUserManagementDto dto)
@@ -332,6 +347,7 @@ public class RoleService : IRoleService
 
         try
         {
+            await using var transaction = await _roleRepository.BeginUserWriteAsync();
             var created = await _roleRepository.CreateUserAsync(cleanEmail, isSuperAdmin, new List<long> { dto.RoleId }, _currentUser.UserId);
 
             var advisorFullName = dto.FullName;
@@ -412,11 +428,12 @@ public class RoleService : IRoleService
                 }
             }
 
+            if (transaction != null) await transaction.CommitAsync();
             return Result<UserRoleManagementDto>.Success(responseDto);
         }
-        catch (Exception ex)
+        catch (RoleAssignmentException ex)
         {
-            return Result<UserRoleManagementDto>.Failure(ex.InnerException?.Message ?? ex.Message, 500);
+            return Result<UserRoleManagementDto>.Failure(ex.Message, 400);
         }
     }
 
@@ -469,6 +486,7 @@ public class RoleService : IRoleService
 
         try
         {
+            await using var transaction = await _roleRepository.BeginUserWriteAsync();
             var roleIdsList = dto.RoleId > 0 ? new List<long> { dto.RoleId } : user.UserRoles.Select(ur => ur.RoleId).ToList();
             var updated = await _roleRepository.UpdateUserAsync(userId, user.Email, user.IsAdmin, roleIdsList, _currentUser.UserId);
 
@@ -490,7 +508,7 @@ public class RoleService : IRoleService
 
             if (updated.Role == UserRole.CareerHead)
             {
-                await _roleRepository.EnsureCareerHeadProfileAsync(updated.Email, advisorFullName, dto.Title, dto.CareerId ?? 1, _currentUser.UserId, _currentUser.UserId);
+                await _roleRepository.EnsureCareerHeadProfileAsync(updated.Email, advisorFullName, dto.Title, dto.CareerId ?? 0, _currentUser.UserId, _currentUser.UserId);
             }
 
             if (updated.Role == UserRole.Coordinator || dto.CareerIds != null)
@@ -546,11 +564,12 @@ public class RoleService : IRoleService
                 }
             }
 
+            if (transaction != null) await transaction.CommitAsync();
             return Result<UserRoleManagementDto>.Success(responseDto);
         }
-        catch (Exception ex)
+        catch (RoleAssignmentException ex)
         {
-            return Result<UserRoleManagementDto>.Failure(ex.InnerException?.Message ?? ex.Message, 500);
+            return Result<UserRoleManagementDto>.Failure(ex.Message, 400);
         }
     }
 
@@ -571,7 +590,7 @@ public class RoleService : IRoleService
     {
         UserId = u.Id,
         Email = u.Email,
-        Role = u.Role.ToString().ToLowerInvariant(),
+        Role = u.Role == UserRole.CareerHead ? "jefecarrera" : u.Role.ToString().ToLowerInvariant(),
         IsAdmin = u.IsAdmin,
         IsActive = u.IsActive,
         IsVisible = u.IsVisible,

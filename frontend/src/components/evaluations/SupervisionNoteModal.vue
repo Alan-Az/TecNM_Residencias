@@ -69,15 +69,15 @@ function handleDelete() {
 
       <form @submit.prevent="handleSubmit">
         <div style="padding: 1.25rem;">
-          <div v-if="session" style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1.25rem;">
-            <div style="font-size: 0.75rem; color: #64748B; text-transform: uppercase; font-weight: 700;">Datos de la Asesoría</div>
-            <div style="font-weight: 600; color: #1E293B; font-size: 0.9rem; margin-top: 0.25rem;">
+          <div v-if="session" style="background: var(--color-bg-light); border: 1px solid var(--color-border); border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1.25rem;">
+            <div style="font-size: 0.75rem; color: var(--color-text-secondary); text-transform: uppercase; font-weight: 700;">Datos de la Asesoría</div>
+            <div style="font-weight: 600; color: var(--color-text-primary); font-size: 0.9rem; margin-top: 0.25rem;">
               Alumno: {{ session.studentName }} ({{ session.careerName }})
             </div>
-            <div style="font-size: 0.85rem; color: #475569;">
+            <div style="font-size: 0.85rem; color: var(--color-gray-600);">
               Asesor: {{ session.advisorName }}
             </div>
-            <div style="font-size: 0.8rem; color: #64748B; margin-top: 0.25rem;">
+            <div style="font-size: 0.8rem; color: var(--color-text-secondary); margin-top: 0.25rem;">
               Proyecto: {{ session.projectTitle }}
             </div>
           </div>
@@ -87,7 +87,7 @@ function handleDelete() {
             <label class="tecnm-label" for="supervisionNote">
               Instrucción, Recordatorio u Observación de Jefatura
             </label>
-            <p style="font-size: 0.75rem; color: #64748B; margin: -0.25rem 0 0.5rem 0;">
+            <p style="font-size: 0.75rem; color: var(--color-text-secondary); margin: -0.25rem 0 0.5rem 0;">
               Esta nota se registrará como evidencia interna de supervisión y seguimiento docente.
             </p>
             <textarea

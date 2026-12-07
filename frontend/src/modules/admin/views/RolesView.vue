@@ -1,4 +1,6 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAudit } from '@/composables/useAudit'
@@ -7,7 +9,9 @@ import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { showAudit } = useAudit()
@@ -234,7 +238,7 @@ function closeRoleModal() {
   isRoleModalOpen.value = false
 }
 
-async function handleSaveRole() {
+const handleSaveRole = guardMutation(async () => {
   if (!roleForm.value.name.trim()) {
     showAlert('El nombre del rol es obligatorio.', 'warning')
     return
@@ -279,9 +283,9 @@ async function handleSaveRole() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleDeleteRole(r) {
+const handleDeleteRole = guardMutation(async (r) => {
   const ok = await confirm({
     title: 'Eliminar Rol',
     message: `¿Está seguro de que desea eliminar el rol "${r.name}" (${r.code})? Esta acción no se puede deshacer.`,
@@ -299,7 +303,7 @@ async function handleDeleteRole(r) {
     const msg = err.response?.data?.message || 'Error al eliminar el rol.'
     showAlert(msg, 'danger')
   }
-}
+})
 
 function handleOpenRoleAudit(r) {
   showAudit({
@@ -441,7 +445,7 @@ function closeUserModal() {
   userFormError.value = ''
 }
 
-async function handleSaveUser() {
+const handleSaveUser = guardMutation(async () => {
   userFormError.value = ''
   const isEdit = !!userForm.value.userId
   const email = userForm.value.email.trim()
@@ -524,7 +528,7 @@ async function handleSaveUser() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 function handleOpenUserAudit(u) {
   showAudit({
@@ -582,7 +586,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante Superior Derecha -->
     <div
       v-if="alertMessage"
@@ -670,7 +674,7 @@ onMounted(async () => {
         </TecnmTableToolbar>
 
         <div class="tecnm-card-body">
-          <div class="tecnm-table-responsive">
+          <UiTable label="Registros administrativos" class="tecnm-table-responsive">
             <table id="rolesTable" class="tecnm-table tecnm-table-striped">
               <thead>
                 <tr>
@@ -765,7 +769,7 @@ onMounted(async () => {
                         v-if="!authStore.isReadOnly"
                         type="button"
                         class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                        @click="handleDeleteRole(r)"
+                        @click="handleDeleteRole(r)" :disabled="mutationPending"
                       >
                         Eliminar
                       </button>
@@ -774,7 +778,7 @@ onMounted(async () => {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </UiTable>
 
           <TecnmPagination
             v-if="rolesTotalPages > 1"
@@ -865,7 +869,7 @@ onMounted(async () => {
         </TecnmTableToolbar>
 
         <div class="tecnm-card-body">
-          <div class="tecnm-table-responsive">
+          <UiTable label="Registros administrativos" class="tecnm-table-responsive">
             <table id="usersTable" class="tecnm-table tecnm-table-striped">
               <thead>
                 <tr>
@@ -953,7 +957,7 @@ onMounted(async () => {
                     </span>
                   </td>
                   <td>
-                    <span style="font-size: 0.85rem; color: #334155; font-weight: 500;">
+                    <span style="font-size: 0.85rem; color: var(--color-gray-700); font-weight: 500;">
                       {{ u.careerName || getCareerName(u.careerId || u.departmentId) || '—' }}
                     </span>
                   </td>
@@ -980,7 +984,7 @@ onMounted(async () => {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </UiTable>
 
           <TecnmPagination
             v-if="usersTotalPages > 1"
@@ -1017,7 +1021,7 @@ onMounted(async () => {
           </button>
         </div>
 
-        <form id="roleForm" @submit.prevent="handleSaveRole">
+        <form :aria-busy="mutationPending" id="roleForm" @submit.prevent="handleSaveRole">
           <div class="tecnm-form-grid">
             <div class="tecnm-form-group">
               <label for="roleCode" class="tecnm-label">Código del Rol *</label>
@@ -1105,7 +1109,7 @@ onMounted(async () => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               {{ isSubmitting ? 'Guardando...' : 'Guardar Rol' }}
             </button>
@@ -1137,7 +1141,7 @@ onMounted(async () => {
           </button>
         </div>
 
-        <form id="userRoleForm" @submit.prevent="handleSaveUser">
+        <form :aria-busy="mutationPending" id="userRoleForm" @submit.prevent="handleSaveUser">
           <div
             v-if="userFormError"
             id="userFormAlert"
@@ -1297,7 +1301,7 @@ onMounted(async () => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               {{ isSubmitting ? 'Guardando...' : 'Guardar Usuario y Rol' }}
             </button>
@@ -1305,7 +1309,7 @@ onMounted(async () => {
         </form>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>
@@ -1316,8 +1320,8 @@ onMounted(async () => {
   max-height: 220px;
   overflow-y: auto;
   padding: 0.75rem;
-  background-color: #f8fafc;
-  border: 1px solid #cbd5e1;
+  background-color: var(--color-bg-light);
+  border: 1px solid var(--color-border-medium);
   border-radius: 0.5rem;
 }
 
@@ -1336,17 +1340,17 @@ onMounted(async () => {
   border-radius: 0.375rem;
   transition: background-color 0.15s ease;
   font-size: 0.875rem;
-  color: #1e293b;
+  color: var(--color-text-primary);
 }
 
 .coordinator-checkbox-label:hover {
-  background-color: #e2e8f0;
+  background-color: var(--color-border);
 }
 
 .coordinator-checkbox-input {
   width: 1.1rem;
   height: 1.1rem;
-  accent-color: #1b396a;
+  accent-color: var(--color-primary);
   cursor: pointer;
 }
 
@@ -1355,8 +1359,8 @@ onMounted(async () => {
   font-weight: 700;
   font-size: 0.75rem;
   padding: 0.15rem 0.45rem;
-  background-color: #1b396a;
-  color: #ffffff;
+  background-color: var(--color-primary);
+  color: var(--color-white);
   border-radius: 0.25rem;
 }
 

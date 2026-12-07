@@ -1,14 +1,18 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAudit } from '@/composables/useAudit'
 import { useConfirm } from '@/composables/useConfirm'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmModal from '@/components/common/TecnmModal.vue'
 import TecnmKpiCard from '@/components/common/TecnmKpiCard.vue'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { showAudit, formatAuditDate } = useAudit()
@@ -229,7 +233,7 @@ function handleFileChange(event) {
   selectedFile.value = file
 }
 
-async function saveTemplate() {
+const saveTemplate = guardMutation(async () => {
   if (!form.value.code.trim()) {
     showAlert('El código del formato es obligatorio.', 'warning')
     return
@@ -274,7 +278,7 @@ async function saveTemplate() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 // ----------------------------------------------------
 // Modal: Subir Nueva Versión
@@ -313,7 +317,7 @@ function handleVersionFileChange(event) {
   versionFile.value = file
 }
 
-async function submitNewVersion() {
+const submitNewVersion = guardMutation(async () => {
   if (!versionFile.value) {
     showAlert('Debe seleccionar el nuevo archivo para actualizar la versión.', 'warning')
     return
@@ -337,7 +341,7 @@ async function submitNewVersion() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 // ----------------------------------------------------
 // Modal: Historial de Versiones (Admin)
@@ -366,7 +370,7 @@ async function openHistoryModal(template) {
 // ----------------------------------------------------
 // Desactivar / Reactivar (Admin)
 // ----------------------------------------------------
-async function toggleActive(template) {
+const toggleActive = guardMutation(async (template) => {
   const actionText = template.isActive ? 'desactivar' : 'reactivar'
   const ok = await confirm({
     title: `${template.isActive ? 'Desactivar' : 'Reactivar'} Formato Oficial`,
@@ -390,7 +394,7 @@ async function toggleActive(template) {
   } catch (err) {
     showAlert(err.response?.data?.message || `Error al ${actionText} el formato.`, 'danger')
   }
-}
+})
 
 // ----------------------------------------------------
 // Utilidades de formato
@@ -415,7 +419,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="tecnm-page-container">
+  <UiBasePage class="tecnm-page-container">
     <!-- Feedback visual -->
     <div
       v-if="alertMessage"
@@ -548,7 +552,7 @@ onMounted(() => {
           <p style="margin: 0; font-size: 1.1rem; font-weight: 500;">No se encontraron formatos institucionales disponibles.</p>
         </div>
 
-        <div v-else class="tecnm-table-responsive">
+        <UiTable label="Formatos oficiales" v-else class="tecnm-table-responsive">
           <table class="tecnm-table">
             <thead>
               <tr>
@@ -701,7 +705,7 @@ onMounted(() => {
                         class="tecnm-btn tecnm-btn-sm"
                         :class="item.isActive ? 'tecnm-btn-outline-danger' : 'tecnm-btn-success'"
                         :title="item.isActive ? 'Desactivar formato' : 'Reactivar formato'"
-                        @click="toggleActive(item)"
+                        @click="toggleActive(item)" :disabled="mutationPending"
                       >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                           <polyline v-if="item.isActive" points="3 6 5 6 21 6" />
@@ -715,7 +719,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginador institucional -->
         <div style="padding: 1rem;">
@@ -739,7 +743,7 @@ onMounted(() => {
       :title="isEditing ? 'Editar Formato Institucional' : 'Subir Nuevo Formato Oficial'"
       max-width="620px"
     >
-      <form @submit.prevent="saveTemplate">
+      <form :aria-busy="mutationPending" @submit.prevent="saveTemplate">
         <div class="tecnm-form-group" style="margin-bottom: 1rem;">
           <label class="tecnm-label">Código Oficial *</label>
           <input
@@ -810,7 +814,7 @@ onMounted(() => {
           <button
             type="submit"
             class="tecnm-btn tecnm-btn-primary"
-            :disabled="isSubmitting"
+            :disabled="mutationPending || (isSubmitting)"
           >
             {{ isSubmitting ? 'Guardando...' : (isEditing ? 'Actualizar Metadatos' : 'Subir y Publicar') }}
           </button>
@@ -826,7 +830,7 @@ onMounted(() => {
       title="Subir Nueva Versión de Formato"
       max-width="560px"
     >
-      <form v-if="targetTemplate" @submit.prevent="submitNewVersion">
+      <form :aria-busy="mutationPending" v-if="targetTemplate" @submit.prevent="submitNewVersion">
         <div style="margin-bottom: 1.25rem; padding: 0.75rem; background: var(--tecnm-bg-main); border-radius: 6px;">
           <div style="font-weight: 600; color: var(--tecnm-blue-primary);">
             {{ targetTemplate.name }} ({{ targetTemplate.code }})
@@ -873,7 +877,7 @@ onMounted(() => {
           <button
             type="submit"
             class="tecnm-btn tecnm-btn-primary"
-            :disabled="isSubmitting"
+            :disabled="mutationPending || (isSubmitting)"
           >
             {{ isSubmitting ? 'Guardando...' : `Publicar Versión ${targetTemplate.currentVersion + 1}` }}
           </button>
@@ -903,7 +907,7 @@ onMounted(() => {
           No se encontraron versiones registradas para este formato.
         </div>
 
-        <div v-else class="tecnm-table-responsive" style="max-height: 420px; overflow-y: auto;">
+        <UiTable label="Formatos oficiales" v-else class="tecnm-table-responsive" style="max-height: 420px; overflow-y: auto;">
           <table class="tecnm-table">
             <thead>
               <tr>
@@ -956,7 +960,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <div style="display: flex; justify-content: flex-end; margin-top: 1.5rem;">
           <button
@@ -969,5 +973,5 @@ onMounted(() => {
         </div>
       </div>
     </TecnmModal>
-  </div>
+  </UiBasePage>
 </template>

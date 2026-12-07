@@ -1,10 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
 import { ref, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const props = defineProps({
   modelValue: {
@@ -95,7 +98,7 @@ function goToReview() {
 // ---------------------------------------------------------------------------
 const processingStudentId = ref(null)
 
-async function handleUnassignResident(resident) {
+const handleUnassignResident = guardMutation(async (resident) => {
   const confirmed = await confirm({
     title: 'Desasignar Residente',
     message: `¿Desea retirar a "${resident.fullName}" (${resident.controlNumber}) de la lista de residentes de este asesor?`,
@@ -116,7 +119,7 @@ async function handleUnassignResident(resident) {
   } finally {
     processingStudentId.value = null
   }
-}
+})
 
 // ---------------------------------------------------------------------------
 // 2. Cambiar / Reasignar a Otro Asesor
@@ -159,7 +162,7 @@ function closeReassignModal() {
   selectedNewAdvisorId.value = ''
 }
 
-async function submitReassignment() {
+const submitReassignment = guardMutation(async () => {
   if (!selectedNewAdvisorId.value || !targetStudent.value) return
   isSubmittingReassign.value = true
   try {
@@ -179,7 +182,7 @@ async function submitReassignment() {
   } finally {
     isSubmittingReassign.value = false
   }
-}
+})
 
 // ---------------------------------------------------------------------------
 // 3. Añadir Residentes a Este Asesor
@@ -268,7 +271,7 @@ function toggleSelectAllCandidates(e) {
   }
 }
 
-async function assignCandidate(student) {
+const assignCandidate = guardMutation(async (student) => {
   isSubmittingAdd.value = true
   try {
     await apiClient.put(`/v1/students/${student.id}/advisor`, {
@@ -286,9 +289,9 @@ async function assignCandidate(student) {
   } finally {
     isSubmittingAdd.value = false
   }
-}
+})
 
-async function submitBatchAdd() {
+const submitBatchAdd = guardMutation(async () => {
   if (selectedCandidateIds.value.length === 0) return
   isSubmittingAdd.value = true
   try {
@@ -309,7 +312,7 @@ async function submitBatchAdd() {
   } finally {
     isSubmittingAdd.value = false
   }
-}
+})
 
 watch(
   () => [props.modelValue, props.advisorId],
@@ -489,7 +492,7 @@ watch(
                     type="button"
                     class="tecnm-btn tecnm-btn-outline-danger tecnm-btn-sm"
                     title="Quitar este residente de este asesor"
-                    :disabled="processingStudentId === res.studentId"
+                    :disabled="mutationPending || (processingStudentId === res.studentId)"
                     @click="handleUnassignResident(res)"
                   >
                     <span v-if="processingStudentId === res.studentId" class="spinner-inline"></span>
@@ -510,10 +513,10 @@ watch(
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
               </svg>
             </div>
-            <h5 style="margin: 0.5rem 0 0.25rem; font-size: 1rem; color: var(--tecnm-text-primary, #0f172a);">
+            <h5 style="margin: 0.5rem 0 0.25rem; font-size: 1rem; color: var(--tecnm-text-primary);">
               Docente Disponible
             </h5>
-            <p style="margin: 0; font-size: 0.85rem; color: var(--tecnm-text-secondary, #64748b);">
+            <p style="margin: 0; font-size: 0.85rem; color: var(--tecnm-text-secondary);">
               Este asesor no tiene residentes asignados en este periodo académico.
             </p>
             <button
@@ -621,7 +624,7 @@ watch(
           <button
             type="button"
             class="tecnm-btn tecnm-btn-primary tecnm-btn-sm"
-            :disabled="isSubmittingReassign || !selectedNewAdvisorId"
+            :disabled="mutationPending || (isSubmittingReassign || !selectedNewAdvisorId)"
             @click="submitReassignment"
           >
             <span v-if="isSubmittingReassign" class="spinner-inline"></span>
@@ -731,7 +734,7 @@ watch(
                     <button
                       type="button"
                       class="tecnm-btn tecnm-btn-primary tecnm-btn-sm"
-                      :disabled="isSubmittingAdd"
+                      :disabled="mutationPending || (isSubmittingAdd)"
                       title="Asignar este alumno individualmente"
                       @click="assignCandidate(cand)"
                     >
@@ -766,7 +769,7 @@ watch(
               v-if="selectedCandidateIds.length > 0"
               type="button"
               class="tecnm-btn tecnm-btn-primary tecnm-btn-sm"
-              :disabled="isSubmittingAdd"
+              :disabled="mutationPending || (isSubmittingAdd)"
               @click="submitBatchAdd"
             >
               <span v-if="isSubmittingAdd" class="spinner-inline"></span>
@@ -793,7 +796,7 @@ watch(
 }
 
 .tecnm-modal-dialog {
-  background: #ffffff;
+  background: var(--color-surface-white);
   border-radius: 12px;
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
   width: 100%;
@@ -802,7 +805,7 @@ watch(
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-top: 4px solid var(--tecnm-gold-primary, #D4AF37);
+  border-top: 4px solid var(--color-accent);
   animation: modalEnter 0.2s ease-out;
 }
 
@@ -819,17 +822,17 @@ watch(
 
 .tecnm-modal-header {
   padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid var(--tecnm-border-color, #e2e8f0);
+  border-bottom: 1px solid var(--tecnm-border-color);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background-color: #ffffff;
+  background-color: var(--color-surface-white);
 }
 
 .tecnm-modal-title {
   font-size: 1.125rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1B396A);
+  color: var(--tecnm-blue-primary);
   margin: 0;
 }
 
@@ -838,7 +841,7 @@ watch(
   border: none;
   font-size: 1.5rem;
   line-height: 1;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   cursor: pointer;
   padding: 0.25rem 0.5rem;
   border-radius: 6px;
@@ -846,21 +849,21 @@ watch(
 }
 
 .tecnm-modal-close:hover {
-  background-color: #f1f5f9;
-  color: #0f172a;
+  background-color: var(--color-gray-100);
+  color: var(--color-text-primary);
 }
 
 .modal-body-loading {
   padding: 3rem 1.5rem;
   text-align: center;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
 }
 
 .spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid #e2e8f0;
-  border-top-color: var(--tecnm-blue-primary, #1B396A);
+  border: 3px solid var(--color-border);
+  border-top-color: var(--tecnm-blue-primary);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
   margin: 0 auto 1rem;
@@ -896,8 +899,8 @@ watch(
   display: flex;
   gap: 1.25rem;
   padding: 1.25rem;
-  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  background: linear-gradient(135deg, var(--color-bg-light) 0%, var(--color-gray-100) 100%);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: 10px;
 }
 
@@ -905,8 +908,8 @@ watch(
   width: 60px;
   height: 60px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #1B396A 0%, #2563eb 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-hover) 100%);
+  color: var(--color-white);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -933,13 +936,13 @@ watch(
 .advisor-name {
   font-size: 1.15rem;
   font-weight: 700;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
   margin: 0;
 }
 
 .advisor-meta-row {
   font-size: 0.825rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -949,11 +952,11 @@ watch(
 
 .advisor-title-badge {
   font-weight: 600;
-  color: var(--tecnm-blue-primary, #1B396A);
+  color: var(--tecnm-blue-primary);
 }
 
 .meta-sep {
-  color: #cbd5e1;
+  color: var(--color-gray-600);
 }
 
 .advisor-contact-row {
@@ -969,7 +972,7 @@ watch(
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  color: var(--tecnm-blue-primary, #1B396A);
+  color: var(--tecnm-blue-primary);
   text-decoration: none;
 }
 
@@ -1000,7 +1003,7 @@ watch(
 .residents-title {
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1B396A);
+  color: var(--tecnm-blue-primary);
   margin: 0;
 }
 
@@ -1015,15 +1018,15 @@ watch(
   justify-content: space-between;
   align-items: center;
   padding: 0.875rem 1rem;
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: 8px;
-  background-color: #ffffff;
+  background-color: var(--color-surface-white);
   gap: 1rem;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .resident-card-row:hover {
-  border-color: #cbd5e1;
+  border-color: var(--color-border-medium);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
 }
 
@@ -1039,8 +1042,8 @@ watch(
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: #f1f5f9;
-  color: var(--tecnm-blue-primary, #1B396A);
+  background: var(--color-gray-100);
+  color: var(--tecnm-blue-primary);
   font-weight: 700;
   font-size: 0.9rem;
   display: flex;
@@ -1052,12 +1055,12 @@ watch(
 .resident-name {
   font-size: 0.925rem;
   font-weight: 600;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
 }
 
 .resident-meta {
   font-size: 0.775rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -1066,25 +1069,25 @@ watch(
 
 .resident-project-line {
   font-size: 0.8rem;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
   margin-top: 0.25rem;
 }
 
 .project-tag {
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   font-size: 0.75rem;
   margin-right: 0.25rem;
 }
 
 .company-tag {
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   font-size: 0.75rem;
   margin-left: 0.35rem;
 }
 
 .resident-no-project {
   font-size: 0.775rem;
-  color: #94a3b8;
+  color: var(--color-text-muted);
   font-style: italic;
   margin-top: 0.2rem;
 }
@@ -1106,8 +1109,8 @@ watch(
 
 .advisory-count-badge {
   font-size: 0.725rem;
-  color: var(--tecnm-text-secondary, #64748b);
-  background: #f1f5f9;
+  color: var(--tecnm-text-secondary);
+  background: var(--color-gray-100);
   padding: 0.1rem 0.4rem;
   border-radius: 4px;
 }
@@ -1121,8 +1124,8 @@ watch(
 .empty-residents-box {
   text-align: center;
   padding: 2.5rem 1.5rem;
-  background: #f8fafc;
-  border: 1px dashed #cbd5e1;
+  background: var(--color-bg-light);
+  border: 1px dashed var(--color-border-medium);
   border-radius: 8px;
 }
 
@@ -1130,8 +1133,8 @@ watch(
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: #ecfdf5;
-  color: #10b981;
+  background: var(--color-success-bg);
+  color: var(--color-success-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1140,8 +1143,8 @@ watch(
 
 .tecnm-modal-footer {
   padding: 1rem 1.5rem;
-  border-top: 1px solid var(--tecnm-border-color, #e2e8f0);
-  background: #ffffff;
+  border-top: 1px solid var(--tecnm-border-color);
+  background: var(--color-surface-white);
 }
 
 /* Sub-Modales (Reasignación y Añadir Alumnos) */
@@ -1158,7 +1161,7 @@ watch(
 }
 
 .submodal-dialog {
-  background: #ffffff;
+  background: var(--color-surface-white);
   border-radius: 12px;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
   width: 100%;
@@ -1167,7 +1170,7 @@ watch(
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-top: 4px solid var(--tecnm-gold-primary, #D4AF37);
+  border-top: 4px solid var(--color-accent);
   animation: modalEnter 0.2s ease-out;
 }
 
@@ -1185,13 +1188,13 @@ watch(
 
 .submodal-desc {
   font-size: 0.875rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   margin: 0;
 }
 
 .reassign-card {
-  background: #f8fafc;
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  background: var(--color-bg-light);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: 8px;
   padding: 0.75rem 1rem;
   display: flex;
@@ -1207,18 +1210,18 @@ watch(
 
 .reassign-label {
   font-weight: 600;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   min-width: 100px;
 }
 
 .reassign-val {
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
 }
 
 .submodal-footer {
   padding: 0.875rem 1.25rem;
-  border-top: 1px solid var(--tecnm-border-color, #e2e8f0);
-  background: #ffffff;
+  border-top: 1px solid var(--tecnm-border-color);
+  background: var(--color-surface-white);
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
@@ -1236,7 +1239,7 @@ watch(
   align-items: center;
   gap: 0.4rem;
   font-size: 0.825rem;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
   cursor: pointer;
   user-select: none;
 }
@@ -1244,7 +1247,7 @@ watch(
 .candidate-list-scroll {
   max-height: 380px;
   overflow-y: auto;
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: 8px;
 }
 
@@ -1256,29 +1259,29 @@ watch(
 .candidate-table th {
   position: sticky;
   top: 0;
-  background: #f8fafc;
+  background: var(--color-bg-light);
   z-index: 1;
 }
 
 .candidate-name {
   font-weight: 600;
   font-size: 0.85rem;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
 }
 
 .candidate-control {
   font-size: 0.75rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
 }
 
 .candidate-career {
   font-size: 0.8rem;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
 }
 
 .candidate-project {
   font-size: 0.75rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   max-width: 260px;
   white-space: nowrap;
   overflow: hidden;
@@ -1287,36 +1290,36 @@ watch(
 
 .candidate-no-project {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: var(--color-text-muted);
   font-style: italic;
 }
 
 .row-selected {
-  background-color: #f0f7ff;
+  background-color: var(--color-info-bg);
 }
 
 .submodal-empty {
   text-align: center;
   padding: 2rem 1rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   font-size: 0.875rem;
 }
 
 .submodal-loading {
   text-align: center;
   padding: 2rem 1rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
 }
 
 .submodal-loading-inline {
   font-size: 0.85rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   padding: 0.5rem 0;
 }
 
 .candidate-selected-count {
   font-size: 0.825rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   font-weight: 500;
 }
 </style>

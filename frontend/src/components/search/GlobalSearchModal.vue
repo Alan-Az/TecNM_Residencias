@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { useAuthStore } from '@/stores/auth'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 
 const router = useRouter()
 const authStore = useAuthStore()

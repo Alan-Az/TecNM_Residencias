@@ -1,114 +1,43 @@
-<script setup>
-import { onMounted, onUnmounted, watch } from 'vue'
+<script setup lang="ts">
+import { UiDialog } from '@/shared/components'
 
-const props = defineProps({
-  modelValue: {
-    type: Boolean,
-    default: false,
-  },
-  title: {
-    type: String,
-    default: '',
-  },
-  maxWidth: {
-    type: String,
-    default: '640px',
-  },
-  closable: {
-    type: Boolean,
-    default: true,
-  },
+withDefaults(defineProps<{ title?: string; maxWidth?: string; closable?: boolean }>(), {
+  title: '',
+  maxWidth: '640px',
+  closable: true,
 })
-
-const emit = defineEmits(['update:modelValue', 'close'])
-
-function close() {
-  if (!props.closable) return
-  emit('update:modelValue', false)
-  emit('close')
-}
-
-function handleKeyDown(e) {
-  if (e.key === 'Escape' && props.modelValue && props.closable) {
-    close()
-  }
-}
-
-watch(
-  () => props.modelValue,
-  (val) => {
-    if (val) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-    }
-  }
-)
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
-  document.body.style.overflow = ''
-})
+const model = defineModel<boolean>({ default: false })
+const emit = defineEmits<{ close: [] }>()
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="modal-fade">
-      <div
-        v-if="modelValue"
-        class="modal-backdrop active"
-        role="dialog"
-        aria-modal="true"
-        @click.self="close"
-      >
-        <div class="modal-card" :style="{ maxWidth: maxWidth }">
-          <div class="tecnm-modal-header">
-            <h3 class="tecnm-modal-title">
-              <slot name="title">{{ title }}</slot>
-            </h3>
-            <button
-              v-if="closable"
-              type="button"
-              class="tecnm-modal-close"
-              aria-label="Cerrar"
-              @click="close"
-            >
-              &times;
-            </button>
-          </div>
-
-          <div class="tecnm-card-body" style="padding: 1.25rem 0;">
-            <slot />
-          </div>
-
-          <div v-if="$slots.footer" class="tecnm-modal-footer">
-            <slot name="footer" />
-          </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+  <UiDialog
+    v-model="model"
+    class="tecnm-dialog"
+    :title="title"
+    :dismissible="closable"
+    dismiss-on-backdrop
+    :style="{ maxWidth }"
+    @dismiss="emit('close')"
+  >
+    <template #title>
+      <span class="tecnm-modal-title"><slot name="title">{{ title }}</slot></span>
+    </template>
+    <template v-if="closable" #close="{ dismiss }">
+      <button type="button" class="tecnm-modal-close" aria-label="Cerrar" @click="dismiss">&times;</button>
+    </template>
+    <div class="tecnm-card-body tecnm-dialog-body"><slot /></div>
+    <template v-if="$slots.footer" #actions>
+      <div class="tecnm-modal-footer"><slot name="footer" /></div>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped>
-.modal-card {
-  background: var(--dialog-bg, var(--color-surface-white));
-  border: 1px solid var(--dialog-border, var(--color-border));
-  box-shadow: var(--dialog-shadow);
-  color: var(--color-text-primary);
+.tecnm-dialog {
+  width: calc(100% - 2rem);
+  max-height: calc(100dvh - 2rem);
 }
-
-.modal-fade-enter-active,
-.modal-fade-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.modal-fade-enter-from,
-.modal-fade-leave-to {
-  opacity: 0;
-}
+.tecnm-dialog-body { padding: 1.25rem 0; }
+.tecnm-modal-footer { width: 100%; }
 </style>

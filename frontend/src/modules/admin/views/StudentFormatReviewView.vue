@@ -1,9 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage } from '@/shared/components'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const route = useRoute()
 const router = useRouter()
@@ -113,7 +117,7 @@ function cancelReject() {
   rejectionReason.value = ''
 }
 
-async function approveDoc(doc) {
+const approveDoc = guardMutation(async (doc) => {
   if (!doc?.id) return
   if (!confirm(`¿Confirmas la validación y aprobación de ${doc.fileName}?`)) return
   isActionSubmitting.value = true
@@ -130,9 +134,9 @@ async function approveDoc(doc) {
   } finally {
     isActionSubmitting.value = false
   }
-}
+})
 
-async function submitReject(doc) {
+const submitReject = guardMutation(async (doc) => {
   if (!rejectionReason.value.trim()) {
     showAlert('Debe ingresar las observaciones de rechazo.', 'warning')
     return
@@ -152,7 +156,7 @@ async function submitReject(doc) {
   } finally {
     isActionSubmitting.value = false
   }
-}
+})
 
 // Visor Modal de Documento (PDF/Imagen)
 const isPreviewModalOpen = ref(false)
@@ -219,7 +223,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante -->
     <div
       v-if="alertMessage"
@@ -276,7 +280,7 @@ onUnmounted(() => {
 
     <div v-else style="display: flex; flex-direction: column; gap: 1.5rem;">
       <!-- TARJETA 1: DATOS ORGANIZADOS DEL ESTUDIANTE -->
-      <div class="tecnm-card" style="border-left: 4px solid var(--tecnm-blue-primary, #1B396A);">
+      <div class="tecnm-card" style="border-left: 4px solid var(--tecnm-blue-primary);">
         <div class="tecnm-card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
           <div>
             <h3 class="tecnm-card-title" style="margin-bottom: 0.2rem;">
@@ -362,8 +366,8 @@ onUnmounted(() => {
 
       <!-- TARJETA 2: FORMATO 29 (PRIMER SEGUIMIENTO) -->
       <div class="tecnm-card">
-        <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #F8FAFC); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-          <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary, #1B396A);">
+        <div class="tecnm-card-header" style="background: var(--color-bg-light); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+          <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary);">
             1. Formato 29 — Primer Reporte de Seguimiento
           </h3>
           <TecnmBadge v-if="getFormatDoc('formato_29')" :status="getFormatDoc('formato_29').status" />
@@ -378,7 +382,7 @@ onUnmounted(() => {
                 Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_29').uploadedAt) }}</strong>
                 <span v-if="getFormatDoc('formato_29').updatedAt"> &bull; Última modificación: {{ formatTecNMDate(getFormatDoc('formato_29').updatedAt) }}</span>
               </p>
-              <div v-if="getFormatDoc('formato_29').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: #FEF2F2; border-left: 3px solid var(--tecnm-red); color: var(--tecnm-red); font-size: 0.85rem;">
+              <div v-if="getFormatDoc('formato_29').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
                 <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_29').rejectionReason }}
               </div>
             </div>
@@ -403,7 +407,7 @@ onUnmounted(() => {
                   v-if="getFormatDoc('formato_29').status !== 'approved'"
                   type="button"
                   class="tecnm-btn tecnm-btn-success"
-                  :disabled="isActionSubmitting"
+                  :disabled="mutationPending || (isActionSubmitting)"
                   @click="approveDoc(getFormatDoc('formato_29'))"
                 >
                   Validar y Aprobar
@@ -426,7 +430,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Formulario Desplegable de Observaciones de Rechazo -->
-          <div v-if="rejectingDocId === getFormatDoc('formato_29')?.id" style="margin-top: 1.25rem; padding: 1rem; background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 8px;">
+          <div v-if="rejectingDocId === getFormatDoc('formato_29')?.id" style="margin-top: 1.25rem; padding: 1rem; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); border-radius: 8px;">
             <label class="tecnm-label" style="font-weight: 600;">Observaciones y Motivo del Rechazo:</label>
             <textarea
               v-model="rejectionReason"
@@ -436,7 +440,7 @@ onUnmounted(() => {
             ></textarea>
             <div style="margin-top: 0.75rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
               <button type="button" class="tecnm-btn tecnm-btn-secondary" @click="cancelReject">Cancelar</button>
-              <button type="button" class="tecnm-btn tecnm-btn-danger" :disabled="isActionSubmitting" @click="submitReject(getFormatDoc('formato_29'))">
+              <button type="button" class="tecnm-btn tecnm-btn-danger" :disabled="mutationPending || (isActionSubmitting)" @click="submitReject(getFormatDoc('formato_29'))">
                 Confirmar Rechazo
               </button>
             </div>
@@ -446,8 +450,8 @@ onUnmounted(() => {
 
       <!-- TARJETA 3: FORMATO 29 (SEGUNDA ENTREGA) -->
       <div class="tecnm-card">
-        <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #F8FAFC); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-          <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary, #1B396A);">
+        <div class="tecnm-card-header" style="background: var(--color-bg-light); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+          <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary);">
             2. Formato 29 — Segundo Reporte de Seguimiento
           </h3>
           <TecnmBadge v-if="getFormatDoc('formato_29v2')" :status="getFormatDoc('formato_29v2').status" />
@@ -461,7 +465,7 @@ onUnmounted(() => {
               <p class="tecnm-text-sub" style="margin: 0; font-size: 0.85rem;">
                 Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_29v2').uploadedAt) }}</strong>
               </p>
-              <div v-if="getFormatDoc('formato_29v2').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: #FEF2F2; border-left: 3px solid var(--tecnm-red); color: var(--tecnm-red); font-size: 0.85rem;">
+              <div v-if="getFormatDoc('formato_29v2').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
                 <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_29v2').rejectionReason }}
               </div>
             </div>
@@ -486,7 +490,7 @@ onUnmounted(() => {
                   v-if="getFormatDoc('formato_29v2').status !== 'approved'"
                   type="button"
                   class="tecnm-btn tecnm-btn-success"
-                  :disabled="isActionSubmitting"
+                  :disabled="mutationPending || (isActionSubmitting)"
                   @click="approveDoc(getFormatDoc('formato_29v2'))"
                 >
                   Validar y Aprobar
@@ -514,7 +518,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Formulario Desplegable de Observaciones de Rechazo -->
-          <div v-if="rejectingDocId === getFormatDoc('formato_29v2')?.id" style="margin-top: 1.25rem; padding: 1rem; background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 8px;">
+          <div v-if="rejectingDocId === getFormatDoc('formato_29v2')?.id" style="margin-top: 1.25rem; padding: 1rem; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); border-radius: 8px;">
             <label class="tecnm-label" style="font-weight: 600;">Observaciones y Motivo del Rechazo:</label>
             <textarea
               v-model="rejectionReason"
@@ -524,7 +528,7 @@ onUnmounted(() => {
             ></textarea>
             <div style="margin-top: 0.75rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
               <button type="button" class="tecnm-btn tecnm-btn-secondary" @click="cancelReject">Cancelar</button>
-              <button type="button" class="tecnm-btn tecnm-btn-danger" :disabled="isActionSubmitting" @click="submitReject(getFormatDoc('formato_29v2'))">
+              <button type="button" class="tecnm-btn tecnm-btn-danger" :disabled="mutationPending || (isActionSubmitting)" @click="submitReject(getFormatDoc('formato_29v2'))">
                 Confirmar Rechazo
               </button>
             </div>
@@ -534,8 +538,8 @@ onUnmounted(() => {
 
       <!-- TARJETA 4: FORMATO 30 (EVALUACIÓN FINAL) -->
       <div class="tecnm-card">
-        <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #F8FAFC); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-          <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary, #1B396A);">
+        <div class="tecnm-card-header" style="background: var(--color-bg-light); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+          <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary);">
             3. Formato 30 — Evaluación de Residencia Profesional
           </h3>
           <TecnmBadge v-if="getFormatDoc('formato_30')" :status="getFormatDoc('formato_30').status" />
@@ -549,7 +553,7 @@ onUnmounted(() => {
               <p class="tecnm-text-sub" style="margin: 0; font-size: 0.85rem;">
                 Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_30').uploadedAt) }}</strong>
               </p>
-              <div v-if="getFormatDoc('formato_30').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: #FEF2F2; border-left: 3px solid var(--tecnm-red); color: var(--tecnm-red); font-size: 0.85rem;">
+              <div v-if="getFormatDoc('formato_30').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
                 <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_30').rejectionReason }}
               </div>
             </div>
@@ -574,7 +578,7 @@ onUnmounted(() => {
                   v-if="getFormatDoc('formato_30').status !== 'approved'"
                   type="button"
                   class="tecnm-btn tecnm-btn-success"
-                  :disabled="isActionSubmitting"
+                  :disabled="mutationPending || (isActionSubmitting)"
                   @click="approveDoc(getFormatDoc('formato_30'))"
                 >
                   Validar y Aprobar
@@ -602,7 +606,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Formulario Desplegable de Observaciones de Rechazo -->
-          <div v-if="rejectingDocId === getFormatDoc('formato_30')?.id" style="margin-top: 1.25rem; padding: 1rem; background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 8px;">
+          <div v-if="rejectingDocId === getFormatDoc('formato_30')?.id" style="margin-top: 1.25rem; padding: 1rem; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); border-radius: 8px;">
             <label class="tecnm-label" style="font-weight: 600;">Observaciones y Motivo del Rechazo:</label>
             <textarea
               v-model="rejectionReason"
@@ -612,7 +616,7 @@ onUnmounted(() => {
             ></textarea>
             <div style="margin-top: 0.75rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
               <button type="button" class="tecnm-btn tecnm-btn-secondary" @click="cancelReject">Cancelar</button>
-              <button type="button" class="tecnm-btn tecnm-btn-danger" :disabled="isActionSubmitting" @click="submitReject(getFormatDoc('formato_30'))">
+              <button type="button" class="tecnm-btn tecnm-btn-danger" :disabled="mutationPending || (isActionSubmitting)" @click="submitReject(getFormatDoc('formato_30'))">
                 Confirmar Rechazo
               </button>
             </div>
@@ -684,7 +688,7 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>

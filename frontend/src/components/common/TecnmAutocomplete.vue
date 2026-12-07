@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 
 const props = defineProps({
+  disabled: Boolean,
   modelValue: {
     type: [String, Number, null],
     default: null,
@@ -212,6 +213,7 @@ function handleInput() {
 }
 
 function selectItem(item) {
+  if (props.disabled) return
   selectedItem.value = item
   isDropdownOpen.value = false
   query.value = ''
@@ -222,6 +224,7 @@ function selectItem(item) {
 }
 
 function clearSelection() {
+  if (props.disabled) return
   selectedItem.value = null
   query.value = ''
   results.value = []
@@ -232,7 +235,7 @@ function clearSelection() {
 }
 
 function openPicker() {
-  if (!props.globalSearchSource) return
+  if (props.disabled || !props.globalSearchSource) return
   openGlobalSearch({
     initialSource: props.globalSearchSource,
     onSelect: (item) => {
@@ -309,6 +312,7 @@ onUnmounted(() => {
           v-model="query"
           type="text"
           class="tecnm-autocomplete-input"
+          :disabled="disabled"
           :placeholder="placeholder"
           autocomplete="off"
           spellcheck="false"
@@ -324,6 +328,7 @@ onUnmounted(() => {
         type="button"
         class="tecnm-btn tecnm-btn-outline tecnm-btn-sm tecnm-autocomplete-picker-btn"
         title="Buscar en tabla completa"
+        :disabled="disabled"
         @click="openPicker"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -347,6 +352,7 @@ onUnmounted(() => {
         class="tecnm-autocomplete-clear-btn"
         title="Cambiar selección"
         aria-label="Cambiar selección"
+        :disabled="disabled"
         @click="clearSelection"
       >
         &times;
@@ -356,7 +362,7 @@ onUnmounted(() => {
     <!-- Dropdown con resultados en tiempo real -->
     <div
       class="tecnm-autocomplete-dropdown"
-      :class="{ active: isDropdownOpen }"
+      :class="{ active: isDropdownOpen && !disabled }"
       role="listbox"
     >
       <div v-if="isLoading" class="tecnm-autocomplete-loading-msg">

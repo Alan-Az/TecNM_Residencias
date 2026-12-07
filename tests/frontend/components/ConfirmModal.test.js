@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
 import ConfirmModal from '@/components/common/ConfirmModal.vue'
 import { useConfirm } from '@/composables/useConfirm'
 
@@ -14,6 +13,7 @@ describe('ConfirmModal.vue', () => {
   })
 
   afterEach(() => {
+    useConfirm().handleCancel()
     if (wrapper) {
       wrapper.unmount()
       wrapper = null
@@ -34,7 +34,7 @@ describe('ConfirmModal.vue', () => {
       okText: 'Aceptar',
       cancelText: 'Volver',
     })
-    await nextTick()
+    await flushPromises()
 
     expect(isVisible.value).toBe(true)
     const modalTitle = document.body.querySelector('.tecnm-modal-title')
@@ -50,12 +50,12 @@ describe('ConfirmModal.vue', () => {
 
     const { confirm, isVisible } = useConfirm()
     const promise = confirm({ message: 'Pregunta' })
-    await nextTick()
+    await flushPromises()
 
     const cancelBtn = document.body.querySelector('.tecnm-btn-secondary')
     expect(cancelBtn).not.toBeNull()
     cancelBtn.click()
-    await nextTick()
+    await flushPromises()
 
     const result = await promise
     expect(result).toBe(false)

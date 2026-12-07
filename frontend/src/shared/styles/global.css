@@ -1,6 +1,7 @@
 :root {
   color-scheme: light;
   --color-primary:#1B396A;
+  --color-primary-text:var(--color-primary);
   --color-primary-dark:#0F2548;
   --color-primary-hover:#244B88;
   --color-primary-subtle:#EBF3FF;
@@ -11,6 +12,7 @@
   --color-bg-light:#F8FAFC;
   --color-surface-white:#FFFFFF;
   --color-white:#FFFFFF;
+  --color-preview-bg:#525659;
   --color-border:#E2E8F0;
   --color-border-light:#F1F5F9;
   --color-border-medium:#CBD5E1;
@@ -75,6 +77,7 @@
 
 [data-theme="dark"] {
   color-scheme:dark;
+  --color-primary-text:#93C5FD;
   --color-primary:#1B396A;
   --color-primary-dark:#0F2548;
   --color-primary-hover:#244B88;
@@ -786,7 +789,7 @@ input[type="range"] {
   color:var(--color-text-primary);
 }
 
-.table-wrap {
+.table-wrap:not(.tecnm-table-responsive) {
   overflow:auto;
   margin:20px -24px -24px;
   border-radius:0 0 12px 12px;
@@ -861,6 +864,8 @@ dialog {
   color:var(--color-text-primary);
   box-shadow:var(--dialog-shadow);
 }
+
+body:has(.tecnm-dialog[open]) { overflow: hidden; }
 
 dialog::backdrop {
   background:rgba(5,8,15,.8);

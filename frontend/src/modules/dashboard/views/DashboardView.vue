@@ -1,8 +1,9 @@
 <script setup>
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmKpiCard from '@/components/common/TecnmKpiCard.vue'
 import AdvisorWorkloadModal from '@/components/advisors/AdvisorWorkloadModal.vue'
@@ -746,7 +747,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Encabezado de Página -->
     <div class="tecnm-actions-bar">
       <div>
@@ -1431,7 +1432,7 @@ onMounted(() => {
             </div>
           </div>
           <div v-show="!collapsedTables.pendingAcceptance" class="tecnm-card-body tecnm-p-0">
-            <div class="tecnm-table-responsive">
+            <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
               <table class="tecnm-table tecnm-table-striped">
                 <thead>
                   <tr>
@@ -1448,7 +1449,7 @@ onMounted(() => {
                     <td colspan="6" class="tecnm-table-empty">Consultando alumnos pendientes de carta de aceptación...</td>
                   </tr>
                   <tr v-else-if="pendingAcceptanceList.length === 0">
-                    <td colspan="6" class="tecnm-table-empty" style="color: var(--tecnm-success, #10b981);">
+                    <td colspan="6" class="tecnm-table-empty" style="color: var(--tecnm-success);">
                       ✓ Todos los alumnos con residencia activa han entregado su Carta de Aceptación.
                     </td>
                   </tr>
@@ -1466,7 +1467,7 @@ onMounted(() => {
                     </td>
                     <td>
                       <div v-if="item.advisorName">
-                        <strong style="color: var(--tecnm-blue-primary, #1B396A);">{{ item.advisorName }}</strong>
+                        <strong style="color: var(--tecnm-blue-primary);">{{ item.advisorName }}</strong>
                       </div>
                       <span v-else class="tecnm-badge tecnm-badge-secondary" style="font-size: 0.75rem;">
                         Sin asignar
@@ -1488,7 +1489,7 @@ onMounted(() => {
                   </tr>
                 </tbody>
               </table>
-            </div>
+            </UiTable>
           </div>
         </div>
 
@@ -1538,7 +1539,7 @@ onMounted(() => {
               </div>
             </div>
             <div v-show="!collapsedTables.adminRecent" class="tecnm-card-body tecnm-p-0">
-              <div class="tecnm-table-responsive">
+              <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                 <table class="tecnm-table">
                   <thead>
                     <tr>
@@ -1577,7 +1578,7 @@ onMounted(() => {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </UiTable>
             </div>
           </div>
 
@@ -1618,7 +1619,7 @@ onMounted(() => {
               </div>
             </div>
             <div v-show="!collapsedTables.adminPending" class="tecnm-card-body tecnm-p-0">
-              <div class="tecnm-table-responsive">
+              <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                 <table class="tecnm-table">
                   <thead>
                     <tr>
@@ -1644,7 +1645,7 @@ onMounted(() => {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </UiTable>
             </div>
           </div>
         </template>
@@ -1702,14 +1703,14 @@ onMounted(() => {
                     v-for="stu in recentUnassignedStudents"
                     :key="stu.id"
                     class="list-panel-item"
-                    style="display: flex; justify-content: space-between; align-items: center; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--tecnm-border-color, #e2e8f0); gap: 1rem;"
+                    style="display: flex; justify-content: space-between; align-items: center; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--tecnm-border-color); gap: 1rem;"
                   >
                     <div style="display: flex; align-items: center; gap: 0.875rem; min-width: 0;">
-                      <div style="width: 36px; height: 36px; border-radius: 50%; background: #fef3c7; color: #b45309; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; flex-shrink: 0;">
+                      <div style="width: 36px; height: 36px; border-radius: 50%; background: var(--color-warning-badge); color: var(--color-warning-text); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; flex-shrink: 0;">
                         {{ (stu.fullName || stu.firstName || 'E').charAt(0).toUpperCase() }}
                       </div>
                       <div style="min-width: 0;">
-                        <strong style="color: var(--tecnm-text-primary, #0f172a); font-size: 0.9rem; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        <strong style="color: var(--tecnm-text-primary); font-size: 0.9rem; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                           {{ stu.fullName || `${stu.firstName} ${stu.lastName}` }}
                         </strong>
                         <div class="tecnm-text-sub" style="font-size: 0.775rem;">
@@ -1722,8 +1723,8 @@ onMounted(() => {
                     </router-link>
                   </li>
                 </ul>
-                <div v-if="unassignedStudents.length > 3" style="padding: 0.625rem 1.25rem; background: var(--tecnm-gray-50, #f8fafc); border-top: 1px solid var(--tecnm-border-color, #e2e8f0); text-align: right;">
-                  <router-link to="/advisors/assignments" style="font-size: 0.8rem; font-weight: 600; color: var(--tecnm-blue-primary, #1B396A);">
+                <div v-if="unassignedStudents.length > 3" style="padding: 0.625rem 1.25rem; background: var(--color-gray-50); border-top: 1px solid var(--tecnm-border-color); text-align: right;">
+                  <router-link to="/advisors/assignments" style="font-size: 0.8rem; font-weight: 600; color: var(--tecnm-blue-primary);">
                     Ver los {{ unassignedStudents.length - 3 }} pendientes restantes en Asignación &rarr;
                   </router-link>
                 </div>
@@ -1778,11 +1779,11 @@ onMounted(() => {
                     v-for="p in recentActiveProjects"
                     :key="p.id"
                     class="list-panel-item"
-                    style="display: flex; justify-content: space-between; align-items: center; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--tecnm-border-color, #e2e8f0); gap: 1rem;"
+                    style="display: flex; justify-content: space-between; align-items: center; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--tecnm-border-color); gap: 1rem;"
                   >
                     <div style="flex: 1; min-width: 0;">
                       <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; flex-wrap: wrap;">
-                        <strong style="color: var(--tecnm-text-primary, #0f172a); font-size: 0.9rem;">
+                        <strong style="color: var(--tecnm-text-primary); font-size: 0.9rem;">
                           {{ p.title }}
                         </strong>
                         <TecnmBadge :status="p.status" style="flex-shrink: 0;" />
@@ -1807,7 +1808,7 @@ onMounted(() => {
           <!-- ============================================== -->
           <div v-else>
             <!-- Widget 4: Mi Asesoría Académica (Residentes Asignados Directamente) -->
-            <div class="tecnm-card" style="margin-bottom: 1.5rem; border-top: 3px solid var(--tecnm-blue-primary, #1B396A);">
+            <div class="tecnm-card" style="margin-bottom: 1.5rem; border-top: 3px solid var(--tecnm-blue-primary);">
               <div class="tecnm-card-header">
                 <div class="tecnm-d-flex tecnm-align-center tecnm-gap-2">
                   <svg xmlns="http://www.w3.org/2000/svg" class="tecnm-header-icon tecnm-header-icon--gold" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
@@ -1855,7 +1856,7 @@ onMounted(() => {
               </div>
 
               <div v-show="!collapsedTables.careerAdvisorProjects" class="tecnm-card-body tecnm-p-0">
-                <div class="tecnm-table-responsive">
+                <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                   <table class="tecnm-table tecnm-table-striped">
                     <thead>
                       <tr>
@@ -1931,7 +1932,7 @@ onMounted(() => {
                       </tr>
                     </tbody>
                   </table>
-                </div>
+                </UiTable>
               </div>
             </div>
           </div>
@@ -1977,7 +1978,7 @@ onMounted(() => {
               </div>
             </div>
             <div v-show="!collapsedTables.deptPending" class="tecnm-card-body tecnm-p-0">
-              <div class="tecnm-table-responsive">
+              <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                 <table class="tecnm-table">
                   <thead>
                     <tr>
@@ -2018,7 +2019,7 @@ onMounted(() => {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </UiTable>
             </div>
           </div>
 
@@ -2054,7 +2055,7 @@ onMounted(() => {
               </div>
             </div>
             <div v-show="!collapsedTables.deptRecent" class="tecnm-card-body tecnm-p-0">
-              <div class="tecnm-table-responsive">
+              <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                 <table class="tecnm-table">
                   <thead>
                     <tr>
@@ -2076,7 +2077,7 @@ onMounted(() => {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </UiTable>
             </div>
           </div>
         </template>
@@ -2121,7 +2122,7 @@ onMounted(() => {
               </div>
             </div>
             <div v-show="!collapsedTables.vinculacionCompanies" class="tecnm-card-body tecnm-p-0">
-              <div class="tecnm-table-responsive">
+              <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                 <table class="tecnm-table">
                   <thead>
                     <tr>
@@ -2153,7 +2154,7 @@ onMounted(() => {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </UiTable>
             </div>
           </div>
 
@@ -2189,7 +2190,7 @@ onMounted(() => {
               </div>
             </div>
             <div v-show="!collapsedTables.vinculacionReady" class="tecnm-card-body tecnm-p-0">
-              <div class="tecnm-table-responsive">
+              <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                 <table class="tecnm-table">
                   <thead>
                     <tr>
@@ -2218,7 +2219,7 @@ onMounted(() => {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </UiTable>
             </div>
           </div>
         </template>
@@ -2258,7 +2259,7 @@ onMounted(() => {
               </button>
             </div>
             <div v-show="!collapsedTables.directorDistribution" class="tecnm-card-body tecnm-p-0">
-              <div class="tecnm-table-responsive">
+              <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
                 <table class="tecnm-table">
                   <thead>
                     <tr>
@@ -2295,7 +2296,7 @@ onMounted(() => {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </UiTable>
             </div>
           </div>
         </template>
@@ -2343,7 +2344,7 @@ onMounted(() => {
           </div>
 
           <div v-show="!collapsedTables.advisorProjects" class="tecnm-card-body tecnm-p-0">
-            <div class="tecnm-table-responsive">
+            <UiTable label="Indicadores del panel" class="tecnm-table-responsive">
               <table class="tecnm-table tecnm-table-striped">
                 <thead>
                   <tr>
@@ -2419,7 +2420,7 @@ onMounted(() => {
                   </tr>
                 </tbody>
               </table>
-            </div>
+            </UiTable>
           </div>
         </div>
 
@@ -2431,17 +2432,17 @@ onMounted(() => {
           <div
             v-if="studentDeadlinesInfo?.isDocumentBlocked && !isAccreditationProject"
             class="tecnm-card tecnm-mb-3"
-            style="border-left: 5px solid #dc2626; background: #fff5f5;"
+            style="border-left: 5px solid var(--color-danger-strong); background: var(--color-danger-bg);"
           >
             <div class="tecnm-card-body" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
               <div>
-                <div style="display: flex; align-items: center; gap: 0.5rem; color: #dc2626;">
+                <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--color-danger-text);">
                   <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
                   </svg>
                   <strong style="font-size: 1.05rem;">Acciones Restringidas: Fecha Límite Vencida</strong>
                 </div>
-                <p style="margin: 0.4rem 0 0 0; color: #7f1d1d; font-size: 0.9rem;">
+                <p style="margin: 0.4rem 0 0 0; color: var(--color-danger-text); font-size: 0.9rem;">
                   {{ studentDeadlinesInfo?.blockedReason || 'La fecha límite de entrega de formatos obligatorios ha vencido. Sus operaciones en la plataforma están restringidas únicamente a la entrega de la documentación requerida.' }}
                 </p>
               </div>
@@ -2468,7 +2469,7 @@ onMounted(() => {
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem;">
                 
                 <!-- Formato 29 (Primera Entrega) -->
-                <div style="border: 1px solid var(--tecnm-gray-200); border-radius: var(--tecnm-radius-md); padding: 1rem; background: #ffffff;">
+                <div style="border: 1px solid var(--tecnm-gray-200); border-radius: var(--tecnm-radius-md); padding: 1rem; background: var(--color-surface-white);">
                   <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
                     <div>
                       <strong style="color: var(--tecnm-blue-primary); font-size: 1rem;">Formato 29 (Primer Seguimiento)</strong>
@@ -2491,14 +2492,14 @@ onMounted(() => {
                         {{ studentDeadlinesInfo?.formato29Status === 'approved' ? 'Cumplido con éxito' : getDeadlineTag(studentDeadlinesInfo?.formato29Deadline) }}
                       </span>
                     </div>
-                    <div v-if="studentDeadlinesInfo?.formato29RejectionReason" style="margin-top: 0.5rem; color: #dc2626; font-size: 0.825rem;">
+                    <div v-if="studentDeadlinesInfo?.formato29RejectionReason" style="margin-top: 0.5rem; color: var(--color-danger-text); font-size: 0.825rem;">
                       <strong>Observación:</strong> {{ studentDeadlinesInfo?.formato29RejectionReason }}
                     </div>
                   </div>
                 </div>
 
                 <!-- Formatos 29v2 y 30 (Segunda Entrega) -->
-                <div style="border: 1px solid var(--tecnm-gray-200); border-radius: var(--tecnm-radius-md); padding: 1rem; background: #ffffff;">
+                <div style="border: 1px solid var(--tecnm-gray-200); border-radius: var(--tecnm-radius-md); padding: 1rem; background: var(--color-surface-white);">
                   <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
                     <div>
                       <strong style="color: var(--tecnm-blue-primary); font-size: 1rem;">Formatos 29 (Segunda Entrega) y 30</strong>
@@ -2535,7 +2536,7 @@ onMounted(() => {
           <div
             v-else-if="studentDeadlinesInfo && !studentDeadlinesInfo.isEligibleForFormatDeadlines && !isAccreditationProject"
             class="tecnm-card tecnm-mb-3"
-            style="border-left: 4px solid var(--tecnm-blue-primary); background: #f8fafc;"
+            style="border-left: 4px solid var(--tecnm-blue-primary); background: var(--color-bg-light);"
           >
             <div class="tecnm-card-body" style="display: flex; align-items: center; gap: 0.75rem;">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="color: var(--tecnm-blue-primary); flex-shrink: 0;">
@@ -2792,7 +2793,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div style="margin-top: 1rem; border-top: 1px solid var(--tecnm-border-color, #e2e8f0); padding-top: 0.875rem;">
+            <div style="margin-top: 1rem; border-top: 1px solid var(--tecnm-border-color); padding-top: 0.875rem;">
               <router-link to="/students/profile" class="tecnm-btn tecnm-btn-outline tecnm-btn-sm" style="width: 100%; justify-content: center;">
                 Ver Expediente Completo &rarr;
               </router-link>
@@ -2876,19 +2877,19 @@ onMounted(() => {
               </div>
               <div class="tecnm-card-body" style="display: flex; flex-direction: column; gap: 0.75rem;">
                 <!-- Monitor de Cobertura integrado directamente sin colapsable -->
-                <div style="background: var(--tecnm-gray-50, #f8fafc); border: 1px solid var(--tecnm-border-color, #e2e8f0); border-radius: 8px; padding: 0.75rem;">
+                <div style="background: var(--color-gray-50); border: 1px solid var(--tecnm-border-color); border-radius: 8px; padding: 0.75rem;">
                   <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem; font-size: 0.8rem; font-weight: 600;">
-                    <span style="color: var(--tecnm-text-primary, #0f172a);">Cobertura de Asesorías</span>
-                    <span style="color: var(--tecnm-text-secondary, #64748b);">{{ effectiveAssignedCount }} / {{ eligibleStudentsCount }}</span>
+                    <span style="color: var(--tecnm-text-primary);">Cobertura de Asesorías</span>
+                    <span style="color: var(--tecnm-text-secondary);">{{ effectiveAssignedCount }} / {{ eligibleStudentsCount }}</span>
                   </div>
-                  <div style="width: 100%; height: 8px; background-color: #e2e8f0; border-radius: 9999px; overflow: hidden; margin-bottom: 0.5rem;">
+                  <div style="width: 100%; height: 8px; background-color: var(--color-border); border-radius: 9999px; overflow: hidden; margin-bottom: 0.5rem;">
                     <div
-                      :style="{ width: `${assignmentCoveragePercent}%`, height: '100%', backgroundColor: assignmentCoveragePercent === 100 ? '#10b981' : '#f59e0b', transition: 'width 0.4s ease' }"
+                      :style="{ width: `${assignmentCoveragePercent}%`, height: '100%', backgroundColor: assignmentCoveragePercent === 100 ? 'var(--color-success)' : 'var(--color-warning)', transition: 'width 0.4s ease' }"
                     ></div>
                   </div>
-                  <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--tecnm-text-secondary, #64748b);">
-                    <span>Asignados: <strong style="color: #10b981;">{{ effectiveAssignedCount }}</strong></span>
-                    <span>Pendientes: <strong style="color: #f59e0b;">{{ effectiveUnassignedCount }}</strong></span>
+                  <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--tecnm-text-secondary);">
+                    <span>Asignados: <strong style="color: var(--color-success-text);">{{ effectiveAssignedCount }}</strong></span>
+                    <span>Pendientes: <strong style="color: var(--color-warning-text);">{{ effectiveUnassignedCount }}</strong></span>
                   </div>
                 </div>
                 <router-link to="/advisors/assignments" class="tecnm-btn tecnm-btn-primary tecnm-btn-sm" style="width: 100%; justify-content: flex-start; gap: 0.5rem;">
@@ -2927,7 +2928,7 @@ onMounted(() => {
               </div>
 
               <!-- Buscador rápido para múltiples asesores -->
-              <div v-if="advisorWorkloadList.length > 3" style="padding: 0.625rem 1rem; border-bottom: 1px solid var(--tecnm-border-color, #e2e8f0); background: var(--tecnm-gray-50, #f8fafc);">
+              <div v-if="advisorWorkloadList.length > 3" style="padding: 0.625rem 1rem; border-bottom: 1px solid var(--tecnm-border-color); background: var(--color-gray-50);">
                 <input
                   v-model="advisorWorkloadSearch"
                   type="search"
@@ -2943,28 +2944,28 @@ onMounted(() => {
                     v-for="adv in filteredAdvisorWorkload"
                     :key="adv.id"
                     class="list-panel-item"
-                    style="display: flex; justify-content: space-between; align-items: center; padding: 0.875rem 1rem; border-bottom: 1px solid var(--tecnm-border-color, #e2e8f0); gap: 0.75rem; cursor: pointer; transition: background-color 0.15s ease;"
+                    style="display: flex; justify-content: space-between; align-items: center; padding: 0.875rem 1rem; border-bottom: 1px solid var(--tecnm-border-color); gap: 0.75rem; cursor: pointer; transition: background-color 0.15s ease;"
                     :title="`Ver residentes asignados a ${adv.name}`"
                     @click="openAdvisorWorkloadModal(adv.id)"
                   >
                     <div style="display: flex; align-items: center; gap: 0.75rem; min-width: 0; flex: 1;">
-                      <div style="width: 34px; height: 34px; border-radius: 50%; background: #e0e7ff; color: #3730a3; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.75rem; flex-shrink: 0;">
+                      <div style="width: 34px; height: 34px; border-radius: 50%; background: var(--color-primary-subtle); color: var(--color-primary-text); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.75rem; flex-shrink: 0;">
                         {{ adv.initials }}
                       </div>
                       <div style="min-width: 0; flex: 1;">
-                        <strong style="font-size: 0.875rem; color: var(--tecnm-text-primary, #0f172a); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        <strong style="font-size: 0.875rem; color: var(--tecnm-text-primary); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                           {{ adv.name }}
                         </strong>
                         <div class="tecnm-text-sub" style="font-size: 0.75rem; margin-bottom: 0.25rem;">
                           {{ adv.title || 'Docente TecNM' }}
                         </div>
                         <!-- Mini barra de capacidad de asesorías -->
-                        <div style="width: 100%; height: 4px; background: #e2e8f0; border-radius: 9999px; overflow: hidden;">
+                        <div style="width: 100%; height: 4px; background: var(--color-border); border-radius: 9999px; overflow: hidden;">
                           <div
                             :style="{
                               width: `${adv.percent}%`,
                               height: '100%',
-                              backgroundColor: adv.count >= 5 ? '#ef4444' : adv.count >= 3 ? '#f59e0b' : '#3b82f6',
+                              backgroundColor: adv.count >= 5 ? 'var(--color-danger)' : adv.count >= 3 ? 'var(--color-warning)' : 'var(--color-info)',
                               transition: 'width 0.3s ease'
                             }"
                           ></div>
@@ -2979,24 +2980,24 @@ onMounted(() => {
                       >
                         {{ adv.count }} {{ adv.count === 1 ? 'residente' : 'residentes' }}
                       </span>
-                      <span style="font-size: 0.7rem; color: var(--tecnm-blue-primary, #1B396A); font-weight: 600;">
+                      <span style="font-size: 0.7rem; color: var(--tecnm-blue-primary); font-weight: 600;">
                         Ver detalle &rarr;
                       </span>
                     </div>
                   </li>
                 </ul>
-                <div v-else-if="advisorWorkloadSearch" style="padding: 1.5rem; text-align: center; color: var(--tecnm-text-secondary, #64748b); font-size: 0.825rem;">
+                <div v-else-if="advisorWorkloadSearch" style="padding: 1.5rem; text-align: center; color: var(--tecnm-text-secondary); font-size: 0.825rem;">
                   No se encontraron docentes con "{{ advisorWorkloadSearch }}".
                 </div>
-                <div v-else style="padding: 1.5rem; text-align: center; color: var(--tecnm-text-secondary, #64748b); font-size: 0.875rem;">
+                <div v-else style="padding: 1.5rem; text-align: center; color: var(--tecnm-text-secondary); font-size: 0.875rem;">
                   No hay asesores registrados en tu academia.
                 </div>
               </div>
 
               <!-- Resumen al pie del componente extendido -->
-              <div style="padding: 0.75rem 1rem; background: var(--tecnm-gray-50, #f8fafc); border-top: 1px solid var(--tecnm-border-color, #e2e8f0); display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem;">
+              <div style="padding: 0.75rem 1rem; background: var(--color-gray-50); border-top: 1px solid var(--tecnm-border-color); display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem;">
                 <span style="color: var(--tecnm-text-secondary);">Residentes asignados: <strong>{{ assignedStudentsCount }}</strong></span>
-                <router-link to="/advisors" style="color: var(--tecnm-blue-primary, #1B396A); font-weight: 600;">
+                <router-link to="/advisors" style="color: var(--tecnm-blue-primary); font-weight: 600;">
                   Directorio completo &rarr;
                 </router-link>
               </div>
@@ -3118,7 +3119,7 @@ onMounted(() => {
         </template>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 
   <!-- Modal de Detalle de Carga y Residentes por Asesor -->
   <AdvisorWorkloadModal
@@ -3179,8 +3180,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background-color: var(--tecnm-surface-white, #ffffff);
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  background-color: var(--tecnm-surface-white);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: var(--tecnm-radius-md, 0.375rem);
   padding: 0.35rem 0.75rem;
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
@@ -3188,14 +3189,14 @@ onMounted(() => {
 }
 
 .tecnm-filter-container:focus-within {
-  border-color: var(--tecnm-blue-primary, #1b396a);
+  border-color: var(--tecnm-blue-primary);
   box-shadow: 0 0 0 3px rgba(27, 57, 106, 0.12);
 }
 
 .tecnm-filter-icon {
   width: 16px;
   height: 16px;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   flex-shrink: 0;
 }
 
@@ -3204,7 +3205,7 @@ onMounted(() => {
   background: transparent;
   font-size: 0.85rem;
   font-weight: 500;
-  color: var(--tecnm-text-primary, #1e293b);
+  color: var(--tecnm-text-primary);
   outline: none;
   cursor: pointer;
   padding-right: 0.5rem;
@@ -3214,16 +3215,16 @@ onMounted(() => {
 .tecnm-header-icon {
   width: 20px;
   height: 20px;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 .tecnm-header-icon--gold {
-  color: #b45309;
+  color: var(--color-warning-text);
 }
 
 .tecnm-card-subtitle-tag {
   font-size: 0.8125rem;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   font-weight: 500;
   margin-left: 0.35rem;
 }
@@ -3231,7 +3232,7 @@ onMounted(() => {
 .tecnm-link-action {
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   text-decoration: none;
   transition: color 0.15s ease;
 }
@@ -3242,7 +3243,7 @@ onMounted(() => {
 
 .tecnm-table-link {
   font-weight: 600;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   text-decoration: none;
 }
 
@@ -3252,7 +3253,7 @@ onMounted(() => {
 
 .tecnm-text-sub {
   font-size: 0.75rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   margin-top: 0.1rem;
 }
 
@@ -3271,19 +3272,19 @@ onMounted(() => {
   font-size: 0.75rem;
   margin-bottom: 0.25rem;
   font-weight: 600;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 .tecnm-progress-track {
   height: 6px;
   border-radius: 3px;
-  background-color: var(--tecnm-border-color, #e2e8f0);
+  background-color: var(--tecnm-border-color);
   overflow: hidden;
 }
 
 .tecnm-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--tecnm-blue-primary, #1b396a), #3b82f6);
+  background: linear-gradient(90deg, var(--tecnm-blue-primary), var(--color-info));
   border-radius: 3px;
   transition: width 0.3s ease;
 }
@@ -3309,9 +3310,9 @@ onMounted(() => {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background-color: var(--tecnm-surface-white, #ffffff);
-  border: 2px solid var(--tecnm-border-color, #cbd5e1);
-  color: var(--tecnm-text-secondary, #64748b);
+  background-color: var(--tecnm-surface-white);
+  border: 2px solid var(--tecnm-border-color);
+  color: var(--tecnm-text-secondary);
   font-weight: 700;
   font-size: 0.875rem;
   display: flex;
@@ -3323,43 +3324,43 @@ onMounted(() => {
 .tecnm-step-label {
   font-size: 0.75rem;
   font-weight: 600;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   max-width: 90px;
 }
 
 .tecnm-step.is-active .tecnm-step-circle {
-  border-color: var(--tecnm-blue-primary, #1b396a);
-  background-color: var(--tecnm-blue-primary, #1b396a);
-  color: #ffffff;
+  border-color: var(--tecnm-blue-primary);
+  background-color: var(--tecnm-blue-primary);
+  color: var(--color-white);
   box-shadow: 0 0 0 4px rgba(27, 57, 106, 0.15);
 }
 
 .tecnm-step.is-active .tecnm-step-label {
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 .tecnm-step.is-completed .tecnm-step-circle {
-  border-color: #10b981;
-  background-color: #10b981;
-  color: #ffffff;
+  border-color: var(--color-success);
+  background-color: var(--color-success);
+  color: var(--color-white);
 }
 
 .tecnm-step.is-warning .tecnm-step-circle {
-  border-color: #f59e0b;
-  background-color: #f59e0b;
-  color: #ffffff;
+  border-color: var(--color-warning);
+  background-color: var(--color-warning);
+  color: var(--color-white);
 }
 
 .tecnm-step-line {
   flex: 1;
   height: 2px;
-  background-color: var(--tecnm-border-color, #e2e8f0);
+  background-color: var(--tecnm-border-color);
   margin: 0 0.5rem -1.25rem 0.5rem;
   transition: background-color 0.2s ease;
 }
 
 .tecnm-step-line.is-completed {
-  background-color: #10b981;
+  background-color: var(--color-success);
 }
 
 /* Formatos Oficiales List */
@@ -3373,7 +3374,7 @@ onMounted(() => {
   align-items: center;
   gap: 1rem;
   padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--tecnm-border-color, #e2e8f0);
+  border-bottom: 1px solid var(--tecnm-border-color);
   text-decoration: none;
   color: inherit;
   transition: background-color 0.15s ease;
@@ -3384,7 +3385,7 @@ onMounted(() => {
 }
 
 .tecnm-format-item:hover {
-  background-color: #f8fafc;
+  background-color: var(--color-bg-light);
 }
 
 .tecnm-format-icon {
@@ -3392,7 +3393,7 @@ onMounted(() => {
   height: 40px;
   border-radius: 8px;
   background-color: rgba(27, 57, 106, 0.08);
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3429,8 +3430,8 @@ onMounted(() => {
   gap: 1rem;
   margin-bottom: 1.5rem;
   padding: 0.75rem 1.25rem;
-  background: #ffffff;
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  background: var(--color-surface-white);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
@@ -3438,10 +3439,10 @@ onMounted(() => {
 .ch-workspace-pills {
   display: inline-flex;
   gap: 0.35rem;
-  background: var(--tecnm-gray-100, #f1f5f9);
+  background: var(--tecnm-gray-100);
   padding: 0.3rem;
   border-radius: 10px;
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  border: 1px solid var(--tecnm-border-color);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
@@ -3453,7 +3454,7 @@ onMounted(() => {
   border-radius: 8px;
   border: none;
   background: transparent;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
@@ -3462,13 +3463,13 @@ onMounted(() => {
 }
 
 .ch-workspace-btn:hover:not(.ch-workspace-btn--active) {
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
   background: rgba(255, 255, 255, 0.6);
 }
 
 .ch-workspace-btn--active {
-  background: #ffffff;
-  color: var(--tecnm-blue-primary, #1B396A);
+  background: var(--color-surface-white);
+  color: var(--tecnm-blue-primary);
   box-shadow: 0 2px 6px rgba(27, 57, 106, 0.12), 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
@@ -3497,13 +3498,13 @@ onMounted(() => {
 }
 
 .ch-workspace-badge--warning {
-  background-color: #fef3c7;
-  color: #92400e;
+  background-color: var(--color-warning-badge);
+  color: var(--color-warning-text);
 }
 
 .ch-workspace-badge--primary {
-  background-color: #e0e7ff;
-  color: #3730a3;
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary-text);
 }
 
 .ch-workspace-hint {
@@ -3511,7 +3512,7 @@ onMounted(() => {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.825rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
 }
 
 .ch-workspace-dot {
@@ -3522,10 +3523,10 @@ onMounted(() => {
 }
 
 .ch-workspace-dot--gold {
-  background-color: var(--tecnm-gold, #C5A059);
+  background-color: var(--color-accent);
 }
 
 .ch-workspace-dot--navy {
-  background-color: var(--tecnm-blue-primary, #1B396A);
+  background-color: var(--tecnm-blue-primary);
 }
 </style>

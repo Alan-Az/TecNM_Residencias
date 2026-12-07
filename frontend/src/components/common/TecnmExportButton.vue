@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
   width: 13px;
   height: 13px;
   border: 2px solid rgba(27, 57, 106, 0.25);
-  border-top-color: var(--tecnm-blue, #1B396A);
+  border-top-color: var(--color-border-focus);
   border-radius: 50%;
   animation: tecnm-spin 0.6s linear infinite;
   margin-right: 0.2rem;
@@ -215,8 +215,8 @@ onBeforeUnmount(() => {
   top: 100%;
   right: 0;
   margin-top: 0.25rem;
-  background-color: var(--tecnm-surface-white, #ffffff);
-  border: 1px solid var(--tecnm-border-color, #cbd5e1);
+  background-color: var(--tecnm-surface-white);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: var(--tecnm-radius-sm, 6px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
   min-width: 190px;
@@ -234,13 +234,13 @@ onBeforeUnmount(() => {
   text-align: left;
   border: none;
   background: transparent;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
   cursor: pointer;
   transition: background-color 0.15s ease;
 }
 
 .tecnm-export-menu-item:hover {
-  background-color: var(--tecnm-bg-hover, #f1f5f9);
+  background-color: var(--secondary-hover);
 }
 
 .tecnm-export-menu-badge {
@@ -251,12 +251,12 @@ onBeforeUnmount(() => {
 }
 
 .tecnm-export-menu-badge.pdf {
-  background-color: #fee2e2;
-  color: #b91c1c;
+  background-color: var(--color-danger-badge);
+  color: var(--color-danger-text);
 }
 
 .tecnm-export-menu-badge.excel {
-  background-color: #dcfce7;
-  color: #15803d;
+  background-color: var(--color-success-badge);
+  color: var(--color-success-text);
 }
 </style>

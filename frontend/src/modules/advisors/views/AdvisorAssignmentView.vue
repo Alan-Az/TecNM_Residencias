@@ -1,13 +1,17 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
 import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
@@ -157,7 +161,7 @@ function isStudentEligibleForAdvisor(student) {
   return type.includes('innovatec') || type.includes('hackatec') || title.includes('innovatec') || title.includes('hackatec')
 }
 
-async function handleClearIndividual(student) {
+const handleClearIndividual = guardMutation(async (student) => {
   if (!student.advisorId) return
   const confirmed = await confirm({
     title: 'Desasignar Asesor Académico',
@@ -179,7 +183,7 @@ async function handleClearIndividual(student) {
     showAlert(err.response?.data?.message || 'Error al desasignar asesor.', 'danger')
     loadStudents({ silent: true })
   }
-}
+})
 
 async function loadAdvisorsOptions() {
   try {
@@ -282,7 +286,7 @@ function handleSort(col) {
   loadStudents()
 }
 
-async function handleIndividualAssign(student, newAdvisorId) {
+const handleIndividualAssign = guardMutation(async (student, newAdvisorId) => {
   if (!newAdvisorId) return
   const advisorObj = advisors.value.find(a => a.id === Number(newAdvisorId))
   const advisorName = advisorObj ? (advisorObj.fullName || advisorObj.name) : 'el asesor seleccionado'
@@ -307,7 +311,7 @@ async function handleIndividualAssign(student, newAdvisorId) {
     showAlert(err.response?.data?.message || 'Error al asignar asesor.', 'danger')
     loadStudents({ silent: true })
   }
-}
+})
 
 const allStudentsForBatch = ref([])
 const isBatchLoading = ref(false)
@@ -363,7 +367,7 @@ function toggleSelectAllBatch(event) {
   }
 }
 
-async function submitBatchAssignment() {
+const submitBatchAssignment = guardMutation(async () => {
   if (!selectedAdvisorId.value) {
     showAlert('Debe seleccionar un Asesor Académico.', 'warning')
     return
@@ -399,7 +403,7 @@ async function submitBatchAssignment() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 onMounted(() => {
   loadDepartmentsCatalog()
@@ -409,7 +413,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Alert de Notificación -->
     <div
       v-if="alertMessage"
@@ -531,7 +535,7 @@ onMounted(() => {
       </div>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Asesores" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -615,6 +619,7 @@ onMounted(() => {
                     v-else
                     :key="`${s.id}-${s.advisorId || 'none'}`"
                     :model-value="s.advisorId"
+                    :disabled="mutationPending"
                     endpoint="/v1/advisors"
                     global-search-source="ADVISORS"
                     placeholder="Buscar asesor por nombre..."
@@ -632,7 +637,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <TecnmPagination
           v-if="totalCount > 0"
@@ -697,7 +702,7 @@ onMounted(() => {
             ℹ️ Solo se listan estudiantes sin asesor que cuentan con anteproyecto y carta de aceptación (o exención por InnovaTecNM / HackaTec).
           </div>
 
-          <div class="tecnm-table-responsive" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--tecnm-border-color); border-radius: 6px;">
+          <UiTable label="Asesores" class="tecnm-table-responsive" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--tecnm-border-color); border-radius: 6px;">
             <table class="tecnm-table tecnm-table-striped" style="font-size: 0.85rem; margin-bottom: 0;">
               <thead>
                 <tr>
@@ -729,7 +734,7 @@ onMounted(() => {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </UiTable>
 
           <div style="margin-top: 0.75rem;">
             <TecnmPagination
@@ -748,7 +753,7 @@ onMounted(() => {
           <button
             type="button"
             class="tecnm-btn tecnm-btn-primary"
-            :disabled="isSubmitting || !selectedAdvisorId || selectedStudentIds.length === 0"
+            :disabled="mutationPending || (isSubmitting || !selectedAdvisorId || selectedStudentIds.length === 0)"
             @click="submitBatchAssignment"
           >
             {{ isSubmitting ? 'Asignando...' : `Asignar a ${selectedStudentIds.length} Estudiantes` }}
@@ -756,7 +761,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>

@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import router from '@/router'
+import router from '@/app/router'
 import App from './App.vue'
 
 // Estilos globales institucionales TecNM (Template + puente de tokens)

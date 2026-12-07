@@ -1,4 +1,6 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
@@ -6,7 +8,9 @@ import { useAudit } from '@/composables/useAudit'
 import { useConfirm } from '@/composables/useConfirm'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { open: openGlobalSearch } = useGlobalSearch()
@@ -398,7 +402,7 @@ function closeCreateModal() {
   isCreateModalOpen.value = false
 }
 
-async function handleCreateSubmit() {
+const handleCreateSubmit = guardMutation(async () => {
   if (!currentProject.value?.id) {
     showAlert('Debe seleccionar un proyecto.', 'warning')
     return
@@ -436,7 +440,7 @@ async function handleCreateSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 // Modal de Edición
 function openEditModal(session) {
@@ -461,7 +465,7 @@ function closeEditModal() {
   isEditModalOpen.value = false
 }
 
-async function handleEditSubmit() {
+const handleEditSubmit = guardMutation(async () => {
   if (!editForm.value.topicsCovered.trim()) {
     showAlert('Debe especificar los temas abordados.', 'warning')
     return
@@ -490,9 +494,9 @@ async function handleEditSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleDeleteSession(session) {
+const handleDeleteSession = guardMutation(async (session) => {
   const ok = await confirm({
     title: 'Eliminar Sesión de Asesoría',
     message: `¿Está seguro de que desea eliminar la sesión del día ${formatTecNMDate(session.sessionDate)}? Esta acción no se puede deshacer.`,
@@ -509,7 +513,7 @@ async function handleDeleteSession(session) {
     const msg = err.response?.data?.message || 'Error al eliminar la sesión.'
     showAlert(msg, 'danger')
   }
-}
+})
 
 function handleOpenAudit(session) {
   showAudit({
@@ -539,7 +543,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante Superior Derecha -->
     <div
       v-if="alertMessage"
@@ -664,7 +668,7 @@ onMounted(() => {
       </div>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Evaluaciones de residencia" class="tecnm-table-responsive">
           <table id="sessionsTable" class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -726,15 +730,15 @@ onMounted(() => {
               <tr v-else-if="isEmptyState || !currentProject">
                 <td colspan="7" style="padding: 3rem 1.5rem; text-align: center;">
                   <div style="max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-                    <div style="width: 54px; height: 54px; border-radius: 50%; background: #e0f2fe; color: #0284c7; display: flex; align-items: center; justify-content: center;">
+                    <div style="width: 54px; height: 54px; border-radius: 50%; background: var(--color-info-badge); color: var(--color-info-text); display: flex; align-items: center; justify-content: center;">
                       <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
                       </svg>
                     </div>
-                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: #1e293b;">
+                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--color-text-primary);">
                       {{ authStore.isCareerHead ? 'Sin anteproyectos activos en tu carrera' : 'Sin anteproyecto seleccionado' }}
                     </h4>
-                    <p style="margin: 0; font-size: 0.875rem; color: #64748b; line-height: 1.4;">
+                    <p style="margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.4;">
                       {{ authStore.isCareerHead
                         ? 'No se registran anteproyectos vigentes de estudiantes de tu carrera con bitácora activa. Las asesorías asignadas aparecerán aquí para tu supervisión y seguimiento.'
                         : 'No se encontraron anteproyectos asignados. Puedes buscar manualmente un anteproyecto para consultar o registrar sesiones de asesoría.' }}
@@ -787,7 +791,7 @@ onMounted(() => {
                 </td>
                 <td>
                   <div>{{ s.topicsCovered }}</div>
-                  <div v-if="s.documentId" style="font-size: 0.75rem; color: #0284c7; margin-top: 0.25rem;">
+                  <div v-if="s.documentId" style="font-size: 0.75rem; color: var(--color-info-text); margin-top: 0.25rem;">
                     📎 Doc #{{ s.documentId }}
                   </div>
                 </td>
@@ -814,7 +818,7 @@ onMounted(() => {
                       v-if="canManageSession"
                       type="button"
                       class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                      @click="handleDeleteSession(s)"
+                      @click="handleDeleteSession(s)" :disabled="mutationPending"
                     >
                       Eliminar
                     </button>
@@ -823,7 +827,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <TecnmPagination
           v-if="totalPages > 1"
@@ -858,7 +862,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="advisoryForm" @submit.prevent="handleCreateSubmit">
+        <form :aria-busy="mutationPending" id="advisoryForm" @submit.prevent="handleCreateSubmit">
           <div class="tecnm-form-group">
             <label class="tecnm-label">Proyecto / Alumno Seleccionado *</label>
             <div class="tecnm-d-flex tecnm-align-center tecnm-gap-2">
@@ -976,7 +980,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               {{ isSubmitting ? 'Guardando...' : 'Guardar Sesión' }}
             </button>
@@ -1007,7 +1011,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="editAdvisoryForm" @submit.prevent="handleEditSubmit">
+        <form :aria-busy="mutationPending" id="editAdvisoryForm" @submit.prevent="handleEditSubmit">
           <div v-if="isStaff" id="editAdvisorFormGroup" class="tecnm-form-group">
             <label for="editAdvisorId" class="tecnm-label">Asesor Responsable *</label>
             <div id="editAdvisorAutocompleteWrapper">
@@ -1097,7 +1101,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               {{ isSubmitting ? 'Guardando...' : 'Guardar Cambios' }}
             </button>
@@ -1105,5 +1109,5 @@ onMounted(() => {
         </form>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>

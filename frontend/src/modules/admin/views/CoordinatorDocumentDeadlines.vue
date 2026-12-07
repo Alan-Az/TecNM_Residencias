@@ -1,12 +1,16 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -185,7 +189,7 @@ async function loadGlobalDeadlines() {
 }
 
 // Guardar Fechas Límite Globales
-async function saveGlobalDeadlines() {
+const saveGlobalDeadlines = guardMutation(async () => {
   if (!canEditDeadlines.value) return
   isSavingGlobal.value = true
   try {
@@ -207,7 +211,7 @@ async function saveGlobalDeadlines() {
   } finally {
     isSavingGlobal.value = false
   }
-}
+})
 
 function setQuickDate(field, daysFromNow) {
   const target = new Date()
@@ -294,7 +298,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante -->
     <div
       v-if="alertMessage"
@@ -325,7 +329,7 @@ onMounted(async () => {
     </div>
 
     <!-- Panel de Configuración de Fechas Límite Institucionales (Globales) -->
-    <div class="tecnm-card tecnm-mb-3" style="border-left: 4px solid var(--tecnm-blue-primary, #1B396A);">
+    <div class="tecnm-card tecnm-mb-3" style="border-left: 4px solid var(--tecnm-blue-primary);">
       <div class="tecnm-card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
         <div>
           <h3 class="tecnm-card-title" style="margin-bottom: 0.2rem;">
@@ -341,7 +345,7 @@ onMounted(async () => {
       </div>
 
       <div class="tecnm-card-body" style="padding: 1.25rem;">
-        <form @submit.prevent="saveGlobalDeadlines">
+        <form :aria-busy="mutationPending" @submit.prevent="saveGlobalDeadlines">
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
             <!-- Fecha Global Formato 29 -->
             <div class="tecnm-form-group tecnm-mb-0">
@@ -395,7 +399,7 @@ onMounted(async () => {
               id="saveGlobalDeadlinesBtn"
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSavingGlobal"
+              :disabled="mutationPending || (isSavingGlobal)"
             >
               <span v-if="isSavingGlobal">Guardando Plazos Globales...</span>
               <span v-else>Guardar Plazos Globales</span>
@@ -467,7 +471,7 @@ onMounted(async () => {
 
       <!-- Tabla Institucional con Ordenamiento Ascendente y Descendente en Todas las Columnas -->
       <div class="tecnm-card-body" style="padding: 0;">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Registros administrativos" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped" aria-label="Tabla de fechas límite y formatos">
             <thead>
               <tr>
@@ -635,7 +639,7 @@ onMounted(async () => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginación -->
         <div style="padding: 1rem;">
@@ -650,7 +654,7 @@ onMounted(async () => {
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>
@@ -664,7 +668,7 @@ onMounted(async () => {
   white-space: nowrap;
 }
 .tecnm-sortable-th:hover {
-  background-color: var(--tecnm-gray-200, #E2E8F0);
+  background-color: var(--tecnm-gray-200);
 }
 .tecnm-sort-icon {
   font-size: 0.75rem;

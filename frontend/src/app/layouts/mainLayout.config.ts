@@ -10,9 +10,13 @@ export interface AuthNavigationContext {
 }
 
 export const mainLayoutConfig: {
+  showHeader: boolean
+  showSidebar: boolean
   header: BrandOptions
   sidebar: BrandOptions
 } = {
+  showHeader: true,
+  showSidebar: true,
   header: {
     title: 'Tecnológico Nacional de México',
     subtitle: 'Sistema de Residencias Profesionales',

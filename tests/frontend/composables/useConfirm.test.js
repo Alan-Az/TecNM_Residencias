@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect } from 'vitest'
 import { useConfirm } from '@/composables/useConfirm'
 
-describe('useConfirm.js', () => {
+describe('useConfirm', () => {
+  afterEach(() => useConfirm().handleCancel())
+
   it('opens confirm modal with specified parameters', () => {
     const { confirm, isVisible, confirmTitle, confirmMessage, confirmOkText, confirmCancelText } = useConfirm()
 
@@ -41,5 +43,14 @@ describe('useConfirm.js', () => {
     const result = await promise
     expect(result).toBe(false)
     expect(isVisible.value).toBe(false)
+  })
+
+  it('keeps the first confirmation open when a second action asks concurrently', async () => {
+    const { confirm, confirmMessage, handleCancel } = useConfirm()
+    const first = confirm({ message: 'Primera acción' })
+    await expect(confirm({ message: 'Segunda acción' })).resolves.toBe(false)
+    expect(confirmMessage.value).toBe('Primera acción')
+    handleCancel()
+    await expect(first).resolves.toBe(false)
   })
 })

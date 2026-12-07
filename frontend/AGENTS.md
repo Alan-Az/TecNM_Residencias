@@ -5,7 +5,7 @@
 | Attribute | Value |
 |-----------|-------|
 | **System** | TecNM Professional Residency System v2 — Frontend SPA |
-| **Tech Stack** | Vue 3 (v3.5+), Vite (v8+), Pinia (v4+), Vue Router (v4+), Axios (v1.19+) |
+| **Tech Stack** | Vue 3, TypeScript, Vite, Pinia, Vue Router, Axios |
 | **Architecture** | Component-Driven Single Page Application (SPA) with Composition API (`<script setup>`) |
 | **Styling** | 100% Centralized Vanilla CSS with TecNM Design Tokens (Pantone 288 C & 117 C) |
 | **Methodology** | Spec-Driven Development (SDD) + Receipt-Driven Development (RDD) |
@@ -32,64 +32,24 @@ pnpm preview          # O: npm run preview
 
 ---
 
-## Architecture & Directory Structure
+## Frontend Architecture
 
-```text
-src/
-├── assets/
-│   ├── css/
-│   │   ├── tecnm-theme.css   ← Design tokens (:root CSS custom properties)
-│   │   └── main.css          ← Component primitives & global layout classes
-│   └── images/               ← Logotipos e isotipos institucionales SVG
-├── components/
-│   ├── common/               ← Primitivas UI reutilizables
-│   │   ├── AuditModal.vue        # Modal de auditoría institucional (10 campos)
-│   │   ├── ConfirmModal.vue      # Modal de confirmación asíncrono
-│   │   ├── TecnmAutocomplete.vue # Selector asíncrono asistido de entidades
-│   │   ├── TecnmBadge.vue        # Badges semánticos por estado
-│   │   ├── TecnmKpiCard.vue      # Tarjetas KPI de métricas/dashboard
-│   │   ├── TecnmModal.vue        # Modal genérico con Teleport y accesibilidad
-│   │   └── TecnmPagination.vue   # Paginador institucional unificado
-│   ├── layout/               ← Componentes estructurales de la aplicación
-│   │   ├── AppHeader.vue         # Barra superior institucional y avatar de usuario
-│   │   ├── AppNavbar.vue         # Navegación principal filtrada por rol
-│   │   ├── AppFooter.vue         # Pie de página institucional
-│   │   └── AppLayout.vue         # Contenedor raíz con vistas y modales globales
-│   ├── search/               ← Búsqueda global multitabla
-│   │   └── GlobalSearchModal.vue # Buscador universal (Ctrl + K)
-│   ├── advisors/             ← Componentes especializados de dominio
-│   └── evaluations/
-├── composables/              ← Lógica reactiva reutilizable (Hooks)
-│   ├── useAudit.js           # Apertura e inspección de auditoría de 10 campos
-│   ├── useConfirm.js         # Cuadros de diálogo interactivos basados en Promesas
-│   └── useGlobalSearch.js    # Control del modal universal de búsqueda
-├── router/
-│   └── index.js              # Enrutamiento, metadatos y Navigation Guards (RBAC)
-├── services/
-│   └── api.js                # Cliente Axios con interceptores JWT y captura de 401
-├── stores/
-│   └── auth.js               # Store Pinia: estado de autenticación, JWT y roles
-├── views/                    # Vistas funcionales por módulo institucional
-│   ├── activities/           # ScheduleView.vue
-│   ├── admin/                # RolesView.vue, SystemSettingsView.vue, CareersView.vue, ReportsView.vue
-│   ├── advisors/             # AdvisorsView.vue, AdvisorAssignmentView.vue
-│   ├── auth/                 # LoginView.vue
-│   ├── companies/            # CompaniesView.vue
-│   ├── dashboard/            # DashboardView.vue
-│   ├── documents/            # DocumentsView.vue
-│   ├── evaluations/          # AdvisorySessionsView.vue, GradingView.vue
-│   ├── projects/             # ProposalView.vue, ReviewView.vue
-│   └── students/             # StudentsView.vue, StudentProfileView.vue
-├── App.vue                   # Entrada visual montando AppLayout
-└── main.js                   # Bootstrap de Vue 3, Pinia, Router y CSS global
-```
+| Location | Responsibility |
+|---|---|
+| `src/app/router/` | Applies LoginControl and role guards to the aggregated module routes. |
+| `src/modules/<feature>/` | Defines feature routes in `routes.ts` and exposes them through `index.ts`. Each route loads its view on demand. |
+| `src/shared/api/` | Owns the Axios instance, session headers and shared HTTP handling. |
+| `src/shared/components/` | Exports the shared institutional components. |
+| `src/app/layouts/` | Configures header, sidebar and independent branding options. |
+
+Write new Vue components with `<script setup lang="ts">`. The build checks TypeScript before bundling. Legacy JavaScript views can migrate without changing route paths or backend contracts.
 
 ---
 
 ## SFC & Vue 3 Development Standards
 
-1. **Composition API Obrigatoria**: Usar exclusivamente `<script setup>`. Prohibido Options API (`data()`, `methods: {}`, etc.).
-2. **Path Alias**: Importar siempre usando `@/` apuntando a `src/` (ej. `import apiClient from '@/services/api'`).
+1. **Composition API obligatoria**: Usar exclusivamente `<script setup>`. Prohibido Options API (`data()`, `methods: {}`, etc.).
+2. **Path Alias**: Importar siempre usando `@/` apuntando a `src/` (ej. `import apiClient from '@/shared/api'`).
 3. **Manejo de Formularios y Estados Reactivos**:
    - `ref()` para tipos primitivos, listas y banderas booleanas.
    - `computed()` para estados derivados, listas filtradas/ordenadas y permisos calculados.
@@ -116,8 +76,8 @@ src/
 
 ### 100% Centralized CSS Rules
 - **Prohibido**: Atributos `style="..."` inline, bloques `<style>` locales extensos con clases ad-hoc, frameworks tipo TailwindCSS o Bootstrap.
-- Todos los estilos derivan de:
-  - `src/assets/css/tecnm-theme.css`: Design tokens (`:root` CSS custom properties).
+- Usar los tokens de claro y oscuro en `src/shared/styles/global.css`.
+  - `src/assets/css/tecnm-theme.css` enlaza los nombres de tokens institucionales existentes.
   - `src/assets/css/main.css`: Clases y componentes institucionalizados.
 
 ### Tokens de Identidad Gráfica TecNM 2024
@@ -193,7 +153,7 @@ Mapea estados estándar (activo, inactivo, borrador, aprobado, en progreso, corr
 
 ## Authentication & RBAC (Role-Based Access Control)
 
-### Store de Autenticación (`src/stores/auth.js`)
+### Store de Autenticación (`src/stores/auth.ts`)
 - Gestiona sesión en `sessionStorage` (`authToken` y `authUser`).
 - Expone roles del sistema:
   - `admin`: Acceso total de configuración y gestión.
@@ -224,9 +184,9 @@ authStore.canSeeAudit       // Permiso para ver modal de auditoría
 authStore.canManageRegistry // Permiso para crear/editar registros
 ```
 
-### Navigation Guards (`src/router/index.js`)
+### Navigation Guards (`src/app/router/index.ts`)
 - `meta.requiresAuth`: Redirige a `/auth/login` si no hay sesión.
-- `meta.isPublic`: Redirige a `/dashboard` si el usuario ya está autenticado.
+- `meta.isPublic` permite entrar sin sesión. `meta.guestOnly` reserva la pantalla de LoginControl para sesiones nuevas.
 - `meta.roles`: Array de roles permitidos para la ruta.
 - `meta.permission`: Permiso específico requerido.
 - `meta.navActive`: Identificador para marcar la pestaña activa en la barra de navegación.
@@ -236,7 +196,7 @@ authStore.canManageRegistry // Permiso para crear/editar registros
 ## API & Backend Alignment
 
 ### Protocolo HTTP (Axios)
-- Todas las peticiones van a través de `apiClient` (`src/services/api.js`).
+- Todas las peticiones van a través de `apiClient` (`src/shared/api/index.ts`).
 - Base URL: `/api` (reenviado por el proxy de Vite a `http://localhost:5185`).
 - Interceptor inyecta `Authorization: Bearer <token>` automáticamente.
 - Respuestas `401 Unauthorized` limpian la sesión y redirigen a `/auth/login`.
@@ -283,5 +243,5 @@ Parámetros de consulta estándar: `pageNumber`, `pageSize`, `search`, `includeI
 1. **Revisar Especificación**: Consultar la vista existente o la especificación en `docs/specs/` antes de modificar o crear componentes.
 2. **Reutilizar Primitivas**: Usar `TecnmPagination`, `TecnmBadge`, `TecnmModal`, `useConfirm`, `useAudit` y `apiClient`.
 3. **Garantizar Estilos Centralizados**: Usar clases existentes de `main.css` y variables de `tecnm-theme.css`. Prohibido estilos inline.
-4. **Verificar Compilación**: Ejecutar `pnpm build` para garantizar cero errores de transpilación o empaquetado.
+4. **Verificar cambios**. Ejecutar `npm --prefix frontend run build`, `node frontend/scripts/check-layout.mjs` y `pnpm --dir tests/frontend test`.
 5. **Entregar Recibo**: Presentar el resultado de la verificación técnica.

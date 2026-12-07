@@ -1,0 +1,1 @@
+export { advisorsRoutes } from './routes'

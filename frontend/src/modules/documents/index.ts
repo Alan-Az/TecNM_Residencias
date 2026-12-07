@@ -1,0 +1,1 @@
+export { documentsRoutes } from './routes'

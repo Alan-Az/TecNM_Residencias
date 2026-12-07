@@ -1,10 +1,33 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
+
+interface AuthUser {
+  id?: number
+  email?: string | null
+  role?: string | null
+  permissions?: string[] | null
+  fullName?: string | null
+  name?: string | null
+  controlNumber?: string | null
+  isAdmin?: boolean
+  is_admin?: boolean
+  advisorId?: number | null
+  advisor_id?: number | null
+  careerId?: number | null
+  career_id?: number | null
+  careerIds?: number[] | null
+  careerName?: string | null
+}
+
+interface CentralLoginResponse {
+  token: string
+  user: AuthUser
+}
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(sessionStorage.getItem('authToken') || null)
-  const user = ref(null)
+  const user = ref<AuthUser | null>(null)
 
   // Inicializar usuario desde sessionStorage si existe
   try {
@@ -109,7 +132,7 @@ export const useAuthStore = defineStore('auth', () => {
   })
 
   const roleLabel = computed(() => {
-    const map = {
+    const map: Record<string, string> = {
       admin: 'Administrador',
       departmenthead: 'Jefe de División',
       jefecarrera: 'Jefe de Carrera',
@@ -149,14 +172,14 @@ export const useAuthStore = defineStore('auth', () => {
   })
 
   // --- Helpers de Autorización (RBAC) ---
-  function hasRole(...roles) {
+  function hasRole(...roles: string[]) {
     if (!currentRole.value) return false
     return roles.some(
       (r) => (r || '').toLowerCase().replace('_', '') === currentRole.value
     )
   }
 
-  const DEFAULT_ROLE_PERMISSIONS = {
+  const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
     vinculacion: [
       'companies.view', 'companies.create', 'companies.manage', 'companies.import.excel',
       'documents.digital', 'documents.verify', 'documents.letters.generate',
@@ -230,7 +253,7 @@ export const useAuthStore = defineStore('auth', () => {
     ]
   }
 
-  function hasPermission(permission) {
+  function hasPermission(permission: string | null | undefined) {
     if (!permission) return true
     if (isAdmin.value) return true
 
@@ -292,7 +315,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     try {
       if (currentRole.value === 'student') {
-        const response = await apiClient.get('/v1/students/me')
+        const response = await apiClient.get<{ firstName?: string; lastName?: string; lastName2?: string; controlNumber?: string; careerId?: number }>('/v1/students/me')
         const data = response.data
         if (data) {
           const full = [data.firstName, data.lastName, data.lastName2]
@@ -310,7 +333,7 @@ export const useAuthStore = defineStore('auth', () => {
           }
         }
       } else if (currentRole.value === 'advisor' || currentRole.value === 'jefecarrera' || currentRole.value === 'careerhead') {
-        const response = await apiClient.get('/v1/advisors/me')
+        const response = await apiClient.get<{ id?: number; fullName?: string }>('/v1/advisors/me')
         const data = response.data
         if (data?.fullName || data?.id) {
           user.value = {
@@ -327,7 +350,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function completeCentralLogin() {
-    const { data } = await apiClient.post('/v1/auth/central/complete')
+    const { data } = await apiClient.post<CentralLoginResponse>('/v1/auth/central/complete')
     token.value = data.token
     user.value = data.user
     sessionStorage.setItem('authToken', data.token)

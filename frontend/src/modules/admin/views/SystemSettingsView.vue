@@ -1,9 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import { useConfirm } from '@/composables/useConfirm'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -63,7 +67,7 @@ async function loadSmtpConfig() {
   }
 }
 
-async function handleSaveSmtp() {
+const handleSaveSmtp = guardMutation(async () => {
   isSavingSmtp.value = true
   try {
     await apiClient.put('/v1/system/settings/smtp', smtpForm.value)
@@ -73,9 +77,9 @@ async function handleSaveSmtp() {
   } finally {
     isSavingSmtp.value = false
   }
-}
+})
 
-async function handleTestSmtp() {
+const handleTestSmtp = guardMutation(async () => {
   if (!testEmail.value.trim()) {
     showAlert('Ingresa un correo electrónico de destino para la prueba.', 'warning')
     return
@@ -93,7 +97,7 @@ async function handleTestSmtp() {
   } finally {
     isTestingSmtp.value = false
   }
-}
+})
 
 // Template State
 const templateHtml = ref('')
@@ -134,7 +138,7 @@ async function loadTemplate() {
   }
 }
 
-async function handleSaveTemplate() {
+const handleSaveTemplate = guardMutation(async () => {
   isSavingTemplate.value = true
   try {
     await apiClient.put('/v1/system/settings/template/presentation-letter', {
@@ -146,7 +150,7 @@ async function handleSaveTemplate() {
   } finally {
     isSavingTemplate.value = false
   }
-}
+})
 
 function handleDownloadTemplate() {
   const blob = new Blob([templateHtml.value], { type: 'text/html;charset=utf-8' })
@@ -166,7 +170,7 @@ function triggerWordUpload() {
   }
 }
 
-async function handleWordFileUpload(event) {
+const handleWordFileUpload = guardMutation(async (event) => {
   const file = event.target.files[0]
   if (!file) return
 
@@ -186,7 +190,7 @@ async function handleWordFileUpload(event) {
     isUploadingWord.value = false
     event.target.value = ''
   }
-}
+})
 
 function triggerFileUpload() {
   if (fileInputRef.value) {
@@ -194,7 +198,7 @@ function triggerFileUpload() {
   }
 }
 
-async function handleFileUpload(event) {
+const handleFileUpload = guardMutation(async (event) => {
   const file = event.target.files[0]
   if (!file) return
 
@@ -212,9 +216,9 @@ async function handleFileUpload(event) {
   } finally {
     event.target.value = ''
   }
-}
+})
 
-async function handleResetTemplate() {
+const handleResetTemplate = guardMutation(async () => {
   const confirmed = await confirm({
     title: 'Restablecer Plantilla',
     message: '¿Deseas restablecer la plantilla de la Carta de Presentación al formato oficial por defecto del TecNM?',
@@ -230,7 +234,7 @@ async function handleResetTemplate() {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al restablecer la plantilla.', 'danger')
   }
-}
+})
 
 onMounted(() => {
   if (!authStore.isAdmin && !authStore.hasRole('vinculacion', 'departmenthead')) {
@@ -243,7 +247,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="tecnm-settings-view">
+  <UiBasePage class="tecnm-settings-view">
     <!-- Header Institucional -->
     <div class="tecnm-actions-bar settings-header-bar">
       <div>
@@ -313,7 +317,7 @@ onMounted(() => {
       <!-- Card Top Header -->
       <div class="settings-card-top-header">
         <div class="settings-header-icon-box">
-          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary, #1b396a);">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary);">
             <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 14.25h13.5m-13.5 0a3 3 0 0 1-3-3m3 3a3 3 0 1 0 0 6h13.5a3 3 0 1 0 0-6m-16.5-3a3 3 0 0 1 3-3h13.5a3 3 0 0 1 3 3m-19.5 0a4.5 4.5 0 0 1 .9-2.7L5.75 5.1a3 3 0 0 1 2.4-1.1h7.7a3 3 0 0 1 2.4 1.1l2.1 3.45a4.5 4.5 0 0 1 .9 2.7" />
           </svg>
         </div>
@@ -337,7 +341,7 @@ onMounted(() => {
           <p>Cargando parámetros del servidor SMTP...</p>
         </div>
 
-        <form v-else @submit.prevent="handleSaveSmtp">
+        <form :aria-busy="mutationPending" v-else @submit.prevent="handleSaveSmtp">
           <!-- Sección 1: Datos del Servidor y Remitente -->
           <div class="settings-section">
             <div class="settings-section-header">
@@ -469,7 +473,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSavingSmtp"
+              :disabled="mutationPending || (isSavingSmtp)"
               style="display: inline-flex; align-items: center; gap: 0.5rem;"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
@@ -483,7 +487,7 @@ onMounted(() => {
         <!-- Bloque de Prueba SMTP en Vivo -->
         <div class="smtp-test-box">
           <div class="smtp-test-icon-badge">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: #0284c7;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--color-info-text);">
               <path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" />
             </svg>
           </div>
@@ -502,7 +506,7 @@ onMounted(() => {
               <button
                 type="button"
                 class="tecnm-btn tecnm-btn-secondary"
-                :disabled="isTestingSmtp"
+                :disabled="mutationPending || (isTestingSmtp)"
                 @click="handleTestSmtp"
                 style="display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap;"
               >
@@ -525,7 +529,7 @@ onMounted(() => {
       <div class="settings-card-top-header" style="flex-wrap: wrap; gap: 1rem;">
         <div class="tecnm-d-flex tecnm-align-center" style="display: flex; align-items: center; gap: 0.85rem; flex: 1; min-width: 300px;">
           <div class="settings-header-icon-box">
-            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary, #1b396a);">
+            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary);">
               <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
             </svg>
           </div>
@@ -554,7 +558,7 @@ onMounted(() => {
             type="file"
             accept=".docx,.doc"
             style="display: none;"
-            @change="handleWordFileUpload"
+            @change="handleWordFileUpload" :disabled="mutationPending"
           />
 
           <button
@@ -573,7 +577,7 @@ onMounted(() => {
             type="file"
             accept=".html,.htm"
             style="display: none;"
-            @change="handleFileUpload"
+            @change="handleFileUpload" :disabled="mutationPending"
           />
 
           <button
@@ -592,7 +596,7 @@ onMounted(() => {
             type="button"
             class="tecnm-btn tecnm-btn-outline-danger tecnm-btn-sm"
             @click="handleResetTemplate"
-            style="display: inline-flex; align-items: center; gap: 0.35rem;"
+            style="display: inline-flex; align-items: center; gap: 0.35rem;" :disabled="mutationPending"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
@@ -607,7 +611,7 @@ onMounted(() => {
         <div class="word-info-card">
           <div class="word-info-header">
             <div class="word-info-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: #16a34a;">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--color-success-text);">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z" />
               </svg>
             </div>
@@ -649,7 +653,7 @@ onMounted(() => {
           <div class="template-editor-column">
             <div class="column-box-header">
               <div class="column-box-title-group">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary, #1b396a);">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary);">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75 22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3-4.5 16.5" />
                 </svg>
                 <span class="column-box-title">Código Fuente HTML</span>
@@ -671,7 +675,7 @@ onMounted(() => {
               <button
                 type="button"
                 class="tecnm-btn tecnm-btn-primary"
-                :disabled="isSavingTemplate"
+                :disabled="mutationPending || (isSavingTemplate)"
                 @click="handleSaveTemplate"
                 style="display: inline-flex; align-items: center; gap: 0.5rem; justify-content: center; width: 100%; max-width: 320px;"
               >
@@ -687,7 +691,7 @@ onMounted(() => {
           <div class="template-preview-column">
             <div class="column-box-header">
               <div class="column-box-title-group">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary, #1b396a);">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--tecnm-blue-primary);">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                 </svg>
@@ -707,7 +711,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>
@@ -731,10 +735,10 @@ onMounted(() => {
   align-items: center;
   gap: 0.45rem;
   padding: 0.4rem 0.85rem;
-  background-color: #fffbeb;
-  border: 1px solid #fde68a;
+  background-color: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
   border-radius: 9999px;
-  color: #b45309;
+  color: var(--color-warning-text);
   font-size: 0.825rem;
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
@@ -744,7 +748,7 @@ onMounted(() => {
 .settings-tabs-container {
   display: flex;
   gap: 6px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--color-border);
   margin-bottom: 1.5rem;
   padding-bottom: 0;
   align-items: flex-end;
@@ -760,41 +764,41 @@ onMounted(() => {
   border-radius: 6px 6px 0 0;
   cursor: pointer;
   transition: all 0.18s ease;
-  background: #e8edf5;
+  background: var(--color-primary-tint);
   border: 1px solid transparent;
   border-bottom: 3px solid transparent;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   position: relative;
   bottom: -1px;
 }
 
 .settings-tab-btn:hover {
-  background: #dfe6f2;
-  color: var(--tecnm-blue-dark, #0f2548);
+  background: var(--color-primary-tint);
+  color: var(--tecnm-blue-dark);
 }
 
 .settings-tab-btn.active {
-  background: var(--tecnm-blue-primary, #1b396a);
-  color: #ffffff;
+  background: var(--tecnm-blue-primary);
+  color: var(--color-white);
   font-weight: 700;
   border-color: transparent;
-  border-bottom: 3px solid var(--tecnm-gold-accent, #c5a059);
+  border-bottom: 3px solid var(--tecnm-gold-accent);
   box-shadow: 0 -2px 6px rgba(27, 57, 106, 0.08);
 }
 
 .settings-tab-btn.active svg {
-  color: #ffffff;
+  color: var(--color-white);
 }
 
 .settings-tab-btn:not(.active) svg {
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 /* Main Card */
 .settings-main-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-top: 3px solid var(--tecnm-gold-accent, #c5a059);
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--tecnm-gold-accent);
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   overflow: hidden;
@@ -805,16 +809,16 @@ onMounted(() => {
   align-items: center;
   gap: 1rem;
   padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid #e2e8f0;
-  background: #ffffff;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-white);
 }
 
 .settings-header-icon-box {
   width: 44px;
   height: 44px;
   border-radius: 8px;
-  background: #eff6ff;
-  border: 1px solid #dbeafe;
+  background: var(--color-info-bg);
+  border: 1px solid var(--color-info-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -829,13 +833,13 @@ onMounted(() => {
   margin: 0;
   font-size: 1.15rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 .settings-card-sub-title {
   margin: 0.2rem 0 0 0;
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
 }
 
 .settings-header-status-pill {
@@ -851,15 +855,15 @@ onMounted(() => {
 }
 
 .status-pill-warning {
-  background: #fffbeb;
-  color: #d97706;
-  border: 1px solid #fde68a;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border: 1px solid var(--color-warning-border);
 }
 
 .status-pill-success {
-  background: #f0fdf4;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
+  background: var(--color-success-bg);
+  color: var(--color-success-text);
+  border: 1px solid var(--color-success-border);
 }
 
 .settings-card-body {
@@ -869,7 +873,7 @@ onMounted(() => {
 .settings-loading-box {
   text-align: center;
   padding: 3rem 1rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
 }
 
 /* Sections */
@@ -883,8 +887,8 @@ onMounted(() => {
 .settings-section-badge {
   width: 24px;
   height: 24px;
-  background: var(--tecnm-blue-primary, #1b396a);
-  color: #ffffff;
+  background: var(--tecnm-blue-primary);
+  color: var(--color-white);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -898,7 +902,7 @@ onMounted(() => {
   margin: 0;
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 /* Form Fields */
@@ -916,31 +920,31 @@ onMounted(() => {
 .settings-label {
   font-size: 0.825rem;
   font-weight: 600;
-  color: #334155;
+  color: var(--color-gray-700);
   margin-bottom: 0.4rem;
 }
 
 .settings-input {
   height: 38px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-medium);
   border-radius: 6px;
   padding: 0.4rem 0.75rem;
   font-size: 0.875rem;
-  color: #1e293b;
-  background: #ffffff;
+  color: var(--color-text-primary);
+  background: var(--color-surface-white);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   width: 100%;
 }
 
 .settings-input:focus {
   outline: none;
-  border-color: var(--tecnm-blue-primary, #1b396a);
+  border-color: var(--tecnm-blue-primary);
   box-shadow: 0 0 0 3px rgba(27, 57, 106, 0.12);
 }
 
 .settings-hint {
   font-size: 0.725rem;
-  color: #94a3b8;
+  color: var(--color-text-muted);
   margin-top: 0.35rem;
   line-height: 1.3;
 }
@@ -953,8 +957,8 @@ onMounted(() => {
 }
 
 .switch-option-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 1.25rem;
   display: flex;
@@ -964,9 +968,9 @@ onMounted(() => {
 }
 
 .switch-option-card--warning {
-  border-color: #fed7aa;
-  border-left: 4px solid #f59e0b;
-  background: #fffdfa;
+  border-color: var(--color-warning-border);
+  border-left: 4px solid var(--color-warning);
+  background: var(--color-warning-bg);
 }
 
 .switch-card-header {
@@ -980,13 +984,13 @@ onMounted(() => {
   margin: 0 0 0.3rem 0;
   font-size: 0.95rem;
   font-weight: 700;
-  color: #1e293b;
+  color: var(--color-text-primary);
 }
 
 .switch-card-desc {
   margin: 0;
   font-size: 0.825rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
   line-height: 1.45;
 }
 
@@ -996,9 +1000,9 @@ onMounted(() => {
 }
 
 .badge-pill-blue {
-  background: #eff6ff;
-  color: #0369a1;
-  border: 1px solid #bfdbfe;
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+  border: 1px solid var(--color-info-border);
   padding: 0.25rem 0.65rem;
   border-radius: 9999px;
   font-size: 0.75rem;
@@ -1006,7 +1010,7 @@ onMounted(() => {
 }
 
 .badge-pill-gold {
-  color: #b45309;
+  color: var(--color-warning-text);
   font-size: 0.75rem;
   font-weight: 600;
 }
@@ -1014,14 +1018,14 @@ onMounted(() => {
 .settings-actions-footer {
   margin-top: 2rem;
   padding-top: 1.25rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--color-border);
 }
 
 /* SMTP Test Live Box */
 .smtp-test-box {
   margin-top: 2.25rem;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--color-bg-light);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 1.25rem 1.5rem;
   display: flex;
@@ -1033,7 +1037,7 @@ onMounted(() => {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: #e0f2fe;
+  background: var(--color-info-badge);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1048,13 +1052,13 @@ onMounted(() => {
   margin: 0 0 0.25rem 0;
   font-size: 1rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 .smtp-test-desc {
   margin: 0 0 0.85rem 0;
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
   line-height: 1.4;
 }
 
@@ -1079,22 +1083,22 @@ onMounted(() => {
 }
 
 .tecnm-btn-outline-danger {
-  background: #ffffff;
-  border: 1px solid #fecaca;
-  color: #dc2626;
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger-text);
   font-weight: 600;
 }
 
 .tecnm-btn-outline-danger:hover {
-  background: #fef2f2;
-  border-color: #f87171;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-text);
 }
 
 /* Word Info Card */
 .word-info-card {
-  background-color: #f0fdf4;
-  border: 1px solid #bbf7d0;
+  background-color: var(--color-success-bg);
+  border: 1px solid var(--color-success-border);
   border-radius: 8px;
   padding: 1.25rem;
   margin-bottom: 1.5rem;
@@ -1111,18 +1115,18 @@ onMounted(() => {
   margin: 0;
   font-size: 0.95rem;
   font-weight: 700;
-  color: #166534;
+  color: var(--color-success-text);
 }
 
 .word-info-desc {
   margin: 0 0 1rem 0;
   font-size: 0.85rem;
-  color: #15803d;
+  color: var(--color-success-text);
   line-height: 1.5;
 }
 
 .word-variables-section {
-  border-top: 1px dashed #86efac;
+  border-top: 1px dashed var(--color-success-border);
   padding-top: 0.85rem;
 }
 
@@ -1130,7 +1134,7 @@ onMounted(() => {
   display: block;
   font-size: 0.825rem;
   font-weight: 700;
-  color: #166534;
+  color: var(--color-success-text);
   margin-bottom: 0.6rem;
 }
 
@@ -1141,8 +1145,8 @@ onMounted(() => {
 }
 
 .var-pill-btn {
-  background: #ffffff;
-  border: 1px solid #86efac;
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-success-border);
   border-radius: 4px;
   padding: 4px 8px;
   font-size: 0.8rem;
@@ -1154,19 +1158,19 @@ onMounted(() => {
 }
 
 .var-pill-btn:hover {
-  background: #dcfce7;
-  border-color: #4ade80;
+  background: var(--color-success-badge);
+  border-color: var(--color-success);
   transform: translateY(-1px);
 }
 
 .var-pill-code {
-  color: #166534;
+  color: var(--color-success-text);
   font-family: monospace;
   font-weight: 700;
 }
 
 .var-pill-label {
-  color: #475569;
+  color: var(--color-gray-600);
   font-size: 0.775rem;
 }
 
@@ -1185,8 +1189,8 @@ onMounted(() => {
 
 .template-editor-column,
 .template-preview-column {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   overflow: hidden;
   display: flex;
@@ -1198,8 +1202,8 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 0.75rem 1rem;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
+  background: var(--color-bg-light);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .column-box-title-group {
@@ -1211,13 +1215,13 @@ onMounted(() => {
 .column-box-title {
   font-size: 0.9rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 .char-count-badge {
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  color: #64748b;
+  background: var(--color-gray-100);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
   padding: 2px 8px;
   border-radius: 4px;
   font-size: 0.75rem;
@@ -1225,9 +1229,9 @@ onMounted(() => {
 }
 
 .preview-badge-status {
-  background: #dcfce7;
-  border: 1px solid #bbf7d0;
-  color: #15803d;
+  background: var(--color-success-badge);
+  border: 1px solid var(--color-success-border);
+  color: var(--color-success-text);
   padding: 2px 8px;
   border-radius: 4px;
   font-size: 0.75rem;
@@ -1236,7 +1240,7 @@ onMounted(() => {
 
 .editor-textarea-wrapper {
   padding: 0.75rem;
-  background: #f8fafc;
+  background: var(--color-bg-light);
   flex: 1;
 }
 
@@ -1246,9 +1250,9 @@ onMounted(() => {
   font-family: 'Fira Code', 'Consolas', 'Courier New', monospace;
   font-size: 0.825rem;
   line-height: 1.5;
-  color: #1e293b;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  color: var(--color-text-primary);
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-border-medium);
   border-radius: 6px;
   padding: 0.75rem;
   resize: vertical;
@@ -1257,20 +1261,20 @@ onMounted(() => {
 
 .template-code-textarea:focus {
   outline: none;
-  border-color: var(--tecnm-blue-primary, #1b396a);
+  border-color: var(--tecnm-blue-primary);
 }
 
 .editor-column-footer {
   padding: 0.75rem 1rem;
-  border-top: 1px solid #e2e8f0;
-  background: #ffffff;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-white);
   display: flex;
   justify-content: center;
 }
 
 .preview-iframe-wrapper {
   padding: 0.75rem;
-  background: #f8fafc;
+  background: var(--color-bg-light);
   flex: 1;
   min-height: 580px;
   display: flex;
@@ -1280,8 +1284,8 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   min-height: 560px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
 }

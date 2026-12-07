@@ -6,13 +6,17 @@ Language: Spanish (es-MX) / CSS Custom Properties
 
 ---
 
-## 1. Centralized CSS Architecture
+## 1. Shared components and theme tokens
 
-All styles across the application MUST be strictly centralized and inherited from core CSS files located in `public/assets/css/`. In-line styles (`style="..."`) and ad-hoc utility classes are strictly prohibited.
+Route content uses `UiBasePage`, fluid by default. Sign-in and the public missing-page view use a centered layout. The shell exposes independent header and sidebar visibility and separate title and logo visibility for each brand.
 
-### Core Style Directory & Load Order:
-1. `public/assets/css/tecnm-theme.css`: Defines all `:root` CSS Design Tokens (Colors, Typography, Spacing, Shadows, Border Radii, Transitions).
-2. `public/assets/css/main.css`: Base component stylesheet implementing global reset, layout grid, typography classes, and TecNM component primitives.
+Styles load in this order.
+
+1. `frontend/src/shared/styles/global.css` defines light and dark semantic tokens and styles for shared components.
+2. `frontend/src/assets/css/tecnm-theme.css` links the existing institutional names to those semantic tokens.
+3. `frontend/src/assets/css/main.css` provides established layout, typography and business-view styles.
+
+Use semantic tokens for view colors and shared components for page, table and dialog structure. Keep asynchronous submit controls disabled while their mutation is pending. See the [frontend design guide](../../frontend/DESIGN.md) for implementation details.
 
 ---
 

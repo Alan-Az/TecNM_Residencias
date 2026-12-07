@@ -1,5 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import { UiAlert, UiBasePage } from '@/shared/components'
 import { ref, onMounted } from 'vue'
+import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
@@ -13,18 +15,19 @@ onMounted(async () => {
     await authStore.completeCentralLogin()
     await router.replace('/dashboard')
   } catch (error) {
-    errorMessage.value = error.response?.data?.message || 'No fue posible completar el acceso con LoginControl.'
+    const message: unknown = isAxiosError(error) ? error.response?.data?.message : undefined
+    errorMessage.value = (typeof message === 'string' ? message : '') || 'No fue posible completar el acceso con LoginControl.'
   }
 })
 </script>
 
 <template>
-  <div class="login-main">
+  <UiBasePage :fluid="false" class="login-main">
     <div class="login-card">
       <h1 class="login-title">Sistema de Residencias Profesionales TecNM</h1>
-      <p v-if="errorMessage" class="tecnm-alert tecnm-alert-danger" role="alert">{{ errorMessage }}</p>
+      <UiAlert v-if="errorMessage" tone="danger" role="alert">{{ errorMessage }}</UiAlert>
       <p v-else>Verificando acceso...</p>
       <a v-if="errorMessage" :href="loginControlUrl">Volver a LoginControl</a>
     </div>
-  </div>
+  </UiBasePage>
 </template>

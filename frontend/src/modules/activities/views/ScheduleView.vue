@@ -1,9 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -366,7 +370,7 @@ function getStatusLabelSpanish(status) {
   return 'Pendiente'
 }
 
-async function cycleWeekStatus(act, weekNum) {
+const cycleWeekStatus = guardMutation(async (act, weekNum) => {
   if (!currentProject.value?.id) return
 
   if (!isStudent.value) {
@@ -427,7 +431,7 @@ async function cycleWeekStatus(act, weekNum) {
     }
     showAlert('Error al actualizar el avance semanal.', 'danger')
   }
-}
+})
 
 function openAddModal() {
   if (!currentProject.value?.id) {
@@ -468,7 +472,7 @@ function closeModal() {
   durationValue.value = 2
 }
 
-async function handleSaveActivity() {
+const handleSaveActivity = guardMutation(async () => {
   if (!currentProject.value?.id) {
     showAlert('Debe seleccionar un anteproyecto válido.', 'warning')
     return
@@ -513,7 +517,7 @@ async function handleSaveActivity() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 onMounted(() => {
   initSchedule()
@@ -521,7 +525,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Barra de Título y Acciones -->
     <div class="tecnm-actions-bar">
       <div>
@@ -640,7 +644,7 @@ onMounted(() => {
           <h3 class="tecnm-card-title">
             {{ authStore.isAdmin ? 'Directorio de Alumnos Residentes' : (isAdvisor ? 'Mis Alumnos Residentes Asignados' : 'Alumnos Residentes de la Carrera') }}
           </h3>
-          <p class="tecnm-card-subtitle" style="margin: 0.25rem 0 0; font-size: 0.85rem; color: #64748b;">
+          <p class="tecnm-card-subtitle" style="margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--color-text-secondary);">
             Selecciona a un alumno para consultar, revisar o dar seguimiento a su cronograma de 26 semanas.
           </p>
         </div>
@@ -670,7 +674,7 @@ onMounted(() => {
       </div>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Cronograma de actividades" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -704,7 +708,7 @@ onMounted(() => {
                 <td>{{ p.careerName || p.career_name || '—' }}</td>
                 <td>
                   <div style="font-weight: 500;">{{ p.title || p.name || 'Anteproyecto' }}</div>
-                  <div v-if="p.companyName || p.company_name" style="font-size: 0.75rem; color: #64748b;">
+                  <div v-if="p.companyName || p.company_name" style="font-size: 0.75rem; color: var(--color-text-secondary);">
                     🏢 {{ p.companyName || p.company_name }}
                   </div>
                 </td>
@@ -726,7 +730,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
       </div>
     </div>
 
@@ -780,7 +784,7 @@ onMounted(() => {
       </div>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Cronograma de actividades" class="tecnm-table-responsive">
           <table class="matrix-table tecnm-table" :class="{ 'readonly-matrix': !isStudent || isProjectReadOnly }">
             <thead>
               <tr>
@@ -805,15 +809,15 @@ onMounted(() => {
               <tr v-else-if="isEmptyState || !currentProject">
                 <td :colspan="TOTAL_WEEKS + 2" style="padding: 3rem 1.5rem; text-align: center;">
                   <div style="max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-                    <div style="width: 54px; height: 54px; border-radius: 50%; background: #e0f2fe; color: #0284c7; display: flex; align-items: center; justify-content: center;">
+                    <div style="width: 54px; height: 54px; border-radius: 50%; background: var(--color-info-badge); color: var(--color-info-text); display: flex; align-items: center; justify-content: center;">
                       <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
                       </svg>
                     </div>
-                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: #1e293b;">
+                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--color-text-primary);">
                       {{ authStore.isCareerHead ? 'Sin anteproyectos activos en tu carrera' : 'Sin anteproyecto seleccionado' }}
                     </h4>
-                    <p style="margin: 0; font-size: 0.875rem; color: #64748b; line-height: 1.4;">
+                    <p style="margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.4;">
                       {{ authStore.isCareerHead
                         ? 'No se registran anteproyectos vigentes de estudiantes de tu carrera con cronograma activo. Los proyectos aprobados por la academia se reflejarán automáticamente aquí.'
                         : 'No se encontraron anteproyectos asignados. Puedes buscar manualmente un anteproyecto para consultar o registrar su cronograma.' }}
@@ -878,7 +882,8 @@ onMounted(() => {
                   v-for="w in TOTAL_WEEKS"
                   :key="w"
                   class="week-cell"
-                  :class="[getStatusClass(getWeekProgress(act, w).status), { 'readonly': !isStudent || isProjectReadOnly }]"
+                  :class="[getStatusClass(getWeekProgress(act, w).status), { 'readonly': !isStudent || isProjectReadOnly || mutationPending }]"
+                  :aria-disabled="!isStudent || isProjectReadOnly || mutationPending"
                   :data-activity-id="act.id"
                   :data-week="w"
                   :data-status="getWeekProgress(act, w).status"
@@ -893,7 +898,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
       </div>
     </div>
 
@@ -921,7 +926,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="activityForm" @submit.prevent="handleSaveActivity">
+        <form :aria-busy="mutationPending" id="activityForm" @submit.prevent="handleSaveActivity">
           <div class="tecnm-form-group">
             <label for="activityTitleInput" class="tecnm-label">Descripción de la Actividad *</label>
             <input
@@ -976,9 +981,9 @@ onMounted(() => {
             />
           </div>
 
-          <div style="background-color: var(--color-surface-subtle, #f8fafc); border: 1px solid var(--color-border, #e2e8f0); border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1.25rem; font-size: 0.85rem;">
-            <strong style="color: var(--color-text, #334155);">Rango programado:</strong>
-            <span style="color: var(--color-primary, #0284c7); margin-left: 0.5rem; font-weight: 600;">
+          <div style="background-color: var(--color-bg-light); border: 1px solid var(--color-border); border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1.25rem; font-size: 0.85rem;">
+            <strong style="color: var(--color-text-primary);">Rango programado:</strong>
+            <span style="color: var(--color-primary-text); margin-left: 0.5rem; font-weight: 600;">
               {{ rangeSummaryText }}
             </span>
           </div>
@@ -996,7 +1001,7 @@ onMounted(() => {
               id="submitActivityBtn"
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               {{ isSubmitting ? 'Guardando...' : (editingActivityId ? 'Actualizar Actividad' : 'Guardar Actividad') }}
             </button>
@@ -1004,5 +1009,5 @@ onMounted(() => {
         </form>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>

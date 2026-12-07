@@ -1,11 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
@@ -13,6 +15,8 @@ import AdvisorWorkloadModal from '@/components/advisors/AdvisorWorkloadModal.vue
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
 import { useTableSort } from '@/composables/useTableSort'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
@@ -139,7 +143,7 @@ async function handleDownloadAdvisorTemplate() {
   }
 }
 
-async function handleImportSubmit() {
+const handleImportSubmit = guardMutation(async () => {
   if (!importFile.value) {
     importError.value = 'Por favor seleccione un archivo Excel (.xlsx o .xls).'
     return
@@ -165,7 +169,7 @@ async function handleImportSubmit() {
   } finally {
     isImporting.value = false
   }
-}
+})
 
 const sortedAdvisors = computed(() => {
   let list = [...advisors.value]
@@ -337,7 +341,7 @@ function onUserSelected(user) {
   }
 }
 
-async function handleSubmit() {
+const handleSubmit = guardMutation(async () => {
   formError.value = ''
 
   if (!form.value.firstName.trim()) {
@@ -395,9 +399,9 @@ async function handleSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleDeactivate(advisor) {
+const handleDeactivate = guardMutation(async (advisor) => {
   const confirmed = await confirm({
     title: 'Desactivar Asesor',
     message: `¿Está seguro de desactivar al asesor ${advisor.fullName || advisor.name}?`,
@@ -413,9 +417,9 @@ async function handleDeactivate(advisor) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al desactivar asesor.', 'danger')
   }
-}
+})
 
-async function handleReactivate(advisor) {
+const handleReactivate = guardMutation(async (advisor) => {
   try {
     await apiClient.patch(`/v1/advisors/${advisor.id}/activate`)
     showAlert('Asesor reactivado correctamente.', 'success')
@@ -423,7 +427,7 @@ async function handleReactivate(advisor) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al reactivar asesor.', 'danger')
   }
-}
+})
 
 function handleAudit(advisor) {
   showAudit({
@@ -465,7 +469,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificaciones -->
     <div
       v-if="alertMessage"
@@ -571,7 +575,7 @@ onMounted(() => {
       </TecnmTableToolbar>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Asesores" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -651,7 +655,7 @@ onMounted(() => {
               >
                 <td>
                   <strong
-                    style="cursor: pointer; color: var(--tecnm-blue-primary, #1B396A);"
+                    style="cursor: pointer; color: var(--tecnm-blue-primary);"
                     :title="`Ver expediente de ${a.fullName || a.name}`"
                     @click="openAdvisorWorkloadModal(a.id)"
                   >
@@ -713,7 +717,7 @@ onMounted(() => {
                         v-if="a.isActive"
                         type="button"
                         class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                        @click="handleDeactivate(a)"
+                        @click="handleDeactivate(a)" :disabled="mutationPending"
                       >
                         Desactivar
                       </button>
@@ -721,7 +725,7 @@ onMounted(() => {
                         v-else
                         type="button"
                         class="tecnm-btn tecnm-btn-success tecnm-btn-sm"
-                        @click="handleReactivate(a)"
+                        @click="handleReactivate(a)" :disabled="mutationPending"
                       >
                         Reactivar
                       </button>
@@ -731,7 +735,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginación -->
         <TecnmPagination
@@ -770,7 +774,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="advisorForm" @submit.prevent="handleSubmit">
+        <form :aria-busy="mutationPending" id="advisorForm" @submit.prevent="handleSubmit">
           <div
             v-if="formError"
             class="tecnm-alert tecnm-alert-danger"
@@ -876,7 +880,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               <span v-if="!isSubmitting">Guardar Asesor</span>
               <span v-else class="login-spinner"></span>
@@ -885,7 +889,7 @@ onMounted(() => {
         </form>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 
   <!-- Modal Carga Masiva Excel Asesores -->
   <div
@@ -909,15 +913,15 @@ onMounted(() => {
         </button>
       </div>
 
-      <form @submit.prevent="handleImportSubmit">
-        <div class="tecnm-card" style="margin-bottom: 1rem; border: 1px solid var(--tecnm-border-color, #e2e8f0); background: #f8fafc; padding: 0.75rem; border-radius: 8px;">
+      <form :aria-busy="mutationPending" @submit.prevent="handleImportSubmit">
+        <div class="tecnm-card" style="margin-bottom: 1rem; border: 1px solid var(--tecnm-border-color); background: var(--color-bg-light); padding: 0.75rem; border-radius: 8px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
-            <span style="font-weight: 700; font-size: 0.9rem; color: var(--tecnm-primary, #1b396a); display: inline-flex; align-items: center; gap: 0.35rem;">
+            <span style="font-weight: 700; font-size: 0.9rem; color: var(--color-primary-text); display: inline-flex; align-items: center; gap: 0.35rem;">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
               </svg>
               <span>Especificación de Columnas</span>
-              <span style="font-size: 0.8rem; color: #b91c1c; font-weight: 600;">(Todos los campos son obligatorios sin excepción)</span>
+              <span style="font-size: 0.8rem; color: var(--color-danger-text); font-weight: 600;">(Todos los campos son obligatorios sin excepción)</span>
             </span>
             <button
               type="button"
@@ -931,9 +935,9 @@ onMounted(() => {
             </button>
           </div>
           <div style="overflow-x: auto;">
-            <table class="tecnm-table" style="font-size: 0.8rem; margin-bottom: 0; background: #fff;">
+            <table class="tecnm-table" style="font-size: 0.8rem; margin-bottom: 0; background: var(--color-surface-white);">
               <thead>
-                <tr style="background: #eef2f6;">
+                <tr style="background: var(--color-bg-main);">
                   <th style="padding: 0.4rem 0.6rem;">Columna</th>
                   <th style="padding: 0.4rem 0.6rem;">Formato Esperado</th>
                   <th style="padding: 0.4rem 0.6rem;">Valores Aceptados / Ejemplo</th>
@@ -971,7 +975,7 @@ onMounted(() => {
                     <code>5</code>: Ing. Electrónica (ELE)<br />
                     <code>6</code>: Ing. en Gestión Empresarial (IGE)<br />
                     <code>7</code>: Ing. Mecánica (IME)<br />
-                    <small v-if="authStore.isCareerHead" style="color: #0369a1; font-weight: 600;">
+                    <small v-if="authStore.isCareerHead" style="color: var(--color-info-text); font-weight: 600;">
                       * Nota: Como Jefe de Carrera, se asignará automáticamente a su carrera.
                     </small>
                   </td>
@@ -1039,7 +1043,7 @@ onMounted(() => {
           <button
             type="submit"
             class="tecnm-btn tecnm-btn-primary"
-            :disabled="isImporting || !importFile"
+            :disabled="mutationPending || (isImporting || !importFile)"
           >
             <span v-if="!isImporting">Iniciar Carga Masiva</span>
             <span v-else class="login-spinner"></span>

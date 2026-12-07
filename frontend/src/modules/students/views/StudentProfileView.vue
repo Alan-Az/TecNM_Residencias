@@ -1,9 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage } from '@/shared/components'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import { useAuthStore } from '@/stores/auth'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
+
+const { guardMutation, mutationPending } = useMutation()
 
 import { useConfirm } from '@/composables/useConfirm'
 
@@ -91,7 +95,7 @@ const canSendPresentationLetter = computed(() => {
   return authStore.isAdmin || authStore.hasRole('vinculacion')
 })
 
-async function handleSendPresentationLetter() {
+const handleSendPresentationLetter = guardMutation(async () => {
   if (!student.value?.id) return
   const confirmed = await confirm({
     title: 'Enviar Carta de Presentación',
@@ -111,7 +115,7 @@ async function handleSendPresentationLetter() {
   } finally {
     isSendingLetter.value = false
   }
-}
+})
 
 const CAREERS = ref({})
 
@@ -246,7 +250,7 @@ watch(
 </script>
 
 <template>
-  <div class="tecnm-profile-page">
+  <UiBasePage class="tecnm-profile-page">
     <!-- Barra Superior de Acciones -->
     <div class="tecnm-actions-bar">
       <div>
@@ -258,7 +262,7 @@ watch(
           v-if="canSendPresentationLetter"
           type="button"
           class="tecnm-btn tecnm-btn-secondary"
-          :disabled="isSendingLetter"
+          :disabled="mutationPending || (isSendingLetter)"
           @click="handleSendPresentationLetter"
         >
           {{ isSendingLetter ? 'Enviando...' : (student?.isPresentationLetterSent ? 'Reenviar Carta' : 'Enviar Carta de Presentación') }}
@@ -419,7 +423,7 @@ watch(
               <!-- Servicio Social -->
               <div class="tecnm-info-tile">
                 <span class="tecnm-info-tile-label">Servicio Social</span>
-                <span :style="{ color: student.hasSocialService ? '#047857' : '#b45309', fontWeight: 600, fontSize: '0.85rem' }">
+                <span :style="{ color: student.hasSocialService ? 'var(--color-success-text)' : 'var(--color-warning-text)', fontWeight: 600, fontSize: '0.85rem' }">
                   {{ student.hasSocialService ? 'Liberado' : 'Pendiente' }}
                 </span>
               </div>
@@ -427,7 +431,7 @@ watch(
               <!-- Actividades Complementarias -->
               <div class="tecnm-info-tile">
                 <span class="tecnm-info-tile-label">Act. Complementarias</span>
-                <span :style="{ color: student.hasComplementaryActivities ? '#047857' : '#b45309', fontWeight: 600, fontSize: '0.85rem' }">
+                <span :style="{ color: student.hasComplementaryActivities ? 'var(--color-success-text)' : 'var(--color-warning-text)', fontWeight: 600, fontSize: '0.85rem' }">
                   {{ student.hasComplementaryActivities ? 'Liberadas' : 'Pendientes' }}
                 </span>
               </div>
@@ -435,13 +439,13 @@ watch(
               <!-- Carta de Presentación -->
               <div class="tecnm-info-tile">
                 <span class="tecnm-info-tile-label">Carta de Presentación</span>
-                <span v-if="student.isPresentationLetterSent" style="color: #047857; font-weight: 600; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem;">
+                <span v-if="student.isPresentationLetterSent" style="color: var(--color-success-text); font-weight: 600; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem;">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
                   </svg>
                   Enviada {{ student.presentationLetterSentAt ? `(${new Date(student.presentationLetterSentAt).toLocaleDateString()})` : '' }}
                 </span>
-                <span v-else style="color: #b45309; font-weight: 600; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem;">
+                <span v-else style="color: var(--color-warning-text); font-weight: 600; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem;">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
                   </svg>
@@ -478,7 +482,7 @@ watch(
                     <span
                       v-if="isAccreditationProject"
                       class="tecnm-badge"
-                      style="font-size: 0.72rem; background-color: var(--tecnm-gold-accent, #C5A059); color: #fff;"
+                      style="font-size: 0.72rem; background-color: var(--tecnm-gold-accent); color: var(--color-white);"
                     >
                       {{ accreditationLabel }}
                     </span>
@@ -535,12 +539,12 @@ watch(
               <div
                 v-if="isAccreditationProject"
                 class="tecnm-card"
-                style="margin-top: 1rem; border: 1px solid var(--tecnm-border-color, #e2e8f0); background: var(--tecnm-bg-light, #f8fafc); padding: 1rem;"
+                style="margin-top: 1rem; border: 1px solid var(--tecnm-border-color); background: var(--color-bg-light); padding: 1rem;"
               >
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
                   <div>
                     <span class="tecnm-info-tile-label">Constancia Oficial de Acreditación</span>
-                    <div style="font-weight: 600; color: var(--tecnm-blue-primary, #1b396a); margin-top: 0.25rem;">
+                    <div style="font-weight: 600; color: var(--tecnm-blue-primary); margin-top: 0.25rem;">
                       {{ accreditationDoc ? accreditationDoc.fileName : 'Constancia Oficial InnovaTecNM Nacional' }}
                     </div>
                     <div v-if="accreditationDoc" style="font-size: 0.8rem; color: var(--tecnm-text-secondary); margin-top: 0.2rem;">
@@ -590,8 +594,8 @@ watch(
               </div>
 
               <!-- Observaciones del Dictamen si existen -->
-              <div v-if="project.reviewComments" style="margin-top: 1rem; padding: 0.75rem 1rem; background-color: rgba(220, 38, 38, 0.05); border-left: 4px solid var(--tecnm-red, #dc2626); border-radius: 4px;">
-                <span class="tecnm-info-tile-label" style="color: var(--tecnm-red, #dc2626);">Observaciones de Revisión / Dictamen</span>
+              <div v-if="project.reviewComments" style="margin-top: 1rem; padding: 0.75rem 1rem; background-color: rgba(220, 38, 38, 0.05); border-left: 4px solid var(--color-danger-text); border-radius: 4px;">
+                <span class="tecnm-info-tile-label" style="color: var(--color-danger-text);">Observaciones de Revisión / Dictamen</span>
                 <p class="tecnm-field-value" style="margin-top: 0.25rem;">
                   {{ project.reviewComments }}
                 </p>
@@ -624,7 +628,7 @@ watch(
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>
@@ -643,8 +647,8 @@ watch(
 /* Hero Header Card */
 .tecnm-profile-hero {
   padding: 1.5rem 1.75rem;
-  background: #ffffff;
-  border-left: 5px solid var(--tecnm-blue-primary, #1b396a);
+  background: var(--color-surface-white);
+  border-left: 5px solid var(--tecnm-blue-primary);
 }
 
 .tecnm-profile-hero-content {
@@ -659,9 +663,9 @@ watch(
   height: 64px;
   min-width: 64px;
   border-radius: var(--tecnm-radius-full, 9999px);
-  background: linear-gradient(135deg, var(--tecnm-blue-dark, #102342) 0%, var(--tecnm-blue-primary, #1b396a) 100%);
-  border: 3px solid var(--tecnm-gold-accent, #d4a017);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--tecnm-blue-dark) 0%, var(--tecnm-blue-primary) 100%);
+  border: 3px solid var(--tecnm-gold-accent);
+  color: var(--color-white);
   font-size: 1.5rem;
   font-weight: 700;
   display: flex;
@@ -691,7 +695,7 @@ watch(
   margin: 0;
   font-size: 1.4rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   letter-spacing: -0.01em;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -709,8 +713,8 @@ watch(
   align-items: center;
   gap: 0.4rem;
   font-size: 0.875rem;
-  color: var(--tecnm-text-secondary, #475569);
-  background-color: var(--tecnm-bg-light, #f1f5f9);
+  color: var(--tecnm-text-secondary);
+  background-color: var(--color-bg-light);
   padding: 0.3rem 0.75rem;
   border-radius: var(--tecnm-radius-md, 6px);
   font-weight: 500;
@@ -720,7 +724,7 @@ watch(
 
 .tecnm-hero-tag-accent {
   background-color: rgba(27, 57, 106, 0.08);
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   font-weight: 600;
 }
 
@@ -733,7 +737,7 @@ watch(
 }
 
 .tecnm-card-icon {
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   margin-right: 0.5rem;
   vertical-align: text-bottom;
 }
@@ -746,8 +750,8 @@ watch(
 }
 
 .tecnm-info-tile {
-  background-color: var(--tecnm-bg-light, #f8fafc);
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  background-color: var(--color-bg-light);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: var(--tecnm-radius-md, 8px);
   padding: 0.85rem 1rem;
   display: flex;
@@ -764,14 +768,14 @@ watch(
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   font-weight: 600;
 }
 
 .tecnm-info-tile-value {
   font-size: 0.95rem;
   font-weight: 600;
-  color: var(--tecnm-text-primary, #1e293b);
+  color: var(--tecnm-text-primary);
   word-break: break-word;
   overflow-wrap: anywhere;
   min-width: 0;
@@ -780,14 +784,14 @@ watch(
 .tecnm-info-tile-value--mono {
   font-family: var(--tecnm-font-mono, monospace);
   font-size: 1.1rem;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 
 .tecnm-info-tile-link {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   font-size: 0.95rem;
   font-weight: 600;
   text-decoration: none;
@@ -798,7 +802,7 @@ watch(
 }
 
 .tecnm-info-tile-link:hover {
-  color: var(--tecnm-blue-hover, #102342);
+  color: var(--tecnm-blue-hover);
   text-decoration: underline;
 }
 
@@ -817,13 +821,13 @@ watch(
 .tecnm-gpa-number {
   font-size: 1.35rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   line-height: 1;
 }
 
 .tecnm-gpa-max {
   font-size: 0.8rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   font-weight: 500;
 }
 
@@ -840,7 +844,7 @@ watch(
   justify-content: space-between;
   gap: 1rem;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--tecnm-border-color, #e2e8f0);
+  border-bottom: 1px solid var(--tecnm-border-color);
 }
 
 .tecnm-project-title-group {
@@ -852,7 +856,7 @@ watch(
   margin: 0.25rem 0 0 0;
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   line-height: 1.35;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -868,13 +872,13 @@ watch(
 .tecnm-empty-project-box {
   text-align: center;
   padding: 2.5rem 1.5rem;
-  background-color: var(--tecnm-bg-light, #f8fafc);
-  border: 1px dashed var(--tecnm-border-color, #cbd5e1);
+  background-color: var(--color-bg-light);
+  border: 1px dashed var(--tecnm-border-color);
   border-radius: var(--tecnm-radius-md, 8px);
 }
 
 .tecnm-empty-icon {
-  color: var(--tecnm-text-secondary, #94a3b8);
+  color: var(--tecnm-text-secondary);
   margin-bottom: 0.75rem;
 }
 
@@ -882,13 +886,13 @@ watch(
   margin: 0 0 0.35rem 0;
   font-size: 1rem;
   font-weight: 600;
-  color: var(--tecnm-text-primary, #334155);
+  color: var(--tecnm-text-primary);
 }
 
 .tecnm-empty-desc {
   margin: 0;
   font-size: 0.875rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   max-width: 380px;
   margin-left: auto;
   margin-right: auto;

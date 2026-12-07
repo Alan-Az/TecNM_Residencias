@@ -5,7 +5,7 @@ const confirmTitle = ref('Confirmación')
 const confirmMessage = ref('')
 const confirmOkText = ref('Aceptar')
 const confirmCancelText = ref('Cancelar')
-let resolvePromise = null
+let resolvePromise: ((confirmed: boolean) => void) | null = null
 
 export function useConfirm() {
   function confirm({
@@ -14,25 +14,31 @@ export function useConfirm() {
     okText = 'Aceptar',
     cancelText = 'Cancelar',
   } = {}) {
+    if (resolvePromise) return Promise.resolve(false)
     confirmTitle.value = title
     confirmMessage.value = message
     confirmOkText.value = okText
     confirmCancelText.value = cancelText
     isVisible.value = true
 
-    return new Promise((resolve) => {
+    return new Promise<boolean>((resolve) => {
       resolvePromise = resolve
     })
   }
 
-  function handleOk() {
+  function resolveConfirmation(confirmed: boolean) {
+    const resolve = resolvePromise
+    resolvePromise = null
     isVisible.value = false
-    if (resolvePromise) resolvePromise(true)
+    resolve?.(confirmed)
+  }
+
+  function handleOk() {
+    resolveConfirmation(true)
   }
 
   function handleCancel() {
-    isVisible.value = false
-    if (resolvePromise) resolvePromise(false)
+    resolveConfirmation(false)
   }
 
   return {

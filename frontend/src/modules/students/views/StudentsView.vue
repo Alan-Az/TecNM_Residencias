@@ -1,4 +1,6 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -6,13 +8,15 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient, { getUploadErrorMessage } from '@/services/api'
+import apiClient, { getUploadErrorMessage } from '@/shared/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
 import { useTableSort } from '@/composables/useTableSort'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const route = useRoute()
 const router = useRouter()
@@ -139,7 +143,7 @@ function handleFileChange(event) {
   }
 }
 
-async function handleImportSubmit() {
+const handleImportSubmit = guardMutation(async () => {
   importError.value = ''
   importResult.value = null
 
@@ -172,7 +176,7 @@ async function handleImportSubmit() {
   } finally {
     isImporting.value = false
   }
-}
+})
 
 const defaultCareersMap = {
   1: 'Ing. Informática',
@@ -405,7 +409,7 @@ function validateEmailDomain(email) {
   return allowed.some((d) => lower.endsWith(d))
 }
 
-async function handleSubmit() {
+const handleSubmit = guardMutation(async () => {
   formError.value = ''
 
   if (!form.value.controlNumber.trim()) {
@@ -470,9 +474,9 @@ async function handleSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleDeactivate(student) {
+const handleDeactivate = guardMutation(async (student) => {
   const confirmed = await confirm({
     title: 'Desactivar Estudiante',
     message: `¿Está seguro de desactivar al estudiante ${student.fullName || student.firstName}? El expediente pasará a estado inactivo.`,
@@ -488,9 +492,9 @@ async function handleDeactivate(student) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al desactivar estudiante.', 'danger')
   }
-}
+})
 
-async function handleReactivate(student) {
+const handleReactivate = guardMutation(async (student) => {
   try {
     await apiClient.patch(`/v1/students/${student.id}/activate`)
     showAlert('Estudiante reactivado correctamente.', 'success')
@@ -498,9 +502,9 @@ async function handleReactivate(student) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al reactivar estudiante.', 'danger')
   }
-}
+})
 
-async function handleBlockStudent(student) {
+const handleBlockStudent = guardMutation(async (student) => {
   const reason = prompt('Ingrese la razón del bloqueo (obligatorio):')
   if (!reason || !reason.trim()) {
     showAlert('La razón del bloqueo es obligatoria.', 'danger')
@@ -513,9 +517,9 @@ async function handleBlockStudent(student) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al bloquear estudiante.', 'danger')
   }
-}
+})
 
-async function handleUnblockStudent(student) {
+const handleUnblockStudent = guardMutation(async (student) => {
   try {
     await apiClient.patch(`/v1/students/${student.id}/unblock`)
     showAlert('Estudiante desbloqueado correctamente.', 'success')
@@ -523,7 +527,7 @@ async function handleUnblockStudent(student) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al desbloquear estudiante.', 'danger')
   }
-}
+})
 
 function handleAudit(student) {
   showAudit({
@@ -572,7 +576,7 @@ async function handleExportPdf() {
 const isSendingMassLetters = ref(false)
 const isSendingIndividualLetterId = ref(null)
 
-async function handleMassSendPresentationLetters() {
+const handleMassSendPresentationLetters = guardMutation(async () => {
   const confirmed = await confirm({
     title: 'Enviar Cartas de Presentación',
     message: 'Se generará y enviará por correo electrónico la Carta de Presentación Oficial en formato PDF únicamente a los alumnos que aún no la hayan recibido. ¿Desea proceder?',
@@ -592,9 +596,9 @@ async function handleMassSendPresentationLetters() {
   } finally {
     isSendingMassLetters.value = false
   }
-}
+})
 
-async function handleSendIndividualPresentationLetter(student) {
+const handleSendIndividualPresentationLetter = guardMutation(async (student) => {
   const confirmed = await confirm({
     title: 'Enviar Carta de Presentación',
     message: `¿Desea enviar la Carta de Presentación en PDF al correo (${student.email}) del alumno ${student.fullName || student.firstName}?`,
@@ -613,7 +617,7 @@ async function handleSendIndividualPresentationLetter(student) {
   } finally {
     isSendingIndividualLetterId.value = null
   }
-}
+})
 
 async function handleDownloadStudentTemplate() {
   try {
@@ -675,7 +679,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Barra Superior de Acciones -->
     <div class="tecnm-actions-bar">
       <div>
@@ -710,7 +714,7 @@ onMounted(() => {
           id="massSendPresentationLettersBtn"
           type="button"
           class="tecnm-btn tecnm-btn-secondary"
-          :disabled="isSendingMassLetters"
+          :disabled="mutationPending || (isSendingMassLetters)"
           @click="handleMassSendPresentationLetters"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="margin-right: 0.35rem; display: inline-block; vertical-align: middle;">
@@ -848,7 +852,7 @@ onMounted(() => {
       </TecnmTableToolbar>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Estudiantes residentes" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -953,7 +957,7 @@ onMounted(() => {
                     v-if="authStore.isAdmin || authStore.hasRole('vinculacion')"
                     type="button"
                     class="tecnm-btn tecnm-btn-secondary tecnm-btn-sm"
-                    :disabled="isSendingIndividualLetterId === s.id"
+                    :disabled="mutationPending || (isSendingIndividualLetterId === s.id)"
                     :title="s.isPresentationLetterSent ? 'Reenviar Carta de Presentación por Correo' : 'Enviar Carta de Presentación por Correo'"
                     @click="handleSendIndividualPresentationLetter(s)"
                   >
@@ -986,7 +990,7 @@ onMounted(() => {
                     v-if="s.isActive && !authStore.isReadOnly && !authStore.isCareerHead"
                     type="button"
                     class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                    @click="handleDeactivate(s)"
+                    @click="handleDeactivate(s)" :disabled="mutationPending"
                   >
                     Desactivar
                   </button>
@@ -994,7 +998,7 @@ onMounted(() => {
                     v-else-if="!authStore.isReadOnly && !authStore.isCareerHead"
                     type="button"
                     class="tecnm-btn tecnm-btn-success tecnm-btn-sm"
-                    @click="handleReactivate(s)"
+                    @click="handleReactivate(s)" :disabled="mutationPending"
                   >
                     Reactivar
                   </button>
@@ -1004,7 +1008,7 @@ onMounted(() => {
                     v-if="authStore.isAdmin && !s.isBlocked"
                     type="button"
                     class="tecnm-btn tecnm-btn-warning tecnm-btn-sm"
-                    @click="handleBlockStudent(s)"
+                    @click="handleBlockStudent(s)" :disabled="mutationPending"
                   >
                     Bloquear
                   </button>
@@ -1012,7 +1016,7 @@ onMounted(() => {
                     v-if="authStore.isAdmin && s.isBlocked"
                     type="button"
                     class="tecnm-btn tecnm-btn-success tecnm-btn-sm"
-                    @click="handleUnblockStudent(s)"
+                    @click="handleUnblockStudent(s)" :disabled="mutationPending"
                   >
                     Desbloquear
                   </button>
@@ -1020,7 +1024,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginación -->
         <TecnmPagination
@@ -1059,7 +1063,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="studentForm" @submit.prevent="handleSubmit">
+        <form :aria-busy="mutationPending" id="studentForm" @submit.prevent="handleSubmit">
           <div
             v-if="formError"
             id="studentFormAlert"
@@ -1230,7 +1234,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               <span v-if="!isSubmitting">Guardar Estudiante</span>
               <span v-else class="login-spinner"></span>
@@ -1262,15 +1266,15 @@ onMounted(() => {
           </button>
         </div>
 
-        <form @submit.prevent="handleImportSubmit">
-          <div class="tecnm-card" style="margin-bottom: 1rem; border: 1px solid var(--tecnm-border-color, #e2e8f0); background: #f8fafc; padding: 0.75rem; border-radius: 8px;">
+        <form :aria-busy="mutationPending" @submit.prevent="handleImportSubmit">
+          <div class="tecnm-card" style="margin-bottom: 1rem; border: 1px solid var(--tecnm-border-color); background: var(--color-bg-light); padding: 0.75rem; border-radius: 8px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
-              <span style="font-weight: 700; font-size: 0.9rem; color: var(--tecnm-primary, #1b396a); display: inline-flex; align-items: center; gap: 0.35rem;">
+              <span style="font-weight: 700; font-size: 0.9rem; color: var(--color-primary-text); display: inline-flex; align-items: center; gap: 0.35rem;">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
                 </svg>
                 <span>Especificación de Columnas</span>
-                <span style="font-size: 0.8rem; color: #475569; font-weight: 600;">(Matrícula a Email requeridos. Columnas de requisitos son opcionales para control de bloqueo)</span>
+                <span style="font-size: 0.8rem; color: var(--color-gray-600); font-weight: 600;">(Matrícula a Email requeridos. Columnas de requisitos son opcionales para control de bloqueo)</span>
               </span>
               <button
                 type="button"
@@ -1284,9 +1288,9 @@ onMounted(() => {
               </button>
             </div>
             <div style="overflow-x: auto;">
-              <table class="tecnm-table" style="font-size: 0.8rem; margin-bottom: 0; background: #fff;">
+              <table class="tecnm-table" style="font-size: 0.8rem; margin-bottom: 0; background: var(--color-surface-white);">
                 <thead>
-                  <tr style="background: #eef2f6;">
+                  <tr style="background: var(--color-bg-main);">
                     <th style="padding: 0.4rem 0.6rem;">Columna</th>
                     <th style="padding: 0.4rem 0.6rem;">Formato Esperado</th>
                     <th style="padding: 0.4rem 0.6rem;">Valores Aceptados / Ejemplo</th>
@@ -1339,17 +1343,17 @@ onMounted(() => {
                     <td style="padding: 0.35rem 0.6rem;">Correo institucional del estudiante (@monclova.tecnm.mx)</td>
                     <td style="padding: 0.35rem 0.6rem;"><code>20051234@monclova.tecnm.mx</code></td>
                   </tr>
-                  <tr style="background: #fdf6ec;">
+                  <tr style="background: var(--color-warning-bg);">
                     <td style="padding: 0.35rem 0.6rem;"><code>Actividades Complementarias</code></td>
                     <td style="padding: 0.35rem 0.6rem;">Requisito de 5 actividades complementarias liberadas</td>
                     <td style="padding: 0.35rem 0.6rem;"><strong><code>1</code></strong> (Sí / Cumple) &bull; <strong><code>0</code></strong> (No / No cumple)</td>
                   </tr>
-                  <tr style="background: #fdf6ec;">
+                  <tr style="background: var(--color-warning-bg);">
                     <td style="padding: 0.35rem 0.6rem;"><code>Servicio Social</code></td>
                     <td style="padding: 0.35rem 0.6rem;">Requisito de servicio social liberado</td>
                     <td style="padding: 0.35rem 0.6rem;"><strong><code>1</code></strong> (Sí / Cumple) &bull; <strong><code>0</code></strong> (No / No cumple)</td>
                   </tr>
-                  <tr style="background: #fdf6ec;">
+                  <tr style="background: var(--color-warning-bg);">
                     <td style="padding: 0.35rem 0.6rem;"><code>Especiales</code></td>
                     <td style="padding: 0.35rem 0.6rem;">Situación regular (sin adeudo de cursos especiales)</td>
                     <td style="padding: 0.35rem 0.6rem;"><strong><code>1</code></strong> (Sí / Cumple) &bull; <strong><code>0</code></strong> (No / No cumple)</td>
@@ -1357,7 +1361,7 @@ onMounted(() => {
                 </tbody>
               </table>
             </div>
-            <div style="margin-top: 0.5rem; font-size: 0.78rem; color: #64748b; line-height: 1.35;">
+            <div style="margin-top: 0.5rem; font-size: 0.78rem; color: var(--color-text-secondary); line-height: 1.35;">
               ℹ <em>Si un alumno ya existe en el sistema (matrícula registrada), volver a subir el archivo no crea duplicados; actualiza y completa automáticamente los campos faltantes (como género o requisitos pendientes). Si cumple los 3 requisitos (<code>1</code>), su bloqueo automático se desactivará.</em>
             </div>
           </div>
@@ -1419,7 +1423,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isImporting || !importFile"
+              :disabled="mutationPending || (isImporting || !importFile)"
             >
               <span v-if="!isImporting">Subir e Importar</span>
               <span v-else class="login-spinner">Procesando...</span>
@@ -1428,7 +1432,7 @@ onMounted(() => {
         </form>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>

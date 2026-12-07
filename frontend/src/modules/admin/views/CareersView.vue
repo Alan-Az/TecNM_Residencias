@@ -1,13 +1,18 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
+import TecnmModal from '@/components/common/TecnmModal.vue'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmKpiCard from '@/components/common/TecnmKpiCard.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import { useTableSort } from '@/composables/useTableSort'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
@@ -163,7 +168,7 @@ function closeModal() {
   editingId.value = null
 }
 
-async function handleSubmit() {
+const handleSubmit = guardMutation(async () => {
   if (!form.value.code.trim() || !form.value.name.trim()) {
     showAlert('El código y el nombre de la carrera son obligatorios.', 'warning')
     return
@@ -193,9 +198,9 @@ async function handleSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function toggleCareerStatus(career) {
+const toggleCareerStatus = guardMutation(async (career) => {
   const isDeactivating = career.isActive
   const actionText = isDeactivating ? 'dar de baja' : 'reactivar'
   const titleText = isDeactivating ? 'Baja de Carrera' : 'Reactivación de Carrera'
@@ -217,7 +222,7 @@ async function toggleCareerStatus(career) {
   } catch (err) {
     showAlert(err.response?.data?.message || `Error al ${actionText} la carrera.`, 'danger')
   }
-}
+})
 
 onMounted(() => {
   syncDepartmentsCatalog()
@@ -226,7 +231,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Alert -->
     <div
       v-if="alertMessage"
@@ -302,7 +307,7 @@ onMounted(() => {
       </TecnmTableToolbar>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Registros administrativos" class="tecnm-table-responsive">
           <table class="tecnm-table">
             <thead>
               <tr>
@@ -373,7 +378,7 @@ onMounted(() => {
                       class="tecnm-btn tecnm-btn-sm"
                       :class="c.isActive ? 'tecnm-btn-danger' : 'tecnm-btn-primary'"
                       :title="c.isActive ? 'Dar de Baja' : 'Reactivar'"
-                      @click="toggleCareerStatus(c)"
+                      @click="toggleCareerStatus(c)" :disabled="mutationPending"
                     >
                       {{ c.isActive ? 'Dar de baja' : 'Reactivar' }}
                     </button>
@@ -382,7 +387,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginador -->
         <div v-if="totalPages > 1" style="margin-top: 1rem;">
@@ -398,73 +403,72 @@ onMounted(() => {
     </div>
 
     <!-- Modal Registrar/Editar Carrera -->
-    <div class="modal-backdrop" :class="{ active: isModalOpen }" role="dialog" aria-modal="true">
-      <div class="modal-card" style="max-width: 520px;">
-        <div class="tecnm-modal-header">
-          <h3 class="tecnm-modal-title">{{ isEditing ? 'Editar Carrera Académica' : 'Alta de Nueva Carrera' }}</h3>
-          <button type="button" class="tecnm-modal-close" aria-label="Cerrar" @click="closeModal">&times;</button>
+    <TecnmModal
+      v-model="isModalOpen"
+      :title="isEditing ? 'Editar Carrera Académica' : 'Alta de Nueva Carrera'"
+      max-width="520px"
+      :closable="!mutationPending"
+      @close="closeModal"
+    >
+      <form :aria-busy="mutationPending" @submit.prevent="handleSubmit">
+        <div class="tecnm-modal-body" style="display: flex; flex-direction: column; gap: 1rem;">
+          <div class="tecnm-form-group">
+            <label for="careerCodeInput" class="tecnm-label">Código de la Carrera *</label>
+            <input
+              id="careerCodeInput"
+              v-model="form.code"
+              type="text"
+              class="tecnm-form-control"
+              placeholder="Ej. IER, INF, IND, MEC..."
+              required
+              maxlength="50"
+            />
+          </div>
+
+          <div class="tecnm-form-group">
+            <label for="careerNameInput" class="tecnm-label">Nombre de la Carrera *</label>
+            <input
+              id="careerNameInput"
+              v-model="form.name"
+              type="text"
+              class="tecnm-form-control"
+              placeholder="Ej. Ingeniería en Energías Renovables"
+              required
+              maxlength="200"
+            />
+          </div>
+
+          <div class="tecnm-form-group">
+            <label for="careerAcronymInput" class="tecnm-label">Acrónimo / Siglas</label>
+            <input
+              id="careerAcronymInput"
+              v-model="form.acronym"
+              type="text"
+              class="tecnm-form-control"
+              placeholder="Ej. IER"
+              maxlength="20"
+            />
+          </div>
+
+          <div class="tecnm-form-group">
+            <label for="careerDeptSelect" class="tecnm-label">Departamento Académico Asociado</label>
+            <select id="careerDeptSelect" v-model="form.departmentId" class="tecnm-form-control">
+              <option v-for="d in DEPARTMENTS" :key="d.id" :value="d.id">
+                {{ d.name }}
+              </option>
+            </select>
+          </div>
         </div>
 
-        <form @submit.prevent="handleSubmit">
-          <div class="tecnm-modal-body" style="display: flex; flex-direction: column; gap: 1rem;">
-            <div class="tecnm-form-group">
-              <label for="careerCodeInput" class="tecnm-label">Código de la Carrera *</label>
-              <input
-                id="careerCodeInput"
-                v-model="form.code"
-                type="text"
-                class="tecnm-form-control"
-                placeholder="Ej. IER, INF, IND, MEC..."
-                required
-                maxlength="50"
-              />
-            </div>
-
-            <div class="tecnm-form-group">
-              <label for="careerNameInput" class="tecnm-label">Nombre de la Carrera *</label>
-              <input
-                id="careerNameInput"
-                v-model="form.name"
-                type="text"
-                class="tecnm-form-control"
-                placeholder="Ej. Ingeniería en Energías Renovables"
-                required
-                maxlength="200"
-              />
-            </div>
-
-            <div class="tecnm-form-group">
-              <label for="careerAcronymInput" class="tecnm-label">Acrónimo / Siglas</label>
-              <input
-                id="careerAcronymInput"
-                v-model="form.acronym"
-                type="text"
-                class="tecnm-form-control"
-                placeholder="Ej. IER"
-                maxlength="20"
-              />
-            </div>
-
-            <div class="tecnm-form-group">
-              <label for="careerDeptSelect" class="tecnm-label">Departamento Académico Asociado</label>
-              <select id="careerDeptSelect" v-model="form.departmentId" class="tecnm-form-control">
-                <option v-for="d in DEPARTMENTS" :key="d.id" :value="d.id">
-                  {{ d.name }}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <div class="tecnm-modal-footer" style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
-            <button type="button" class="tecnm-btn tecnm-btn-secondary" @click="closeModal">Cancelar</button>
-            <button type="submit" class="tecnm-btn tecnm-btn-primary" :disabled="isSubmitting">
-              {{ isSubmitting ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Registrar Carrera') }}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  </div>
+        <div class="tecnm-modal-footer" style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
+          <button type="button" class="tecnm-btn tecnm-btn-secondary" @click="closeModal">Cancelar</button>
+          <button type="submit" class="tecnm-btn tecnm-btn-primary" :disabled="mutationPending || (isSubmitting)">
+            {{ isSubmitting ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Registrar Carrera') }}
+          </button>
+        </div>
+      </form>
+    </TecnmModal>
+  </UiBasePage>
 </template>
 
 <style scoped>
@@ -489,7 +493,7 @@ onMounted(() => {
   pointer-events: auto;
 }
 .modal-card {
-  background: #ffffff;
+  background: var(--color-surface-white);
   border-radius: 0.75rem;
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
   width: 90%;

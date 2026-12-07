@@ -1,4 +1,6 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
@@ -6,7 +8,9 @@ import { useAudit } from '@/composables/useAudit'
 import { useConfirm } from '@/composables/useConfirm'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { open: openGlobalSearch } = useGlobalSearch()
@@ -467,7 +471,7 @@ function closeCreateModal() {
   isCreateModalOpen.value = false
 }
 
-async function handleCreateSubmit() {
+const handleCreateSubmit = guardMutation(async () => {
   const projectId = createForm.value.projectId || currentProject.value?.id
   if (!projectId) {
     showAlert('Debe seleccionar un proyecto válido.', 'warning')
@@ -503,7 +507,7 @@ async function handleCreateSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 // Modal Editar Calificación
 function openEditModal(evaluation) {
@@ -525,7 +529,7 @@ function closeEditModal() {
   isEditModalOpen.value = false
 }
 
-async function handleEditSubmit() {
+const handleEditSubmit = guardMutation(async () => {
   const score = parseFloat(editForm.value.score)
   if (isNaN(score) || score < 0 || score > 100) {
     showAlert('La calificación debe ser un valor numérico entre 0 y 100.', 'warning')
@@ -552,9 +556,9 @@ async function handleEditSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleDeleteEvaluation(evaluation) {
+const handleDeleteEvaluation = guardMutation(async (evaluation) => {
   const ok = await confirm({
     title: 'Eliminar Calificación',
     message: `¿Está seguro de eliminar la calificación de ${formatPeriod(evaluation.evaluationPeriod)} (${evaluation.score}/100)? Esta acción no se puede deshacer.`,
@@ -571,7 +575,7 @@ async function handleDeleteEvaluation(evaluation) {
     const msg = err.response?.data?.message || 'Error al eliminar la calificación.'
     showAlert(msg, 'danger')
   }
-}
+})
 
 function handleOpenAudit(evaluation) {
   showAudit({
@@ -589,7 +593,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante Superior Derecha -->
     <div
       v-if="alertMessage"
@@ -675,7 +679,7 @@ onMounted(() => {
       </div>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Evaluaciones de residencia" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -721,15 +725,15 @@ onMounted(() => {
               <tr v-else-if="isEmptyState || !currentProject">
                 <td colspan="6" style="padding: 3rem 1.5rem; text-align: center;">
                   <div style="max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-                    <div style="width: 54px; height: 54px; border-radius: 50%; background: #e0f2fe; color: #0284c7; display: flex; align-items: center; justify-content: center;">
+                    <div style="width: 54px; height: 54px; border-radius: 50%; background: var(--color-info-badge); color: var(--color-info-text); display: flex; align-items: center; justify-content: center;">
                       <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
                       </svg>
                     </div>
-                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: #1e293b;">
+                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--color-text-primary);">
                       {{ authStore.isCareerHead ? 'Sin anteproyectos activos en tu carrera' : 'Sin anteproyecto seleccionado' }}
                     </h4>
-                    <p style="margin: 0; font-size: 0.875rem; color: #64748b; line-height: 1.4;">
+                    <p style="margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.4;">
                       {{ authStore.isCareerHead
                         ? 'No se registran evaluaciones vigentes de estudiantes de tu carrera. Las evaluaciones parciales y finales aparecerán aquí para tu supervisión y seguimiento.'
                         : 'No se encontraron anteproyectos asignados. Puedes buscar un anteproyecto para consultar o asentar sus calificaciones.' }}
@@ -810,7 +814,7 @@ onMounted(() => {
                       v-if="isStaff"
                       type="button"
                       class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                      @click="handleDeleteEvaluation(e)"
+                      @click="handleDeleteEvaluation(e)" :disabled="mutationPending"
                     >
                       Eliminar
                     </button>
@@ -819,7 +823,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <TecnmPagination
           v-if="totalPages > 1"
@@ -854,7 +858,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="gradingForm" @submit.prevent="handleCreateSubmit">
+        <form :aria-busy="mutationPending" id="gradingForm" @submit.prevent="handleCreateSubmit">
           <div class="tecnm-form-group">
             <label for="modalGradeProjectId" class="tecnm-label">Proyecto Seleccionado *</label>
             <div id="gradeProjectAutocompleteWrapper">
@@ -898,10 +902,10 @@ onMounted(() => {
           <!-- Documento a Evaluar correspondiente -->
           <div
             class="tecnm-card"
-            style="margin-bottom: 1.25rem; padding: 0.75rem 0.9rem; background: #f8fafc; border-left: 4px solid var(--tecnm-blue-primary);"
+            style="margin-bottom: 1.25rem; padding: 0.75rem 0.9rem; background: var(--color-bg-light); border-left: 4px solid var(--tecnm-blue-primary);"
           >
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
-              <strong style="font-size: 0.85rem; color: #1e3a8a;">
+              <strong style="font-size: 0.85rem; color: var(--color-primary-text);">
                 Documento Entregado por el Alumno:
               </strong>
               <span
@@ -914,10 +918,10 @@ onMounted(() => {
               </span>
             </div>
 
-            <div v-if="targetDocumentForCreate" style="font-size: 0.825rem; color: #334155;">
+            <div v-if="targetDocumentForCreate" style="font-size: 0.825rem; color: var(--color-gray-700);">
               <div style="margin-bottom: 0.4rem;">
                 <strong>Archivo:</strong> {{ targetDocumentForCreate.fileName || 'Avance de residencia' }}
-                <span style="color: #64748b; margin-left: 0.35rem;">({{ formatTecNMDate(targetDocumentForCreate.uploadedAt) }})</span>
+                <span style="color: var(--color-text-secondary); margin-left: 0.35rem;">({{ formatTecNMDate(targetDocumentForCreate.uploadedAt) }})</span>
               </div>
               <div style="display: flex; gap: 0.5rem;">
                 <button
@@ -938,7 +942,7 @@ onMounted(() => {
                 </button>
               </div>
             </div>
-            <div v-else style="font-size: 0.825rem; color: #b91c1c;">
+            <div v-else style="font-size: 0.825rem; color: var(--color-danger-text);">
               <em>El estudiante aún no ha cargado el documento para este período en su expediente digital.</em>
             </div>
           </div>
@@ -981,7 +985,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               {{ isSubmitting ? 'Guardando...' : 'Guardar Calificación' }}
             </button>
@@ -1012,7 +1016,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="editGradingForm" @submit.prevent="handleEditSubmit">
+        <form :aria-busy="mutationPending" id="editGradingForm" @submit.prevent="handleEditSubmit">
           <div class="tecnm-form-group">
             <label class="tecnm-label">Período Evaluado</label>
             <input
@@ -1026,10 +1030,10 @@ onMounted(() => {
           <!-- Documento a Evaluar correspondiente -->
           <div
             class="tecnm-card"
-            style="margin-bottom: 1.25rem; padding: 0.75rem 0.9rem; background: #f8fafc; border-left: 4px solid var(--tecnm-blue-primary);"
+            style="margin-bottom: 1.25rem; padding: 0.75rem 0.9rem; background: var(--color-bg-light); border-left: 4px solid var(--tecnm-blue-primary);"
           >
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
-              <strong style="font-size: 0.85rem; color: #1e3a8a;">
+              <strong style="font-size: 0.85rem; color: var(--color-primary-text);">
                 Documento Entregado por el Alumno:
               </strong>
               <span
@@ -1042,10 +1046,10 @@ onMounted(() => {
               </span>
             </div>
 
-            <div v-if="targetDocumentForEdit" style="font-size: 0.825rem; color: #334155;">
+            <div v-if="targetDocumentForEdit" style="font-size: 0.825rem; color: var(--color-gray-700);">
               <div style="margin-bottom: 0.4rem;">
                 <strong>Archivo:</strong> {{ targetDocumentForEdit.fileName || 'Avance de residencia' }}
-                <span style="color: #64748b; margin-left: 0.35rem;">({{ formatTecNMDate(targetDocumentForEdit.uploadedAt) }})</span>
+                <span style="color: var(--color-text-secondary); margin-left: 0.35rem;">({{ formatTecNMDate(targetDocumentForEdit.uploadedAt) }})</span>
               </div>
               <div style="display: flex; gap: 0.5rem;">
                 <button
@@ -1066,7 +1070,7 @@ onMounted(() => {
                 </button>
               </div>
             </div>
-            <div v-else style="font-size: 0.825rem; color: #b91c1c;">
+            <div v-else style="font-size: 0.825rem; color: var(--color-danger-text);">
               <em>El estudiante no cuenta con documento activo registrado para este período.</em>
             </div>
           </div>
@@ -1120,7 +1124,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               {{ isSubmitting ? 'Guardando...' : 'Guardar Cambios' }}
             </button>
@@ -1128,5 +1132,5 @@ onMounted(() => {
         </form>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, useAttrs, useId, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, useAttrs, useId, watch } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 
-defineProps<{
+const props = withDefaults(defineProps<{
   title: string
-}>()
+  dismissible?: boolean
+  dismissOnBackdrop?: boolean
+}>(), { dismissible: true })
+const emit = defineEmits<{ dismiss: [] }>()
 
 const model = defineModel<boolean>({ default: false })
 const attrs = useAttrs()
@@ -15,7 +18,7 @@ let previouslyFocused: HTMLElement | null = null
 
 async function openDialog(): Promise<void> {
   await nextTick()
-  if (!dialog.value || dialog.value.open) return
+  if (!model.value || !dialog.value || dialog.value.open) return
 
   previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
   dialog.value.showModal()
@@ -37,8 +40,19 @@ function closeDialog(): void {
 }
 
 function syncModelFromDialog(): void {
+  if (dialog.value?.open) return
   model.value = false
   restoreFocus()
+}
+
+function dismiss(): void {
+  if (!props.dismissible || !model.value) return
+  model.value = false
+  emit('dismiss')
+}
+
+function handleClick(event: MouseEvent): void {
+  if (props.dismissOnBackdrop && event.target === event.currentTarget) dismiss()
 }
 
 function syncDialog(): void {
@@ -51,6 +65,7 @@ function syncDialog(): void {
 
 watch(model, syncDialog)
 onMounted(syncDialog)
+onUnmounted(restoreFocus)
 </script>
 
 <template>
@@ -58,11 +73,26 @@ onMounted(syncDialog)
     ref="dialog"
     v-bind="attrs"
     :aria-labelledby="titleId"
-    @cancel="model = false"
+    @cancel.prevent="dismiss"
+    @click="handleClick"
     @close="syncModelFromDialog"
   >
-    <h2 :id="titleId">{{ title }}</h2>
-    <div v-if="model"><slot /></div>
-    <div v-if="$slots.actions" class="row"><slot name="actions" /></div>
+    <template v-if="model">
+      <div class="dialog-heading">
+        <h2 :id="titleId"><slot name="title">{{ title }}</slot></h2>
+        <slot name="close" :dismiss="dismiss" />
+      </div>
+      <slot />
+      <div v-if="$slots.actions" class="row"><slot name="actions" /></div>
+    </template>
   </dialog>
 </template>
+
+<style scoped>
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+</style>

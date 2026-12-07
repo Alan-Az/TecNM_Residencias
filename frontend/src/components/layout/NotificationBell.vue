@@ -1,9 +1,12 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import { createNotificationHubConnection } from '@/services/notificationHub'
 import { useAuthStore } from '@/stores/auth'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -45,7 +48,7 @@ function closeDropdown() {
   isOpen.value = false
 }
 
-async function markAsRead(item) {
+const markAsRead = guardMutation(async (item) => {
   try {
     if (item.id > 0) {
       await apiClient.patch(`/v1/notifications/${item.id}/read`)
@@ -63,7 +66,7 @@ async function markAsRead(item) {
   } catch (err) {
     console.error('Error al marcar notificación como leída:', err)
   }
-}
+})
 
 function handleAction(item) {
   if (item.actionUrl) {
@@ -198,7 +201,7 @@ onUnmounted(() => {
                 type="button"
                 class="tecnm-notification-dismiss-btn"
                 title="Marcar como leída y quitar de la campana"
-                @click="markAsRead(item)"
+                @click="markAsRead(item)" :disabled="mutationPending"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="tecnm-check-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />

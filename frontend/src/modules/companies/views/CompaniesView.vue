@@ -1,4 +1,6 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -6,12 +8,14 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient, { getUploadErrorMessage } from '@/services/api'
+import apiClient, { getUploadErrorMessage } from '@/shared/api'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
 import { useTableSort } from '@/composables/useTableSort'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -150,7 +154,7 @@ function handleFileChange(event) {
   }
 }
 
-async function handleImportSubmit() {
+const handleImportSubmit = guardMutation(async () => {
   importError.value = ''
   importResult.value = null
 
@@ -177,7 +181,7 @@ async function handleImportSubmit() {
   } finally {
     isImporting.value = false
   }
-}
+})
 
 async function handleExportPdf() {
   isExportingPdf.value = true
@@ -342,7 +346,7 @@ async function openEditModal(company) {
   }
 }
 
-async function handleSubmit() {
+const handleSubmit = guardMutation(async () => {
   formError.value = ''
 
   const nameVal = form.value.name.trim() || form.value.legalName.trim() || form.value.tradeName.trim()
@@ -401,9 +405,9 @@ async function handleSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleDeactivate(company) {
+const handleDeactivate = guardMutation(async (company) => {
   const confirmed = await confirm({
     title: 'Desactivar Empresa',
     message: `¿Está seguro de desactivar a la empresa "${company.name}"?`,
@@ -420,9 +424,9 @@ async function handleDeactivate(company) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al desactivar empresa.', 'danger')
   }
-}
+})
 
-async function handleReactivate(company) {
+const handleReactivate = guardMutation(async (company) => {
   try {
     await apiClient.patch(`/v1/companies/${company.id}/activate`)
     showAlert('Empresa reactivada correctamente.', 'success')
@@ -431,7 +435,7 @@ async function handleReactivate(company) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al reactivar empresa.', 'danger')
   }
-}
+})
 
 function handleAudit(company) {
   showAudit({
@@ -696,7 +700,7 @@ function viewCompanyAgreements(company) {
   filterAgreementsByCompany(company)
 }
 
-async function handleAgreementSubmit() {
+const handleAgreementSubmit = guardMutation(async () => {
   agreementFormError.value = ''
   if (!agreementForm.value.companies || agreementForm.value.companies.length === 0) {
     agreementFormError.value = 'Debe seleccionar al menos una empresa para vincular al convenio.'
@@ -755,9 +759,9 @@ async function handleAgreementSubmit() {
   } finally {
     isAgreementSubmitting.value = false
   }
-}
+})
 
-async function handleDeleteAgreement(agreement) {
+const handleDeleteAgreement = guardMutation(async (agreement) => {
   const confirmed = await confirm({
     title: 'Desactivar Convenio',
     message: `¿Está seguro de desactivar el convenio "${agreement.archiveId || 'Convenio #' + agreement.id}"?`,
@@ -774,7 +778,7 @@ async function handleDeleteAgreement(agreement) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al desactivar convenio.', 'danger')
   }
-}
+})
 
 function getAgreementBadgeClass(status) {
   const s = String(status || '').toUpperCase()
@@ -825,7 +829,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante / Encabezado -->
     <div
       v-if="alertMessage"
@@ -979,7 +983,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <div class="tecnm-table-responsive">
+        <UiTable label="Empresas receptoras" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -1060,7 +1064,7 @@ onMounted(() => {
                     <span
                       v-if="c.companySize"
                       class="tecnm-badge"
-                      style="font-size: 0.72rem; font-weight: 600; background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0;"
+                      style="font-size: 0.72rem; font-weight: 600; background: var(--color-success-bg); color: var(--color-success-text); border: 1px solid var(--color-success-border);"
                     >
                       {{ c.companySize }}
                     </span>
@@ -1126,7 +1130,7 @@ onMounted(() => {
                         v-if="c.isActive"
                         type="button"
                         class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                        @click="handleDeactivate(c)"
+                        @click="handleDeactivate(c)" :disabled="mutationPending"
                       >
                         Desactivar
                       </button>
@@ -1134,7 +1138,7 @@ onMounted(() => {
                         v-else
                         type="button"
                         class="tecnm-btn tecnm-btn-success tecnm-btn-sm"
-                        @click="handleReactivate(c)"
+                        @click="handleReactivate(c)" :disabled="mutationPending"
                       >
                         Reactivar
                       </button>
@@ -1144,7 +1148,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginación de Empresas -->
         <div style="margin-top: 1rem;">
@@ -1247,7 +1251,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <div class="tecnm-table-responsive">
+        <UiTable label="Empresas receptoras" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -1310,10 +1314,10 @@ onMounted(() => {
                   </span>
                 </td>
                 <td>
-                  <span v-if="!a.expirationDate" class="tecnm-badge" style="font-size: 0.75rem; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;">
+                  <span v-if="!a.expirationDate" class="tecnm-badge" style="font-size: 0.75rem; background: var(--color-info-badge); color: var(--color-info-text); border: 1px solid var(--color-info-border);">
                     Vigencia Indefinida
                   </span>
-                  <span v-else style="font-weight: 600; font-size: 0.85rem; color: #1e293b;">
+                  <span v-else style="font-weight: 600; font-size: 0.85rem; color: var(--color-text-primary);">
                     {{ a.expirationDateFormatted || formatDateDDMMYYYY(a.expirationDate) }}
                   </span>
                 </td>
@@ -1333,9 +1337,9 @@ onMounted(() => {
                     <div
                       v-for="comp in a.companies"
                       :key="comp.companyId"
-                      style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; background: #f8fafc; padding: 0.25rem 0.5rem; border-radius: 4px; border: 1px solid #e2e8f0;"
+                      style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; background: var(--color-bg-light); padding: 0.25rem 0.5rem; border-radius: 4px; border: 1px solid var(--color-border);"
                     >
-                      <strong style="color: #0f172a; font-size: 0.85rem;">{{ comp.tradeName || comp.companyName }}</strong>
+                      <strong style="color: var(--color-text-primary); font-size: 0.85rem;">{{ comp.tradeName || comp.companyName }}</strong>
                       <span v-if="comp.sector" class="tecnm-badge tecnm-badge-secondary" style="font-size: 0.7rem;">
                         {{ comp.sector }}
                       </span>
@@ -1358,7 +1362,7 @@ onMounted(() => {
                     <button
                       type="button"
                       class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                      @click="handleDeleteAgreement(a)"
+                      @click="handleDeleteAgreement(a)" :disabled="mutationPending"
                     >
                       Desactivar
                     </button>
@@ -1367,7 +1371,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginación de Convenios -->
         <div style="margin-top: 1rem;">
@@ -1411,7 +1415,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="companyForm" @submit.prevent="handleSubmit">
+        <form :aria-busy="mutationPending" id="companyForm" @submit.prevent="handleSubmit">
           <div
             v-if="formError"
             class="tecnm-alert tecnm-alert-danger"
@@ -1515,8 +1519,8 @@ onMounted(() => {
           </div>
 
           <!-- Bloque Dirección Dividida -->
-          <div style="margin-top: 0.5rem; margin-bottom: 0.75rem; border-top: 1px solid var(--tecnm-border-color, #e2e8f0); padding-top: 0.75rem;">
-            <strong style="display: block; margin-bottom: 0.5rem; color: var(--tecnm-text-primary, #0f172a); font-size: 0.9rem;">
+          <div style="margin-top: 0.5rem; margin-bottom: 0.75rem; border-top: 1px solid var(--tecnm-border-color); padding-top: 0.75rem;">
+            <strong style="display: block; margin-bottom: 0.5rem; color: var(--tecnm-text-primary); font-size: 0.9rem;">
               Dirección de la Empresa (Desglosada)
             </strong>
 
@@ -1603,8 +1607,8 @@ onMounted(() => {
           </div>
 
           <!-- Bloque Contacto Principal -->
-          <div style="margin-top: 0.5rem; border-top: 1px solid var(--tecnm-border-color, #e2e8f0); padding-top: 0.75rem;">
-            <strong style="display: block; margin-bottom: 0.5rem; color: var(--tecnm-text-primary, #0f172a); font-size: 0.9rem;">
+          <div style="margin-top: 0.5rem; border-top: 1px solid var(--tecnm-border-color); padding-top: 0.75rem;">
+            <strong style="display: block; margin-bottom: 0.5rem; color: var(--tecnm-text-primary); font-size: 0.9rem;">
               Contacto Principal
             </strong>
 
@@ -1666,7 +1670,7 @@ onMounted(() => {
               id="submitCompanyBtn"
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               <span v-if="!isSubmitting">Guardar Empresa</span>
               <span v-else class="login-spinner"></span>
@@ -1702,7 +1706,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form @submit.prevent="handleAgreementSubmit">
+        <form :aria-busy="mutationPending" @submit.prevent="handleAgreementSubmit">
           <div
             v-if="agreementFormError"
             class="tecnm-alert tecnm-alert-danger"
@@ -1743,7 +1747,7 @@ onMounted(() => {
           </div>
 
           <!-- Vigencia y Fecha de Caducidad (Día/Mes/Año) -->
-          <div class="tecnm-card" style="margin-bottom: 1rem; border: 1px solid var(--tecnm-border-color, #cbd5e1); padding: 0.85rem; border-radius: 8px; background: #f8fafc;">
+          <div class="tecnm-card" style="margin-bottom: 1rem; border: 1px solid var(--tecnm-border-color); padding: 0.85rem; border-radius: 8px; background: var(--color-bg-light);">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
               <div>
                 <label class="tecnm-switch-label" style="font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; margin: 0;">
@@ -1811,7 +1815,7 @@ onMounted(() => {
           </div>
 
           <!-- Empresas Vinculadas con Tipo 1 Individual -->
-          <div class="tecnm-form-group" style="border: 1px solid var(--tecnm-border-color, #e2e8f0); border-radius: 8px; padding: 1rem; background: var(--tecnm-surface-neutral, #f8fafc);">
+          <div class="tecnm-form-group" style="border: 1px solid var(--tecnm-border-color); border-radius: 8px; padding: 1rem; background: var(--color-bg-light);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
               <label class="tecnm-label" style="font-weight: 600; margin-bottom: 0;">
                 Empresas Vinculadas al Convenio ({{ agreementForm.companies.length }}) *
@@ -1824,10 +1828,10 @@ onMounted(() => {
               <div
                 v-for="item in agreementForm.companies"
                 :key="item.companyId"
-                style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; background: #fff; padding: 0.5rem 0.75rem; border-radius: 6px; border: 1px solid #cbd5e1;"
+                style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; background: var(--color-surface-white); padding: 0.5rem 0.75rem; border-radius: 6px; border: 1px solid var(--color-border-medium);"
               >
                 <div style="flex: 1; min-width: 0;">
-                  <div style="font-weight: 600; color: #0f172a; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  <div style="font-weight: 600; color: var(--color-text-primary); font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     {{ getCompanyDetailsById(item.companyId).tradeName || getCompanyDetailsById(item.companyId).name }}
                   </div>
                   <div style="display: flex; gap: 0.4rem; align-items: center; margin-top: 0.2rem;">
@@ -1884,15 +1888,15 @@ onMounted(() => {
                 style="margin-bottom: 0.5rem; font-size: 0.85rem;"
               />
 
-              <div style="max-height: 140px; overflow-y: auto; background: #fff; border: 1px solid var(--tecnm-border-color, #e2e8f0); border-radius: 4px; padding: 0.35rem;">
+              <div style="max-height: 140px; overflow-y: auto; background: var(--color-surface-white); border: 1px solid var(--tecnm-border-color); border-radius: 4px; padding: 0.35rem;">
                 <div
                   v-for="opt in filteredCompanyOptions"
                   :key="opt.id"
-                  style="display: flex; align-items: center; justify-content: space-between; padding: 0.3rem 0.5rem; border-bottom: 1px solid #f1f5f9;"
+                  style="display: flex; align-items: center; justify-content: space-between; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--color-gray-100);"
                 >
                   <div style="flex: 1; font-size: 0.85rem;">
                     <strong>{{ opt.name }}</strong>
-                    <span v-if="opt.sector" style="color: #64748b; font-size: 0.75rem; margin-left: 0.35rem;">({{ opt.sector }})</span>
+                    <span v-if="opt.sector" style="color: var(--color-text-secondary); font-size: 0.75rem; margin-left: 0.35rem;">({{ opt.sector }})</span>
                     <small v-if="opt.rfc" class="tecnm-text-muted" style="margin-left: 0.35rem;">[{{ opt.rfc }}]</small>
                   </div>
                   <button
@@ -1925,7 +1929,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isAgreementSubmitting"
+              :disabled="mutationPending || (isAgreementSubmitting)"
             >
               <span v-if="!isAgreementSubmitting">{{ isAgreementEditMode ? 'Actualizar Convenio' : 'Guardar Convenio' }}</span>
               <span v-else class="login-spinner"></span>
@@ -1959,7 +1963,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form @submit.prevent="handleImportSubmit">
+        <form :aria-busy="mutationPending" @submit.prevent="handleImportSubmit">
           <div
             v-if="importError"
             class="tecnm-alert tecnm-alert-danger"
@@ -1983,9 +1987,9 @@ onMounted(() => {
           </div>
 
           <!-- Cabecera de Descarga -->
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; padding: 0.75rem 1rem; background: var(--color-bg-light); border: 1px solid var(--color-border); border-radius: 8px;">
             <div>
-              <strong style="color: #0f172a; font-size: 0.95rem; display: block;">Plantilla Oficial de Importación (.xlsx)</strong>
+              <strong style="color: var(--color-text-primary); font-size: 0.95rem; display: block;">Plantilla Oficial de Importación (.xlsx)</strong>
               <span class="tecnm-text-muted" style="font-size: 0.82rem;">
                 Descargue el formato oficial con los 20 encabezados exactos para empresas y convenios vinculados.
               </span>
@@ -2003,10 +2007,10 @@ onMounted(() => {
           </div>
 
           <!-- Guía Interactiva de Columnas y Tipos de Datos Aceptados -->
-          <div style="margin-bottom: 1.25rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; padding: 0.85rem;">
+          <div style="margin-bottom: 1.25rem; border: 1px solid var(--color-border-medium); border-radius: 8px; background: var(--color-surface-white); padding: 0.85rem;">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
-              <strong style="font-size: 0.88rem; color: #1e293b; display: flex; align-items: center; gap: 0.35rem;">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: #0284c7;">
+              <strong style="font-size: 0.88rem; color: var(--color-text-primary); display: flex; align-items: center; gap: 0.35rem;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color: var(--color-info-text);">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z" />
                 </svg>
                 Guía de Datos Esperados por Columna
@@ -2014,7 +2018,7 @@ onMounted(() => {
               <span class="tecnm-badge tecnm-badge-info" style="font-size: 0.7rem;">Reglas de Validación</span>
             </div>
 
-            <div style="font-size: 0.8rem; color: #475569; margin-bottom: 0.65rem; line-height: 1.45;">
+            <div style="font-size: 0.8rem; color: var(--color-gray-600); margin-bottom: 0.65rem; line-height: 1.45;">
               • <strong>Empresa (15 columnas)</strong>: Todos los datos de la empresa son obligatorios salvo <em>RazonSocial</em>. El RFC debe tener 12 o 13 caracteres. Si la empresa ya existe (por RFC o Nombre), el sistema no duplica registros sino que completa automáticamente los campos faltantes.<br />
               • <strong>Tamaño de Empresa (Obligatorio)</strong>: Se indica numéricamente del 1 al 3 (<strong><code>1</code></strong> = Chica, <strong><code>2</code></strong> = Mediana, <strong><code>3</code></strong> = Grande).<br />
               • <strong>Convenio (6 columnas)</strong>: Si escribe <em>NumeroConvenio</em>, son requeridos <em>AlcanceConvenio</em> (GENERAL o ESPECIFICOS), <em>ClavePIT</em> y <em>TipoCIA</em>.<br />
@@ -2022,10 +2026,10 @@ onMounted(() => {
               • <strong>Proceso</strong>: <em>EstadoProceso</em> solo acepta <code>EN_RENOVACION</code>, <code>CANCELADO</code>, o vacío (normal).
             </div>
 
-            <div style="max-height: 220px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 6px;">
+            <div style="max-height: 220px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 6px;">
               <table class="tecnm-table tecnm-table-striped" style="font-size: 0.78rem; margin: 0;">
                 <thead>
-                  <tr style="background: #0f172a; color: #ffffff;">
+                  <tr style="background: var(--color-header-bg); color: var(--color-text-inverse);">
                     <th style="padding: 0.35rem 0.5rem; position: sticky; top: 0; z-index: 2;">Columna en Excel</th>
                     <th style="padding: 0.35rem 0.5rem; position: sticky; top: 0; z-index: 2;">Obligatorio</th>
                     <th style="padding: 0.35rem 0.5rem; position: sticky; top: 0; z-index: 2;">Tipo de Dato / Formato</th>
@@ -2063,7 +2067,7 @@ onMounted(() => {
                     <td>Privado, Público, Social, Educativo</td>
                     <td>Privado</td>
                   </tr>
-                  <tr style="background: #fdf6ec;">
+                  <tr style="background: var(--color-warning-bg);">
                     <td><strong>Tamaño</strong></td>
                     <td><span class="tecnm-badge tecnm-badge-danger" style="font-size: 0.7rem;">Sí</span></td>
                     <td>
@@ -2128,37 +2132,37 @@ onMounted(() => {
                     <td>Teléfono con lada</td>
                     <td>866-649-3000</td>
                   </tr>
-                  <tr style="background: #eff6ff;">
+                  <tr style="background: var(--color-info-bg);">
                     <td><strong>NumeroConvenio</strong></td>
                     <td><span class="tecnm-badge tecnm-badge-warning" style="font-size: 0.7rem;">Condicional</span></td>
                     <td>ID archivo / carpeta (vacío = sin convenio)</td>
                     <td>CV-2025-01</td>
                   </tr>
-                  <tr style="background: #eff6ff;">
+                  <tr style="background: var(--color-info-bg);">
                     <td><strong>FechaCaducidad</strong></td>
                     <td><span class="tecnm-badge tecnm-badge-secondary" style="font-size: 0.7rem;">Opcional</span></td>
                     <td>DD/MM/AAAA (vacío = Indefinido)</td>
                     <td>31/12/2026</td>
                   </tr>
-                  <tr style="background: #eff6ff;">
+                  <tr style="background: var(--color-info-bg);">
                     <td><strong>EstadoProceso</strong></td>
                     <td><span class="tecnm-badge tecnm-badge-secondary" style="font-size: 0.7rem;">Opcional</span></td>
                     <td>EN_RENOVACION, CANCELADO, o vacío</td>
                     <td>EN_RENOVACION</td>
                   </tr>
-                  <tr style="background: #eff6ff;">
+                  <tr style="background: var(--color-info-bg);">
                     <td><strong>AlcanceConvenio</strong></td>
                     <td><span class="tecnm-badge tecnm-badge-warning" style="font-size: 0.7rem;">Condicional</span></td>
                     <td>GENERAL o ESPECIFICOS</td>
                     <td>GENERAL</td>
                   </tr>
-                  <tr style="background: #eff6ff;">
+                  <tr style="background: var(--color-info-bg);">
                     <td><strong>ClavePIT</strong></td>
                     <td><span class="tecnm-badge tecnm-badge-warning" style="font-size: 0.7rem;">Condicional</span></td>
                     <td>Código PIT oficial</td>
                     <td>5.1.2</td>
                   </tr>
-                  <tr style="background: #eff6ff;">
+                  <tr style="background: var(--color-info-bg);">
                     <td><strong>TipoCIA</strong></td>
                     <td><span class="tecnm-badge tecnm-badge-warning" style="font-size: 0.7rem;">Condicional</span></td>
                     <td>USO COMPARTIDO, CON IES, etc.</td>
@@ -2195,7 +2199,7 @@ onMounted(() => {
             <button
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isImporting || !importFile"
+              :disabled="mutationPending || (isImporting || !importFile)"
             >
               <span v-if="!isImporting">Subir y Procesar</span>
               <span v-else class="login-spinner"></span>
@@ -2204,5 +2208,5 @@ onMounted(() => {
         </form>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>

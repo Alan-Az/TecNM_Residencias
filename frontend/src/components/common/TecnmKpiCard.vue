@@ -74,8 +74,8 @@ const variantClass = computed(() => {
   display: flex;
   align-items: center;
   gap: 1rem;
-  background-color: var(--tecnm-surface-white, #ffffff);
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
+  background-color: var(--tecnm-surface-white);
+  border: 1px solid var(--tecnm-border-color);
   border-radius: var(--tecnm-radius-lg, 0.5rem);
   padding: 1.125rem 1.25rem;
   box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
@@ -100,7 +100,7 @@ const variantClass = computed(() => {
 .tecnm-kpi-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
-  border-color: #cbd5e1;
+  border-color: var(--color-border-medium);
 }
 
 .tecnm-kpi-card--link {
@@ -146,7 +146,7 @@ const variantClass = computed(() => {
 .tecnm-kpi-title {
   font-size: 0.725rem;
   font-weight: 600;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   line-height: 1.2;
@@ -166,13 +166,13 @@ const variantClass = computed(() => {
   font-size: 1.625rem;
   font-weight: 700;
   line-height: 1.2;
-  color: var(--tecnm-text-primary, #0f172a);
+  color: var(--tecnm-text-primary);
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
 .tecnm-kpi-subtext {
   font-size: 0.75rem;
-  color: var(--tecnm-text-muted, #94a3b8);
+  color: var(--tecnm-text-muted);
   margin-top: 0.2rem;
   line-height: 1.2;
   white-space: nowrap;
@@ -186,7 +186,7 @@ const variantClass = computed(() => {
   width: 50px;
   height: 24px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background: linear-gradient(90deg, var(--color-border) 25%, var(--color-gray-100) 50%, var(--color-border) 75%);
   background-size: 200% 100%;
   animation: tecnm-shimmer 1.5s infinite;
 }
@@ -199,45 +199,45 @@ const variantClass = computed(() => {
 /* Variants */
 .tecnm-kpi-card--navy .tecnm-kpi-icon-wrapper {
   background-color: rgba(27, 57, 106, 0.08);
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
 }
 .tecnm-kpi-card--navy::after {
-  background-color: var(--tecnm-blue-primary, #1b396a);
+  background-color: var(--tecnm-blue-primary);
 }
 
 .tecnm-kpi-card--gold .tecnm-kpi-icon-wrapper,
 .tecnm-kpi-card--warning .tecnm-kpi-icon-wrapper {
   background-color: rgba(217, 119, 6, 0.1);
-  color: #b45309;
+  color: var(--color-warning-text);
 }
 .tecnm-kpi-card--gold::after,
 .tecnm-kpi-card--warning::after {
-  background-color: var(--tecnm-gold-accent, #d4a017);
+  background-color: var(--tecnm-gold-accent);
 }
 
 .tecnm-kpi-card--emerald .tecnm-kpi-icon-wrapper {
   background-color: rgba(16, 185, 129, 0.1);
-  color: #047857;
+  color: var(--color-success-text);
 }
 .tecnm-kpi-card--emerald::after {
-  background-color: #10b981;
+  background-color: var(--color-success);
 }
 
 .tecnm-kpi-card--indigo .tecnm-kpi-icon-wrapper {
   background-color: rgba(79, 70, 229, 0.1);
-  color: #4338ca;
+  color: var(--color-purple-text);
 }
 .tecnm-kpi-card--indigo::after {
-  background-color: #6366f1;
+  background-color: var(--color-purple);
 }
 
 .tecnm-kpi-card--slate .tecnm-kpi-icon-wrapper,
 .tecnm-kpi-card--default .tecnm-kpi-icon-wrapper {
   background-color: rgba(100, 116, 139, 0.1);
-  color: #475569;
+  color: var(--color-gray-600);
 }
 .tecnm-kpi-card--slate::after,
 .tecnm-kpi-card--default::after {
-  background-color: #64748b;
+  background-color: var(--color-text-secondary);
 }
 </style>

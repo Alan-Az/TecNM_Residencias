@@ -1,4 +1,6 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -12,7 +14,9 @@ import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
-import apiClient, { getUploadErrorMessage } from '@/services/api'
+import apiClient, { getUploadErrorMessage } from '@/shared/api'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -227,7 +231,7 @@ async function loadCurrentAdvisorInfo() {
   }
 }
 
-async function handleAssignAdvisorInExpediente() {
+const handleAssignAdvisorInExpediente = guardMutation(async () => {
   if (!currentProject.value || !selectedAdvisorId.value) return
   isAssigningAdvisor.value = true
   try {
@@ -246,7 +250,7 @@ async function handleAssignAdvisorInExpediente() {
   } finally {
     isAssigningAdvisor.value = false
   }
-}
+})
 
 watch(
   () => currentProject.value?.advisorId,
@@ -998,7 +1002,7 @@ function clearLocalPreview() {
   uploadForm.value.file = null
 }
 
-async function handleUploadSubmit() {
+const handleUploadSubmit = guardMutation(async () => {
   const projectId = uploadForm.value.projectId || currentProject.value?.id
   if (!projectId) {
     showAlert('Debe seleccionar un proyecto válido.', 'warning')
@@ -1110,7 +1114,7 @@ async function handleUploadSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 // Modal Vista Previa
 async function openPreviewModal(doc) {
@@ -1206,7 +1210,7 @@ function openAdvisorUpdateModal(doc) {
   isUploadModalOpen.value = true
 }
 
-async function handleSaveStatus() {
+const handleSaveStatus = guardMutation(async () => {
   if (statusForm.value.status === 'rejected' && currentProject.value?.id) {
     try {
       const sesRes = await apiClient.get(`/v1/evaluations/advisory-sessions/project/${currentProject.value.id}`)
@@ -1267,9 +1271,9 @@ async function handleSaveStatus() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleDeleteDocument(doc) {
+const handleDeleteDocument = guardMutation(async (doc) => {
   const ok = await confirm({
     title: 'Eliminar Documento',
     message: `¿Está seguro de eliminar el archivo "${doc.fileName}" del expediente? Esta acción no se puede deshacer.`,
@@ -1286,7 +1290,7 @@ async function handleDeleteDocument(doc) {
     const msg = err.response?.data?.message || 'Error al eliminar el documento.'
     showAlert(msg, 'danger')
   }
-}
+})
 
 function handleOpenAudit(doc) {
   showAudit({
@@ -1317,7 +1321,7 @@ function canConvertThisDoc(doc) {
   return !hasCartaAceptacion.value
 }
 
-async function handleConvertToCarta(doc) {
+const handleConvertToCarta = guardMutation(async (doc) => {
   if (!doc?.id) return
   const currentTypeName = documentTypeLabels[doc.documentType] || doc.documentType || 'documento'
   const ok = await confirm({
@@ -1344,7 +1348,7 @@ async function handleConvertToCarta(doc) {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 onMounted(() => {
   initPage()
@@ -1352,7 +1356,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante Superior Derecha -->
     <div
       v-if="alertMessage"
@@ -1527,7 +1531,7 @@ onMounted(() => {
       </TecnmTableToolbar>
 
       <div class="tecnm-card-body tecnm-p-0">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Documentos del expediente" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -1603,7 +1607,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
       </div>
 
       <div class="tecnm-card-footer">
@@ -1632,16 +1636,16 @@ onMounted(() => {
       <div
         v-if="isStudent && studentDeadlineInfo.isDocumentBlocked"
         class="tecnm-card tecnm-mb-3"
-        style="border-left: 5px solid #dc2626; background: #fff5f5;"
+        style="border-left: 5px solid var(--color-danger-strong); background: var(--color-danger-bg);"
       >
         <div class="tecnm-card-body" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;">
           <div style="display: flex; align-items: center; gap: 0.75rem;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="#dc2626" stroke-width="2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="var(--color-danger-text)" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
             </svg>
             <div>
-              <strong style="color: #dc2626; font-size: 1rem;">Entrega Retrasada: Sistema Restringido</strong>
-              <p style="margin: 0.25rem 0 0 0; color: #7f1d1d; font-size: 0.875rem;">
+              <strong style="color: var(--color-danger-text); font-size: 1rem;">Entrega Retrasada: Sistema Restringido</strong>
+              <p style="margin: 0.25rem 0 0 0; color: var(--color-danger-text); font-size: 0.875rem;">
                 {{ studentDeadlineInfo.blockedReason || 'La fecha límite de formatos obligatorios ha vencido. Sus operaciones se limitan a subir o corregir los formatos pendientes.' }}
               </p>
             </div>
@@ -1653,8 +1657,8 @@ onMounted(() => {
       </div>
 
       <!-- Widget Institucional: Asignación y Carga de Asesor Académico -->
-      <div v-if="currentProject" class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color, #e2e8f0);">
-        <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #f8fafc); padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+      <div v-if="currentProject" class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color);">
+        <div class="tecnm-card-header" style="background: var(--color-bg-light); padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
           <h3 class="tecnm-card-title" style="font-size: 0.95rem; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
             <span>Asesor Académico Asignado</span>
           </h3>
@@ -1699,7 +1703,7 @@ onMounted(() => {
                   <button
                     type="button"
                     class="tecnm-btn tecnm-btn-primary tecnm-btn-sm"
-                    :disabled="isAssigningAdvisor || !selectedAdvisorId || Number(selectedAdvisorId) === Number(currentProject.advisorId)"
+                    :disabled="mutationPending || (isAssigningAdvisor || !selectedAdvisorId || Number(selectedAdvisorId) === Number(currentProject.advisorId))"
                     @click="handleAssignAdvisorInExpediente"
                   >
                     {{ currentProject.advisorName ? 'Cambiar Asesor' : 'Asignar Asesor' }}
@@ -1711,7 +1715,7 @@ onMounted(() => {
                   style="margin-top: 0.35rem; font-size: 0.8rem;"
                 >
                   <span>Carga docente del seleccionado: </span>
-                  <strong style="color: var(--tecnm-blue-primary, #1b396a);">
+                  <strong style="color: var(--tecnm-blue-primary);">
                     {{ selectedAdvisorCandidate.assignedStudentsCount ?? selectedAdvisorCandidate.assigned_students_count }} alumnos asignados
                   </strong>
                 </div>
@@ -1729,14 +1733,14 @@ onMounted(() => {
         v-if="canViewAdvisorMissingChecklist && currentProject && (missingChecklist || isLoadingMissingChecklist)"
         id="advisorMissingDocumentsPanel"
         class="tecnm-card tecnm-mb-3"
-        style="border-left: 5px solid var(--tecnm-blue-primary, #1b396a); background: #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.06); margin-bottom: 1.25rem;"
+        style="border-left: 5px solid var(--tecnm-blue-primary); background: var(--color-surface-white); box-shadow: 0 2px 6px rgba(0,0,0,0.06); margin-bottom: 1.25rem;"
       >
-        <div class="tecnm-card-header" style="background: #f8fafc; padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+        <div class="tecnm-card-header" style="background: var(--color-bg-light); padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
           <div style="display: flex; align-items: center; gap: 0.5rem;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="var(--tecnm-blue-primary, #1b396a)" stroke-width="2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="var(--tecnm-blue-primary)" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25ZM6.75 12h.008v.008H6.75V12Zm0 3h.008v.008H6.75V15Zm0 3h.008v.008H6.75V18Z" />
             </svg>
-            <h3 class="tecnm-card-title" style="font-size: 0.95rem; margin: 0; font-weight: 700; color: #1e293b;">
+            <h3 class="tecnm-card-title" style="font-size: 0.95rem; margin: 0; font-weight: 700; color: var(--color-text-primary);">
               Control de Asesor: Documentos Pendientes de Subir por el Alumno
             </h3>
           </div>
@@ -1771,12 +1775,12 @@ onMounted(() => {
             <!-- Caso 1: Expediente completo -->
             <div
               v-if="missingChecklist.isComplete"
-              style="display: flex; align-items: center; gap: 0.75rem; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 0.75rem 1rem;"
+              style="display: flex; align-items: center; gap: 0.75rem; background: var(--color-success-bg); border: 1px solid var(--color-success-border); border-radius: 8px; padding: 0.75rem 1rem;"
             >
               <span style="font-size: 1.25rem;">🎉</span>
               <div>
-                <strong style="color: #065f46; font-size: 0.9rem;">El alumno ha subido todos los documentos requeridos de su residencia.</strong>
-                <p style="margin: 0; font-size: 0.8rem; color: #047857;">
+                <strong style="color: var(--color-success-text); font-size: 0.9rem;">El alumno ha subido todos los documentos requeridos de su residencia.</strong>
+                <p style="margin: 0; font-size: 0.8rem; color: var(--color-success-text);">
                   Todos los formatos de seguimiento y entregables oficiales se encuentran registrados y al corriente en el expediente digital.
                 </p>
               </div>
@@ -1784,7 +1788,7 @@ onMounted(() => {
 
             <!-- Caso 2: Documentos faltantes por subir -->
             <div v-else>
-              <div style="font-size: 0.85rem; color: #475569; margin-bottom: 0.75rem;">
+              <div style="font-size: 0.85rem; color: var(--color-gray-600); margin-bottom: 0.75rem;">
                 Los siguientes documentos obligatorios <strong>aún NO han sido entregados</strong> o requieren corrección por parte del alumno:
               </div>
 
@@ -1792,12 +1796,12 @@ onMounted(() => {
                 <div
                   v-for="item in missingChecklist.missingDocuments"
                   :key="item.documentType"
-                  style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.75rem; background: #fafbfc; display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem;"
-                  :style="item.isOverdue ? 'border-color: #fca5a5; background: #fff5f5;' : ''"
+                  style="border: 1px solid var(--color-border); border-radius: 6px; padding: 0.75rem; background: var(--color-bg-light); display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem;"
+                  :style="item.isOverdue ? 'border-color: var(--color-danger-border); background: var(--color-danger-bg);' : ''"
                 >
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.25rem;">
-                      <span style="font-weight: 600; font-size: 0.88rem; color: #1e293b;">
+                      <span style="font-weight: 600; font-size: 0.88rem; color: var(--color-text-primary);">
                         {{ item.name }}
                       </span>
                       <span
@@ -1809,16 +1813,16 @@ onMounted(() => {
                       </span>
                     </div>
 
-                    <p style="margin: 0; font-size: 0.78rem; color: #64748b; line-height: 1.35;">
+                    <p style="margin: 0; font-size: 0.78rem; color: var(--color-text-secondary); line-height: 1.35;">
                       {{ item.statusNote }}
                     </p>
 
-                    <div v-if="item.prerequisite" style="margin-top: 0.35rem; font-size: 0.72rem; color: #94a3b8;">
+                    <div v-if="item.prerequisite" style="margin-top: 0.35rem; font-size: 0.72rem; color: var(--color-text-muted);">
                       <em>Pre-requisito: {{ item.prerequisite }}</em>
                     </div>
                   </div>
 
-                  <div v-if="item.deadline" style="font-size: 0.75rem; color: #b91c1c; font-weight: 500; margin-top: 0.25rem;">
+                  <div v-if="item.deadline" style="font-size: 0.75rem; color: var(--color-danger-text); font-weight: 500; margin-top: 0.25rem;">
                     Fecha límite: {{ new Date(item.deadline).toLocaleDateString('es-MX') }}
                   </div>
                 </div>
@@ -1873,14 +1877,14 @@ onMounted(() => {
         <div
           v-if="canConvertToCarta && !hasCartaAceptacion && documents.length > 0 && !isAccreditationProject"
           class="tecnm-card"
-          style="margin-bottom: 1rem; padding: 0.75rem 1rem; background: #FFFBEB; border-left: 4px solid var(--tecnm-gold-accent, #d97706); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;"
+          style="margin-bottom: 1rem; padding: 0.75rem 1rem; background: var(--color-warning-bg); border-left: 4px solid var(--tecnm-gold-accent); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;"
         >
-          <div style="font-size: 0.88rem; color: #92400e;">
+          <div style="font-size: 0.88rem; color: var(--color-warning-text);">
             <strong>Atención Jefatura de Carrera:</strong> Este expediente aún no cuenta con <strong>Carta de Aceptación oficial</strong> registrada. Si el estudiante adjuntó la carta bajo otro formato (ej. Dictamen de Aprobación o Solicitud), puede usar el botón <strong>"📄 Convertir a Carta"</strong> en la fila del archivo correspondiente para convertirlo y aprobarlo sin pedirle al alumno que vuelva a subirlo.
           </div>
         </div>
 
-        <div class="tecnm-table-responsive">
+        <UiTable label="Documentos del expediente" class="tecnm-table-responsive">
           <table id="documentsTable" class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -1956,15 +1960,15 @@ onMounted(() => {
               <tr v-else-if="isEmptyState || !currentProject">
                 <td colspan="6" style="padding: 3rem 1.5rem; text-align: center;">
                   <div style="max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-                    <div style="width: 54px; height: 54px; border-radius: 50%; background: #e0f2fe; color: #0284c7; display: flex; align-items: center; justify-content: center;">
+                    <div style="width: 54px; height: 54px; border-radius: 50%; background: var(--color-info-badge); color: var(--color-info-text); display: flex; align-items: center; justify-content: center;">
                       <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
                       </svg>
                     </div>
-                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: #1e293b;">
+                    <h4 style="margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--color-text-primary);">
                       {{ authStore.isCareerHead ? 'Sin expedientes activos en tu carrera' : 'Sin anteproyecto seleccionado' }}
                     </h4>
-                    <p style="margin: 0; font-size: 0.875rem; color: #64748b; line-height: 1.4;">
+                    <p style="margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.4;">
                       {{ authStore.isCareerHead
                         ? 'No se registran expedientes vigentes de estudiantes de tu carrera con documentos cargados. Los expedientes de proyectos aprobados se reflejarán aquí para tu consulta.'
                         : 'No se encontraron anteproyectos asignados. Puedes buscar manualmente un anteproyecto para consultar o cargar sus documentos.' }}
@@ -2012,7 +2016,7 @@ onMounted(() => {
                   <TecnmBadge :status="doc.status" />
                   <div
                     v-if="doc.rejectionReason"
-                    style="margin-top: 0.35rem; font-size: 0.8rem; color: #b91c1c; background: #fef2f2; padding: 0.25rem 0.5rem; border-radius: 4px; border-left: 3px solid #dc2626;"
+                    style="margin-top: 0.35rem; font-size: 0.8rem; color: var(--color-danger-text); background: var(--color-danger-bg); padding: 0.25rem 0.5rem; border-radius: 4px; border-left: 3px solid var(--color-danger-strong);"
                   >
                     <strong>Observaciones:</strong> {{ doc.rejectionReason }}
                   </div>
@@ -2056,7 +2060,7 @@ onMounted(() => {
                       type="button"
                       class="tecnm-btn tecnm-btn-accent tecnm-btn-sm"
                       title="Convertir este archivo a Carta de Aceptación oficial del estudiante"
-                      :disabled="isSubmitting"
+                      :disabled="mutationPending || (isSubmitting)"
                       @click="handleConvertToCarta(doc)"
                     >
                       📄 Convertir a Carta
@@ -2082,7 +2086,7 @@ onMounted(() => {
                       v-if="(isStaff || (isAdvisor && isAdvanceDoc(doc))) && !authStore.hasRole('vinculacion')"
                       type="button"
                       class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                      @click="handleDeleteDocument(doc)"
+                      @click="handleDeleteDocument(doc)" :disabled="mutationPending"
                     >
                       Eliminar
                     </button>
@@ -2091,7 +2095,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <TecnmPagination
           v-if="totalPages > 1"
@@ -2127,7 +2131,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="uploadDocumentForm" @submit.prevent="handleUploadSubmit">
+        <form :aria-busy="mutationPending" id="uploadDocumentForm" @submit.prevent="handleUploadSubmit">
           <div class="tecnm-form-group">
             <label for="uploadProjectId" class="tecnm-label">Proyecto Destino *</label>
             <div id="uploadProjectAutocompleteWrapper">
@@ -2227,7 +2231,7 @@ onMounted(() => {
 
             <div
               v-if="isStudent && studentDeadlineInfo.isDocumentBlocked"
-              style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: #fff5f5; border: 1px solid #fecaca; border-radius: 4px; color: #b91c1c; font-size: 0.85rem;"
+              style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); border-radius: 4px; color: var(--color-danger-text); font-size: 0.85rem;"
             >
               <strong>Atención:</strong> Acceso restringido por fecha límite vencida. Únicamente puede cargar y entregar los formatos oficiales pendientes ({{ studentDeadlineInfo.formato29Status !== 'approved' ? 'Formato 29' : 'Formato 29v2 y Formato 30' }}).
             </div>
@@ -2244,29 +2248,29 @@ onMounted(() => {
             <div
               v-if="uploadForm.documentType === 'proyecto_final'"
               class="tecnm-card"
-              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: #F8FAFC; border-left: 4px solid var(--tecnm-blue-primary);"
+              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: var(--color-bg-light); border-left: 4px solid var(--tecnm-blue-primary);"
             >
               <div style="font-size: 0.875rem; margin-bottom: 0.35rem;">
                 <strong>Requisitos para entrega de Proyecto Final:</strong>
               </div>
               <ul style="margin: 0; padding-left: 1.2rem; font-size: 0.825rem; list-style-type: none;">
-                <li :style="{ color: hasMinAdvances ? '#15803d' : '#b91c1c' }">
+                <li :style="{ color: hasMinAdvances ? 'var(--color-success-text)' : 'var(--color-danger-text)' }">
                   {{ hasMinAdvances ? '✓' : '✗' }} Mínimo 2 Avances de Residencia registrados (actuales: {{ activeAdvancesCount }})
                 </li>
-                <li :style="{ color: hasApprovedFormato29 ? '#15803d' : '#b91c1c' }">
+                <li :style="{ color: hasApprovedFormato29 ? 'var(--color-success-text)' : 'var(--color-danger-text)' }">
                   {{ hasApprovedFormato29 ? '✓' : '✗' }} Formato 29 (Primer Seguimiento)
                 </li>
-                <li :style="{ color: hasApprovedFormato29v2 ? '#15803d' : '#b91c1c' }">
+                <li :style="{ color: hasApprovedFormato29v2 ? 'var(--color-success-text)' : 'var(--color-danger-text)' }">
                   {{ hasApprovedFormato29v2 ? '✓' : '✗' }} Formato 29 (Segundo Seguimiento)
                 </li>
-                <li :style="{ color: hasApprovedFormato30 ? '#15803d' : '#b91c1c' }">
+                <li :style="{ color: hasApprovedFormato30 ? 'var(--color-success-text)' : 'var(--color-danger-text)' }">
                   {{ hasApprovedFormato30 ? '✓' : '✗' }} Formato 30 (Evaluación Final)
                 </li>
-                <li :style="{ color: hasApprovedCartaTerminacion ? '#15803d' : '#b91c1c' }">
+                <li :style="{ color: hasApprovedCartaTerminacion ? 'var(--color-success-text)' : 'var(--color-danger-text)' }">
                   {{ hasApprovedCartaTerminacion ? '✓' : '✗' }} Carta de Terminación de la Empresa
                 </li>
               </ul>
-              <small v-if="!canUploadProyectoFinal" style="color: #b91c1c; display: block; margin-top: 0.35rem; font-weight: 500;">
+              <small v-if="!canUploadProyectoFinal" style="color: var(--color-danger-text); display: block; margin-top: 0.35rem; font-weight: 500;">
                 No puede entregar el Proyecto Final hasta que todos los formatos previos estén validados y aprobados.
               </small>
             </div>
@@ -2275,9 +2279,9 @@ onMounted(() => {
             <div
               v-if="uploadForm.documentType && uploadForm.documentType.startsWith('avance_')"
               class="tecnm-card"
-              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: #F0FDF4; border-left: 4px solid #16A34A;"
+              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: var(--color-success-bg); border-left: 4px solid var(--color-success-strong);"
             >
-              <div style="font-size: 0.85rem; color: #166534;">
+              <div style="font-size: 0.85rem; color: var(--color-success-text);">
                 <strong>Nota:</strong> Los avances de residencia son evaluados y calificados de manera exclusiva por su Asesor(a) asignado(a).
               </div>
             </div>
@@ -2286,9 +2290,9 @@ onMounted(() => {
             <div
               v-if="uploadForm.documentType === 'formato_29v2' || uploadForm.documentType === 'formato_30' || (uploadForm.documentType && uploadForm.documentType.startsWith('avance_') && uploadForm.documentType !== 'avance_1')"
               class="tecnm-card"
-              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: #EFF6FF; border-left: 4px solid var(--tecnm-blue-primary);"
+              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: var(--color-info-bg); border-left: 4px solid var(--tecnm-blue-primary);"
             >
-              <div style="font-size: 0.85rem; color: #1e40af;">
+              <div style="font-size: 0.85rem; color: var(--color-primary-text);">
                 <strong>Asesorías requeridas:</strong> Debe haber asistido a las sesiones de asesoría con su asesor(a) antes de cargar los formatos de entrega subsecuente.
               </div>
             </div>
@@ -2297,7 +2301,7 @@ onMounted(() => {
             <div
               v-if="uploadForm.documentType === 'formato_29' && studentDeadlineInfo.formato29Deadline"
               class="tecnm-card"
-              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: #F8FAFC; border-left: 4px solid var(--tecnm-blue-primary);"
+              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: var(--color-bg-light); border-left: 4px solid var(--tecnm-blue-primary);"
             >
               <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem;">
                 <strong>Fecha Límite Formato 29:</strong>
@@ -2308,7 +2312,7 @@ onMounted(() => {
                   {{ formatTecNMDate(studentDeadlineInfo.formato29Deadline) }} ({{ getDeadlineStatus(studentDeadlineInfo.formato29Deadline) }})
                 </span>
               </div>
-              <p v-if="studentDeadlineInfo.formato29RejectionReason" style="margin: 0.35rem 0 0 0; color: #dc2626; font-size: 0.825rem;">
+              <p v-if="studentDeadlineInfo.formato29RejectionReason" style="margin: 0.35rem 0 0 0; color: var(--color-danger-text); font-size: 0.825rem;">
                 <strong>Corrección solicitada por coordinación:</strong> {{ studentDeadlineInfo.formato29RejectionReason }}
               </p>
             </div>
@@ -2316,7 +2320,7 @@ onMounted(() => {
             <div
               v-else-if="(uploadForm.documentType === 'formato_29v2' || uploadForm.documentType === 'formato_30') && studentDeadlineInfo.formato30Deadline"
               class="tecnm-card"
-              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: #F8FAFC; border-left: 4px solid var(--tecnm-gold-accent);"
+              style="margin-top: 0.5rem; padding: 0.6rem 0.8rem; background: var(--color-bg-light); border-left: 4px solid var(--tecnm-gold-accent);"
             >
               <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem;">
                 <strong>Fecha Límite Entrega Final (29v2 y 30):</strong>
@@ -2329,13 +2333,13 @@ onMounted(() => {
               </div>
               <p
                 v-if="uploadForm.documentType === 'formato_29v2' && studentDeadlineInfo.formato29V2RejectionReason"
-                style="margin: 0.35rem 0 0 0; color: #dc2626; font-size: 0.825rem;"
+                style="margin: 0.35rem 0 0 0; color: var(--color-danger-text); font-size: 0.825rem;"
               >
                 <strong>Corrección solicitada (Formato 29v2):</strong> {{ studentDeadlineInfo.formato29V2RejectionReason }}
               </p>
               <p
                 v-if="uploadForm.documentType === 'formato_30' && studentDeadlineInfo.formato30RejectionReason"
-                style="margin: 0.35rem 0 0 0; color: #dc2626; font-size: 0.825rem;"
+                style="margin: 0.35rem 0 0 0; color: var(--color-danger-text); font-size: 0.825rem;"
               >
                 <strong>Corrección solicitada (Formato 30):</strong> {{ studentDeadlineInfo.formato30RejectionReason }}
               </p>
@@ -2369,11 +2373,11 @@ onMounted(() => {
             />
             <div
               v-else-if="uploadPreviewType === 'word'"
-              style="padding: 2rem 1rem; background-color: var(--color-surface-subtle, #f8fafc); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem;"
+              style="padding: 2rem 1rem; background-color: var(--color-bg-light); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem;"
             >
               <span style="font-size: 2.5rem;">📄</span>
-              <strong style="color: var(--color-text, #334155);">Documento de Microsoft Word preparado</strong>
-              <span style="font-size: 0.85rem; color: var(--color-text-muted, #64748b);">{{ uploadForm.file?.name }} ({{ Math.round((uploadForm.file?.size || 0)/1024) }} KB)</span>
+              <strong style="color: var(--color-text-primary);">Documento de Microsoft Word preparado</strong>
+              <span style="font-size: 0.85rem; color: var(--color-gray-600);">{{ uploadForm.file?.name }} ({{ Math.round((uploadForm.file?.size || 0)/1024) }} KB)</span>
             </div>
             <embed
               v-else
@@ -2396,7 +2400,7 @@ onMounted(() => {
               id="submitUploadBtn"
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting || (uploadForm.documentType === 'proyecto_final' && !canUploadProyectoFinal)"
+              :disabled="mutationPending || (isSubmitting || (uploadForm.documentType === 'proyecto_final' && !canUploadProyectoFinal))"
             >
               {{ isSubmitting ? 'Subiendo...' : 'Subir Documento' }}
             </button>
@@ -2445,8 +2449,8 @@ onMounted(() => {
             style="padding: 3rem 2rem; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem;"
           >
             <span style="font-size: 4rem;">📄</span>
-            <h4 style="margin: 0; color: var(--color-text, #1e293b);">{{ previewDoc?.fileName }}</h4>
-            <p style="margin: 0; color: var(--color-text-muted, #64748b); max-width: 480px; font-size: 0.95rem;">
+            <h4 style="margin: 0; color: var(--color-text-primary);">{{ previewDoc?.fileName }}</h4>
+            <p style="margin: 0; color: var(--color-text-muted); max-width: 480px; font-size: 0.95rem;">
               Los documentos de Word (.docx / .doc) se descargan directamente para su lectura y edición en Microsoft Word o LibreOffice.
             </p>
             <button
@@ -2591,10 +2595,10 @@ onMounted(() => {
           <div
             v-if="canAssignAdvisor && currentProject && (statusForm.typeLabel?.includes('Carta de Aceptación') || statusForm.typeLabel?.includes('Aprobación'))"
             class="tecnm-card"
-            style="margin-top: 1rem; padding: 0.75rem 1rem; background: var(--tecnm-bg-light, #f8fafc); border: 1px solid var(--tecnm-border-color, #e2e8f0); border-radius: var(--tecnm-radius-md);"
+            style="margin-top: 1rem; padding: 0.75rem 1rem; background: var(--color-bg-light); border: 1px solid var(--tecnm-border-color); border-radius: var(--tecnm-radius-md);"
           >
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.25rem;">
-              <span style="font-weight: 600; font-size: 0.88rem; color: var(--tecnm-blue-primary, #1b396a);">
+              <span style="font-weight: 600; font-size: 0.88rem; color: var(--tecnm-blue-primary);">
                 Asignación de Asesor Académico
               </span>
               <span v-if="currentProject.advisorName && currentAdvisorLoad !== null" class="tecnm-badge tecnm-badge-info" style="font-size: 0.75rem;">
@@ -2619,7 +2623,7 @@ onMounted(() => {
               <button
                 type="button"
                 class="tecnm-btn tecnm-btn-primary tecnm-btn-sm"
-                :disabled="isAssigningAdvisor || !selectedAdvisorId || Number(selectedAdvisorId) === Number(currentProject.advisorId)"
+                :disabled="mutationPending || (isAssigningAdvisor || !selectedAdvisorId || Number(selectedAdvisorId) === Number(currentProject.advisorId))"
                 @click="handleAssignAdvisorInExpediente"
               >
                 {{ currentProject.advisorName ? 'Cambiar Asesor' : 'Asignar Asesor' }}
@@ -2631,7 +2635,7 @@ onMounted(() => {
               style="margin-top: 0.35rem; font-size: 0.78rem;"
             >
               <span>Carga docente del seleccionado: </span>
-              <strong style="color: var(--tecnm-blue-primary, #1b396a);">
+              <strong style="color: var(--tecnm-blue-primary);">
                 {{ selectedAdvisorCandidate.assignedStudentsCount ?? selectedAdvisorCandidate.assigned_students_count }} alumnos asignados
               </strong>
             </div>
@@ -2651,7 +2655,7 @@ onMounted(() => {
             id="saveStatusBtn"
             type="button"
             class="tecnm-btn tecnm-btn-success"
-            :disabled="isSubmitting"
+            :disabled="mutationPending || (isSubmitting)"
             @click="handleSaveStatus"
           >
             {{ isSubmitting ? 'Guardando...' : 'Guardar Estado' }}
@@ -2659,5 +2663,5 @@ onMounted(() => {
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>

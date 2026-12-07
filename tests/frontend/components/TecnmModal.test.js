@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import TecnmModal from '@/components/common/TecnmModal.vue'
 
 describe('TecnmModal.vue', () => {
@@ -27,10 +27,10 @@ describe('TecnmModal.vue', () => {
       props: { modelValue: false, title: 'Test Modal' },
       attachTo: container,
     })
-    expect(document.body.querySelector('.modal-backdrop')).toBeNull()
+    expect(container.querySelector('dialog[open]')).toBeNull()
   })
 
-  it('renders modal dialog when modelValue is true', () => {
+  it('renders modal dialog when modelValue is true', async () => {
     wrapper = mount(TecnmModal, {
       props: { modelValue: true, title: 'Prueba de Modal' },
       attachTo: container,
@@ -39,10 +39,11 @@ describe('TecnmModal.vue', () => {
       },
     })
 
-    const backdrop = document.body.querySelector('.modal-backdrop')
+    await flushPromises()
+    const backdrop = container.querySelector('dialog[open]')
     expect(backdrop).not.toBeNull()
-    expect(document.body.querySelector('.tecnm-modal-title').textContent).toContain('Prueba de Modal')
-    expect(document.body.querySelector('.modal-test-content').textContent).toBe('Contenido del cuerpo')
+    expect(container.querySelector('.tecnm-modal-title').textContent).toContain('Prueba de Modal')
+    expect(container.querySelector('.modal-test-content').textContent).toBe('Contenido del cuerpo')
   })
 
   it('emits update:modelValue and close when close button is clicked', async () => {
@@ -51,7 +52,8 @@ describe('TecnmModal.vue', () => {
       attachTo: container,
     })
 
-    const closeBtn = document.body.querySelector('.tecnm-modal-close')
+    await flushPromises()
+    const closeBtn = container.querySelector('.tecnm-modal-close')
     expect(closeBtn).not.toBeNull()
     closeBtn.click()
 
@@ -60,13 +62,14 @@ describe('TecnmModal.vue', () => {
     expect(wrapper.emitted('close')).toBeTruthy()
   })
 
-  it('does not show close button when closable is false', () => {
+  it('does not show close button when closable is false', async () => {
     wrapper = mount(TecnmModal, {
       props: { modelValue: true, closable: false },
       attachTo: container,
     })
 
-    const closeBtn = document.body.querySelector('.tecnm-modal-close')
+    await flushPromises()
+    const closeBtn = container.querySelector('.tecnm-modal-close')
     expect(closeBtn).toBeNull()
   })
 
@@ -76,7 +79,8 @@ describe('TecnmModal.vue', () => {
       attachTo: container,
     })
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    container.querySelector('dialog').dispatchEvent(new Event('cancel', { cancelable: true }))
 
     expect(wrapper.emitted('update:modelValue')).toBeTruthy()
     expect(wrapper.emitted('update:modelValue')[0]).toEqual([false])

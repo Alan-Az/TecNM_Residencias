@@ -16,7 +16,7 @@ const authStore = useAuthStore()
 const { dark } = useTheme()
 
 const isPublicRoute = computed(() => route.meta.isPublic === true)
-const showSidebar = computed(() => authStore.isAuthenticated && !isPublicRoute.value)
+const showSidebar = computed(() => mainLayoutConfig.showSidebar && authStore.isAuthenticated && !isPublicRoute.value)
 const sidebarOpen = ref(true)
 const sidebarNavigation = computed(() => buildSidebarNavigation(authStore))
 
@@ -33,7 +33,7 @@ function handleLogout() {
 </script>
 
 <template>
-  <UiShell :show-header="true" :show-sidebar="showSidebar" :sidebar-open="sidebarOpen">
+  <UiShell :show-header="mainLayoutConfig.showHeader" :show-sidebar="showSidebar" :sidebar-open="sidebarOpen">
     <template #header>
       <UiHeader v-bind="mainLayoutConfig.header" :items="[]">
         <button

@@ -1,10 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import SupervisionNoteModal from '@/components/evaluations/SupervisionNoteModal.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
+
+const { guardMutation } = useMutation()
 
 const authStore = useAuthStore()
 
@@ -345,7 +348,7 @@ function closeNoteModal() {
   selectedSessionForNote.value = null
 }
 
-async function handleSubmitNote({ sessionId, notes }) {
+const handleSubmitNote = guardMutation(async ({ sessionId, notes }) => {
   isSubmittingNote.value = true
   try {
     await apiClient.patch(`/v1/evaluations/sessions/${sessionId}/supervision-note`, {
@@ -367,7 +370,7 @@ async function handleSubmitNote({ sessionId, notes }) {
   } finally {
     isSubmittingNote.value = false
   }
-}
+})
 
 const isExportingPdf = ref(false)
 
@@ -615,7 +618,7 @@ onMounted(() => {
     </div>
 
     <!-- 3. Estado de Carga / Error -->
-    <div v-if="isLoading" style="padding: 3rem; text-align: center; color: #64748B;">
+    <div v-if="isLoading" style="padding: 3rem; text-align: center; color: var(--color-text-secondary);">
       <svg class="tecnm-animate-spin" style="animation: spin 1s linear infinite; display: inline-block; margin-bottom: 0.75rem;" xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24">
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -629,13 +632,13 @@ onMounted(() => {
 
     <div v-else-if="filteredAdvisors.length === 0" style="padding: 3.5rem 1.5rem; text-align: center;">
       <div style="max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-        <div style="width: 56px; height: 56px; border-radius: 50%; background: #EBF3FF; color: var(--tecnm-blue-primary, #1B396A); display: flex; align-items: center; justify-content: center;">
+        <div style="width: 56px; height: 56px; border-radius: 50%; background: var(--color-primary-subtle); color: var(--tecnm-blue-primary); display: flex; align-items: center; justify-content: center;">
           <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
           </svg>
         </div>
-        <h4 style="margin: 0; font-weight: 700; color: #1E293B;">No se encontraron docentes</h4>
-        <p style="margin: 0; font-size: 0.875rem; color: #64748B;">
+        <h4 style="margin: 0; font-weight: 700; color: var(--color-text-primary);">No se encontraron docentes</h4>
+        <p style="margin: 0; font-size: 0.875rem; color: var(--color-text-secondary);">
           No hay asesores que coincidan con los filtros aplicados.
         </p>
       </div>
@@ -707,7 +710,7 @@ onMounted(() => {
             <span
               v-else-if="adv.healthStatus === 'irregular'"
               class="tecnm-track-status-pill"
-              style="background-color: #EDE9FE; color: #5B21B6; border: 1px solid #DDD6FE;"
+              style="background-color: var(--color-purple-bg); color: var(--color-purple-text); border: 1px solid var(--color-purple-border);"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 0 0-3.7-3.7 48.678 48.678 0 0 0-7.324 0 4.006 4.006 0 0 0-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3-3-3m-12 3c0 1.232.046 2.453.138 3.662a4.006 4.006 0 0 0 3.7 3.7 48.656 48.656 0 0 0 7.324 0 4.006 4.006 0 0 0 3.7-3.7c.017-.22.032-.441.046-.662M4.5 12l3 3m-3-3-3 3" />
@@ -727,7 +730,7 @@ onMounted(() => {
               :style="{
                 transform: expandedAdvisors.has(adv.advisorId) ? 'rotate(180deg)' : 'rotate(0deg)',
                 transition: 'transform 0.2s ease',
-                color: '#64748B'
+                color: 'var(--color-text-secondary)'
               }"
             >
               <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
@@ -737,7 +740,7 @@ onMounted(() => {
 
         <!-- Cuerpo del Asesor: Lista de Alumnos con su Línea de Tiempo -->
         <div v-show="expandedAdvisors.has(adv.advisorId)" class="tecnm-advisor-body">
-          <div v-if="adv.students.length === 0" style="padding: 1rem; text-align: center; color: #94A3B8; font-size: 0.85rem;">
+          <div v-if="adv.students.length === 0" style="padding: 1rem; text-align: center; color: var(--color-text-muted); font-size: 0.85rem;">
             No tiene residentes con anteproyecto aprobado en curso actualmente.
           </div>
 
@@ -750,11 +753,11 @@ onMounted(() => {
             <div class="tecnm-student-meta">
               <div>
                 <div class="tecnm-student-name" style="display: flex; align-items: center; gap: 0.4rem;">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="color: var(--tecnm-blue-primary, #1B396A); flex-shrink: 0;">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="color: var(--tecnm-blue-primary); flex-shrink: 0;">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342M6.75 15a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 0v-3.675A55.378 55.378 0 0 1 12 8.443m-5.25 6.557c1.398-1.42 3.435-2.25 5.25-2.25" />
                   </svg>
                   <span>{{ st.studentName }}</span>
-                  <span style="font-weight: 400; font-size: 0.8rem; color: #64748B;">
+                  <span style="font-weight: 400; font-size: 0.8rem; color: var(--color-text-secondary);">
                     (Ctrl: {{ st.studentControlNumber }})
                   </span>
                 </div>
@@ -810,7 +813,7 @@ onMounted(() => {
 
             <!-- Línea de Tiempo Horizontal (Timeline Track) -->
             <div class="tecnm-track-container">
-              <div v-if="st.sessions.length === 0" style="padding: 0.6rem 0.75rem; background: #FEF2F2; border: 1px dashed #F87171; border-radius: 4px; color: #991B1B; font-size: 0.8rem; display: flex; align-items: center; gap: 0.5rem;">
+              <div v-if="st.sessions.length === 0" style="padding: 0.6rem 0.75rem; background: var(--color-danger-bg); border: 1px dashed var(--color-danger-border); border-radius: 4px; color: var(--color-danger-text); font-size: 0.8rem; display: flex; align-items: center; gap: 0.5rem;">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
                 </svg>
@@ -917,33 +920,33 @@ onMounted(() => {
         </div>
 
         <div style="padding: 1.25rem;">
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 0.75rem; margin-bottom: 1rem;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; background: var(--color-bg-light); border: 1px solid var(--color-border); border-radius: 6px; padding: 0.75rem; margin-bottom: 1rem;">
             <div>
-              <div style="font-size: 0.7rem; font-weight: 700; color: #64748B; text-transform: uppercase;">Alumno</div>
-              <div style="font-size: 0.85rem; font-weight: 600; color: #1E293B;">{{ activeSessionDetail.studentName }}</div>
-              <div style="font-size: 0.75rem; color: #64748B;">Ctrl: {{ activeSessionDetail.studentControlNumber }}</div>
+              <div style="font-size: 0.7rem; font-weight: 700; color: var(--color-text-secondary); text-transform: uppercase;">Alumno</div>
+              <div style="font-size: 0.85rem; font-weight: 600; color: var(--color-text-primary);">{{ activeSessionDetail.studentName }}</div>
+              <div style="font-size: 0.75rem; color: var(--color-text-secondary);">Ctrl: {{ activeSessionDetail.studentControlNumber }}</div>
             </div>
             <div>
-              <div style="font-size: 0.7rem; font-weight: 700; color: #64748B; text-transform: uppercase;">Asesor Docente</div>
-              <div style="font-size: 0.85rem; font-weight: 600; color: #1E293B;">{{ activeSessionDetail.advisorName }}</div>
-              <div style="font-size: 0.75rem; color: #64748B;">Fecha: {{ formatFullDate(activeSessionDetail.sessionDate) }}</div>
+              <div style="font-size: 0.7rem; font-weight: 700; color: var(--color-text-secondary); text-transform: uppercase;">Asesor Docente</div>
+              <div style="font-size: 0.85rem; font-weight: 600; color: var(--color-text-primary);">{{ activeSessionDetail.advisorName }}</div>
+              <div style="font-size: 0.75rem; color: var(--color-text-secondary);">Fecha: {{ formatFullDate(activeSessionDetail.sessionDate) }}</div>
             </div>
           </div>
 
           <div style="margin-bottom: 1rem;">
-            <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--tecnm-blue-primary, #1B396A); margin-bottom: 0.25rem;">
+            <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--tecnm-blue-primary); margin-bottom: 0.25rem;">
               Temas y Avances Abordados
             </div>
-            <p style="margin: 0; font-size: 0.875rem; color: #1E293B; line-height: 1.5; background: #F1F5F9; padding: 0.75rem; border-radius: 4px;">
+            <p style="margin: 0; font-size: 0.875rem; color: var(--color-text-primary); line-height: 1.5; background: var(--color-gray-100); padding: 0.75rem; border-radius: 4px;">
               {{ activeSessionDetail.topicsCovered }}
             </p>
           </div>
 
           <div v-if="activeSessionDetail.studentAgreements" style="margin-bottom: 1rem;">
-            <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--tecnm-blue-primary, #1B396A); margin-bottom: 0.25rem;">
+            <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--tecnm-blue-primary); margin-bottom: 0.25rem;">
               Acuerdos y Compromisos del Estudiante
             </div>
-            <p style="margin: 0; font-size: 0.85rem; color: #475569; font-style: italic; background: #F8FAFC; padding: 0.75rem; border-radius: 4px;">
+            <p style="margin: 0; font-size: 0.85rem; color: var(--color-gray-600); font-style: italic; background: var(--color-bg-light); padding: 0.75rem; border-radius: 4px;">
               "{{ activeSessionDetail.studentAgreements }}"
             </p>
           </div>
@@ -1002,16 +1005,16 @@ onMounted(() => {
         </div>
 
         <div style="padding: 1.25rem; max-height: 65vh; overflow-y: auto;">
-          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1.25rem;">
-            <div style="font-size: 0.85rem; font-weight: 600; color: #1E293B;">
+          <div style="background: var(--color-bg-light); border: 1px solid var(--color-border); border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1.25rem;">
+            <div style="font-size: 0.85rem; font-weight: 600; color: var(--color-text-primary);">
               Proyecto: {{ activeStudentHistory.student.projectTitle }}
             </div>
-            <div style="font-size: 0.75rem; color: #64748B; margin-top: 0.25rem;">
+            <div style="font-size: 0.75rem; color: var(--color-text-secondary); margin-top: 0.25rem;">
               Asesor responsable: {{ activeStudentHistory.advisor.advisorName }} • Total de sesiones: {{ activeStudentHistory.student.sessions.length }}
             </div>
           </div>
 
-          <div v-if="activeStudentHistory.student.sessions.length === 0" style="padding: 2rem; text-align: center; color: #94A3B8;">
+          <div v-if="activeStudentHistory.student.sessions.length === 0" style="padding: 2rem; text-align: center; color: var(--color-text-muted);">
             No hay sesiones registradas para este alumno.
           </div>
 
@@ -1019,20 +1022,20 @@ onMounted(() => {
             <div
               v-for="s in activeStudentHistory.student.sessions"
               :key="s.id"
-              style="border: 1px solid #E2E8F0; border-radius: 6px; padding: 0.85rem; background: #FFFFFF;"
+              style="border: 1px solid var(--color-border); border-radius: 6px; padding: 0.85rem; background: var(--color-surface-white);"
             >
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; border-bottom: 1px solid #F1F5F9; padding-bottom: 0.35rem;">
-                <span style="font-weight: 700; color: var(--tecnm-blue-primary, #1B396A); font-size: 0.85rem;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; border-bottom: 1px solid var(--color-gray-100); padding-bottom: 0.35rem;">
+                <span style="font-weight: 700; color: var(--tecnm-blue-primary); font-size: 0.85rem;">
                   Sesión #{{ s.sessionNumber }} — {{ formatFullDate(s.sessionDate) }}
                 </span>
                 <span v-if="s.hasSupervisionNote" class="tecnm-badge tecnm-badge-rejected" style="font-size: 0.7rem;">
                   Con Nota de Jefatura
                 </span>
               </div>
-              <div style="font-size: 0.85rem; color: #1E293B; margin-bottom: 0.5rem;">
+              <div style="font-size: 0.85rem; color: var(--color-text-primary); margin-bottom: 0.5rem;">
                 <strong>Temas:</strong> {{ s.topicsCovered }}
               </div>
-              <div v-if="s.studentAgreements" style="font-size: 0.8rem; color: #64748B; font-style: italic;">
+              <div v-if="s.studentAgreements" style="font-size: 0.8rem; color: var(--color-text-secondary); font-style: italic;">
                 <strong>Compromisos:</strong> "{{ s.studentAgreements }}"
               </div>
               <div v-if="s.supervisionNotes" class="tecnm-timeline-review-alert" style="margin-top: 0.5rem;">

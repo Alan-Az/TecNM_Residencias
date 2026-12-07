@@ -18,59 +18,32 @@ Cliente web institucional desarrollado como Single Page Application (SPA) modern
 ## 📂 Estructura de Directorios
 
 ```text
-RTecNM_V2_Frontend/
-├── Dockerfile                    # Construcción multi-stage de la SPA en Nginx (producción)
-├── nginx.conf                    # Configuración Nginx (Reverse Proxy /api/* y SPA fallback)
-├── src/
-│   ├── assets/
-│   │   ├── css/
-│   │   │   └── main.css          # Tokens y clases de utilidad del Design System TecNM
-│   │   └── tecnm-isologo.svg     # Isologotipo oficial TecNM
-├── components/
-│   ├── common/
-│   │   ├── AuditModal.vue        # Modal de auditoría institucional (10 campos)
-│   │   ├── ConfirmModal.vue      # Cuadros de diálogo de confirmación reactivos
-│   │   ├── TecnmAutocomplete.vue # Buscador asistido asíncrono para entidades
-│   │   ├── TecnmBadge.vue        # Badges semánticos institucionalizados
-│   │   └── TecnmPagination.vue   # Componente oficial de paginación
-│   ├── layout/
-│   │   ├── TecnmHeader.vue       # Barra superior, datos del usuario y cierre de sesión
-│   │   ├── TecnmNavbar.vue       # Barra de navegación principal filtrada por rol
-│   │   └── TecnmFooter.vue       # Pie de página institucional
-│   └── search/
-│       └── GlobalSearchModal.vue # Modal universal de búsqueda multitabla (Ctrl + K)
-├── composables/
-│   ├── useAudit.js               # Hook para apertura e inspección de auditoría
-│   ├── useConfirm.js             # Hook para diálogos interactivos de confirmación
-│   └── useGlobalSearch.js        # Hook para control y apertura del buscador global
-├── router/
-│   └── index.js                  # Definición de rutas, metadatos y Navigation Guards
-├── services/
-│   └── api.js                    # Instancia Axios con interceptores JWT y base URL
-├── stores/
-│   └── auth.js                   # Store Pinia: estado de autenticación, JWT y roles
-└── views/                        # Vistas funcionales por módulo institucional
-    ├── activities/ScheduleView.vue           # Cronograma interactivo (26 semanas)
-    ├── admin/ReportsView.vue                 # Reportes y emisión de libranzas
-    ├── admin/RolesView.vue                   # Gestión de roles y permisos RBAC
-    ├── admin/SystemSettingsView.vue          # Configuración institucional del sistema
-    ├── advisors/AdvisorsView.vue             # Directorio de asesores académicos
-    ├── advisors/AdvisorAssignmentView.vue    # Asignación y carga de asesores
-    ├── auth/LoginView.vue                    # Inicio de sesión institucional
-    ├── companies/CompaniesView.vue           # Directorio de empresas receptoras
-    ├── dashboard/DashboardView.vue           # Panel de control y KPIs por rol
-    ├── documents/DocumentsView.vue           # Expediente digital y visor de PDFs
-    ├── evaluations/AdvisorySessionsView.vue  # Bitácora de sesiones de asesoría
-    ├── evaluations/GradingView.vue           # Evaluación y calificaciones parciales/final
-    ├── projects/ProposalView.vue             # Solicitud de anteproyectos
-    ├── projects/ReviewView.vue               # Dictamen de división académica
-    ├── students/StudentProfileView.vue       # Perfil y expediente del estudiante
-    └── students/StudentsView.vue             # Directorio de alumnos
+frontend/
+├── public/                        # Recursos estáticos
+├── scripts/check-layout.mjs        # Comprueba las opciones del layout
+└── src/
+    ├── main.ts                    # Punto de entrada de Vue
+    ├── app/
+    │   ├── layouts/               # Layout persistente y configuración de navegación
+    │   └── router/index.ts         # Agrega rutas y aplica controles de acceso
+    ├── modules/<feature>/
+    │   ├── index.ts               # API pública del módulo
+    │   ├── routes.ts              # Rutas con carga diferida
+    │   └── views/                 # Vistas del módulo
+    ├── shared/
+    │   ├── api/                   # Cliente Axios e interceptores
+    │   ├── components/            # Componentes del sistema de diseño
+    │   └── styles/                # Tokens semánticos de ambos temas
+    ├── components/                # Componentes institucionales existentes
+    ├── composables/               # Confirmación, auditoría y búsqueda global
+    └── stores/auth.ts             # Sesión y autorización
 ```
 
 ---
 
 ## 🚀 Inicio en Desarrollo
+
+Node.js 20.19+ o 22.12+ es necesario para Vite. Para verificar el inicio de sesión con LoginControl, usa el stack HTTPS descrito en el [README raíz](../README.md).
 
 ### 1. Instalar Dependencias
 

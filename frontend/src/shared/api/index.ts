@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { type AxiosError } from 'axios'
 
 export const apiClient = axios.create({
   baseURL: '/api',
@@ -12,12 +12,12 @@ apiClient.interceptors.request.use(
   (config) => {
     const token = sessionStorage.getItem('authToken')
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`
-    } else if (config.headers?.Authorization) {
-      delete config.headers.Authorization
+      config.headers.set('Authorization', `Bearer ${token}`)
+    } else {
+      config.headers.delete('Authorization')
     }
-    if (config.data instanceof FormData && config.headers) {
-      delete config.headers['Content-Type']
+    if (config.data instanceof FormData) {
+      config.headers.delete('Content-Type')
     }
     return config
   },
@@ -47,7 +47,7 @@ export default apiClient
  * Procesa errores de subida de archivo para dar una razón clara, minimalista
  * y sin revelar rutas, trazas ni datos sensibles del servidor.
  */
-export function getUploadErrorMessage(err, defaultAction = 'subir el archivo') {
+export function getUploadErrorMessage(err: AxiosError<{ message?: unknown; title?: unknown }> | null | undefined, defaultAction = 'subir el archivo') {
   if (!err) return `No se pudo ${defaultAction}: error desconocido.`
   const status = err.response?.status
   if (status === 413) {
@@ -81,7 +81,7 @@ export function getUploadErrorMessage(err, defaultAction = 'subir el archivo') {
     }
     return `No se pudo ${defaultAction}: los datos o el formato del archivo no son válidos.`
   }
-  if (status >= 500) {
+  if (status !== undefined && status >= 500) {
     return `No se pudo ${defaultAction}: servicio temporalmente no disponible. Intente más tarde.`
   }
   if (!err.response && (err.code === 'ECONNABORTED' || err.message?.toLowerCase().includes('network'))) {

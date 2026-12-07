@@ -1,11 +1,13 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
@@ -13,6 +15,8 @@ import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
 import { useTableSort } from '@/composables/useTableSort'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
@@ -194,7 +198,7 @@ function openDisapproveDialog() {
   isDisapproveModalOpen.value = true
 }
 
-async function handleConfirmDisapprove() {
+const handleConfirmDisapprove = guardMutation(async () => {
   if (!selectedProject.value) return
   if (!disapproveComments.value.trim()) {
     showAlert('Debe ingresar las observaciones o motivo de la desaprobación.', 'warning')
@@ -217,7 +221,7 @@ async function handleConfirmDisapprove() {
   } finally {
     isDisapproving.value = false
   }
-}
+})
 
 const filteredCareers = computed(() => {
   if (authStore.isCoordinator && authStore.userCareerIds.length > 0) {
@@ -533,7 +537,7 @@ async function downloadAccreditationDoc() {
   await downloadDoc(accreditationDoc.value, 'Constancia_Acreditacion.pdf')
 }
 
-async function handleValidateAccreditation(approved, denied = false) {
+const handleValidateAccreditation = guardMutation(async (approved, denied = false) => {
   if (!selectedProject.value) return
 
   if (!approved && !reviewComments.value.trim()) {
@@ -605,9 +609,9 @@ async function handleValidateAccreditation(approved, denied = false) {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleAssignAdvisor() {
+const handleAssignAdvisor = guardMutation(async () => {
   if (!selectedProject.value || !selectedAdvisorId.value) return
   isSubmitting.value = true
   try {
@@ -643,9 +647,9 @@ async function handleAssignAdvisor() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleApprove() {
+const handleApprove = guardMutation(async () => {
   if (!selectedProject.value) return
 
   if (!hasAcceptanceOrAccreditationLetter.value) {
@@ -685,9 +689,9 @@ async function handleApprove() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleReject() {
+const handleReject = guardMutation(async () => {
   if (!selectedProject.value) return
 
   if (!reviewComments.value.trim()) {
@@ -717,9 +721,9 @@ async function handleReject() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function handleSoftDelete() {
+const handleSoftDelete = guardMutation(async () => {
   if (!selectedProject.value) return
 
   const confirmed = await confirm({
@@ -741,7 +745,7 @@ async function handleSoftDelete() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
 async function downloadProjectPdf(project) {
   if (!project) return
@@ -807,7 +811,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificaciones -->
     <div
       v-if="alertMessage"
@@ -930,7 +934,7 @@ onMounted(() => {
       </TecnmTableToolbar>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Anteproyectos" class="tecnm-table-responsive">
           <table id="projectsTable" class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -1018,7 +1022,7 @@ onMounted(() => {
                 v-else
                 :key="p.id"
               >
-                <td style="text-align: center; font-weight: 600; color: var(--tecnm-gray-700, #4b5563);">
+                <td style="text-align: center; font-weight: 600; color: var(--color-gray-700);">
                   {{ p.alphabeticalIndex != null ? p.alphabeticalIndex : '—' }}
                 </td>
                 <td>
@@ -1026,14 +1030,14 @@ onMounted(() => {
                   <span
                     v-if="isAccreditation(p)"
                     class="tecnm-badge"
-                    style="margin-left: 0.5rem; font-size: 0.72rem; background-color: var(--tecnm-gold-accent, #C5A059); color: #fff;"
+                    style="margin-left: 0.5rem; font-size: 0.72rem; background-color: var(--tecnm-gold-accent); color: var(--color-white);"
                   >
                     {{ getAccreditationBadgeLabel(p) }}
                   </span>
                 </td>
                 <td>
                   <div>{{ p.studentName || '—' }}</div>
-                  <small v-if="p.careerId || p.career" style="color: var(--tecnm-blue-primary, #1b396a); font-size: 0.75rem;">
+                  <small v-if="p.careerId || p.career" style="color: var(--tecnm-blue-primary); font-size: 0.75rem;">
                     {{ CAREERS[p.careerId] || p.career }}
                   </small>
                   <span
@@ -1047,11 +1051,11 @@ onMounted(() => {
                 </td>
                 <td>
                   <div v-if="p.advisorName && p.advisorName.trim()">
-                    <strong style="color: var(--tecnm-blue-primary, #1b396a);">{{ p.advisorName }}</strong>
+                    <strong style="color: var(--tecnm-blue-primary);">{{ p.advisorName }}</strong>
                     <div>
                       <span
                         class="tecnm-badge"
-                        style="font-size: 0.72rem; margin-top: 2px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;"
+                        style="font-size: 0.72rem; margin-top: 2px; background: var(--color-info-badge); color: var(--color-info-text); border: 1px solid var(--color-info-border);"
                       >
                         {{ Math.max(1, p.advisorAssignedStudentsCount || 0) }} alumno(s) asignado(s)
                       </span>
@@ -1104,7 +1108,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginación -->
         <TecnmPagination
@@ -1214,7 +1218,7 @@ onMounted(() => {
                   <button
                     type="button"
                     class="tecnm-btn tecnm-btn-primary tecnm-btn-sm"
-                    :disabled="isSubmitting || !selectedAdvisorId || Number(selectedAdvisorId) === Number(selectedProject.advisorId)"
+                    :disabled="mutationPending || (isSubmitting || !selectedAdvisorId || Number(selectedAdvisorId) === Number(selectedProject.advisorId))"
                     @click="handleAssignAdvisor"
                   >
                     {{ selectedProject.advisorName ? 'Cambiar Asesor' : 'Asignar Asesor' }}
@@ -1226,7 +1230,7 @@ onMounted(() => {
                   style="margin-top: 0.35rem; font-size: 0.8rem;"
                 >
                   <span>Carga docente del seleccionado: </span>
-                  <strong style="color: var(--tecnm-blue-primary, #1b396a);">
+                  <strong style="color: var(--tecnm-blue-primary);">
                     {{ selectedAdvisorCandidate.assignedStudentsCount ?? selectedAdvisorCandidate.assigned_students_count }} alumnos asignados
                   </strong>
                 </div>
@@ -1249,8 +1253,8 @@ onMounted(() => {
             </div>
 
             <!-- Card de Constancia / Diplomas Adjuntos -->
-            <div class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color, #e2e8f0);">
-              <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #f8fafc); padding: 0.75rem 1rem;">
+            <div class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color);">
+              <div class="tecnm-card-header" style="background: var(--color-bg-light); padding: 0.75rem 1rem;">
                 <h4 class="tecnm-card-title" style="font-size: 0.95rem; margin: 0;">
                   Diploma(s) / Constancia Oficial de InnovaTecNM
                 </h4>
@@ -1262,10 +1266,10 @@ onMounted(() => {
                     :key="doc.id || idx"
                     class="tecnm-d-flex tecnm-justify-between tecnm-align-center"
                     style="gap: 1rem; flex-wrap: wrap; padding-bottom: 0.75rem;"
-                    :style="idx < accreditationDocs.length - 1 ? 'border-bottom: 1px solid var(--tecnm-border-color, #f1f5f9);' : ''"
+                    :style="idx < accreditationDocs.length - 1 ? 'border-bottom: 1px solid var(--tecnm-border-color);' : ''"
                   >
                     <div>
-                      <div style="font-weight: 600; color: var(--tecnm-blue-primary, #1b396a);">
+                      <div style="font-weight: 600; color: var(--tecnm-blue-primary);">
                         {{ doc.fileName }}
                       </div>
                       <div class="tecnm-text-sub" style="font-size: 0.8rem;">
@@ -1300,7 +1304,7 @@ onMounted(() => {
                 <!-- Visor Embebido Inline en la Misma Tarjeta -->
                 <div
                   v-if="isAccreditationInlineVisible"
-                  style="margin-top: 1rem; border-top: 1px dashed var(--tecnm-border-color, #e2e8f0); padding-top: 1rem;"
+                  style="margin-top: 1rem; border-top: 1px dashed var(--tecnm-border-color); padding-top: 1rem;"
                 >
                   <div v-if="inlineAccreditationLoading" class="tecnm-d-flex tecnm-align-center tecnm-justify-center" style="padding: 2.5rem; gap: 0.75rem; color: var(--tecnm-blue-primary);">
                     <div class="tecnm-spinner"></div>
@@ -1313,13 +1317,13 @@ onMounted(() => {
 
                   <div
                     v-else-if="inlineAccreditationUrl"
-                    style="border: 1px solid var(--tecnm-border-color, #cbd5e1); border-radius: var(--tecnm-radius-md, 6px); overflow: hidden; background: #525659;"
+                    style="border: 1px solid var(--tecnm-border-color); border-radius: var(--tecnm-radius-md, 6px); overflow: hidden; background: var(--color-preview-bg);"
                   >
                     <img
                       v-if="accreditationDocs.find(d => d.id === activeAccreditationDocId)?.fileName?.toLowerCase().endsWith('.png') || accreditationDocs.find(d => d.id === activeAccreditationDocId)?.fileName?.toLowerCase().endsWith('.jpg') || accreditationDocs.find(d => d.id === activeAccreditationDocId)?.fileName?.toLowerCase().endsWith('.jpeg')"
                       :src="inlineAccreditationUrl"
                       alt="Diploma Oficial"
-                      style="max-width: 100%; max-height: 600px; display: block; margin: 0 auto; object-fit: contain; background: #ffffff;"
+                      style="max-width: 100%; max-height: 600px; display: block; margin: 0 auto; object-fit: contain; background: var(--color-surface-white);"
                     />
                     <iframe
                       v-else
@@ -1336,8 +1340,8 @@ onMounted(() => {
           <!-- SECCIÓN ANTEPROYECTO TRADICIONAL -->
           <template v-else>
             <!-- Card de Documento Requerido para Dictamen (Carta de Aceptación / Aprobación de la Empresa Receptora) -->
-            <div class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color, #e2e8f0);">
-              <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #f8fafc); padding: 0.75rem 1rem;">
+            <div class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color);">
+              <div class="tecnm-card-header" style="background: var(--color-bg-light); padding: 0.75rem 1rem;">
                 <h4 class="tecnm-card-title" style="font-size: 0.95rem; margin: 0;">
                   {{ !cartaAceptacionDoc && accreditationDocs.length > 0 ? 'Diploma(s) / Constancia de InnovaTecNM' : 'Carta de Aceptación / Aprobación de la Empresa Receptora' }}
                 </h4>
@@ -1350,10 +1354,10 @@ onMounted(() => {
                     :key="doc.id || idx"
                     class="tecnm-d-flex tecnm-justify-between tecnm-align-center"
                     style="gap: 1rem; flex-wrap: wrap; padding-bottom: 0.75rem;"
-                    :style="idx < accreditationDocs.length - 1 ? 'border-bottom: 1px solid var(--tecnm-border-color, #f1f5f9);' : ''"
+                    :style="idx < accreditationDocs.length - 1 ? 'border-bottom: 1px solid var(--tecnm-border-color);' : ''"
                   >
                     <div>
-                      <div style="font-weight: 600; color: var(--tecnm-blue-primary, #1b396a);">
+                      <div style="font-weight: 600; color: var(--tecnm-blue-primary);">
                         {{ doc.fileName }}
                       </div>
                       <div class="tecnm-text-sub" style="font-size: 0.8rem;">
@@ -1384,7 +1388,7 @@ onMounted(() => {
                   <!-- Visor Embebido Inline para Diploma en Sección Tradicional -->
                   <div
                     v-if="isAccreditationInlineVisible"
-                    style="margin-top: 1rem; border-top: 1px dashed var(--tecnm-border-color, #e2e8f0); padding-top: 1rem;"
+                    style="margin-top: 1rem; border-top: 1px dashed var(--tecnm-border-color); padding-top: 1rem;"
                   >
                     <div v-if="inlineAccreditationLoading" class="tecnm-d-flex tecnm-align-center tecnm-justify-center" style="padding: 2.5rem; gap: 0.75rem; color: var(--tecnm-blue-primary);">
                       <div class="tecnm-spinner"></div>
@@ -1395,13 +1399,13 @@ onMounted(() => {
                     </div>
                     <div
                       v-else-if="inlineAccreditationUrl"
-                      style="border: 1px solid var(--tecnm-border-color, #cbd5e1); border-radius: var(--tecnm-radius-md, 6px); overflow: hidden; background: #525659;"
+                      style="border: 1px solid var(--tecnm-border-color); border-radius: var(--tecnm-radius-md, 6px); overflow: hidden; background: var(--color-preview-bg);"
                     >
                       <img
                         v-if="accreditationDocs.find(d => d.id === activeAccreditationDocId)?.fileName?.toLowerCase().endsWith('.png') || accreditationDocs.find(d => d.id === activeAccreditationDocId)?.fileName?.toLowerCase().endsWith('.jpg') || accreditationDocs.find(d => d.id === activeAccreditationDocId)?.fileName?.toLowerCase().endsWith('.jpeg')"
                         :src="inlineAccreditationUrl"
                         alt="Diploma Oficial"
-                        style="max-width: 100%; max-height: 600px; display: block; margin: 0 auto; object-fit: contain; background: #ffffff;"
+                        style="max-width: 100%; max-height: 600px; display: block; margin: 0 auto; object-fit: contain; background: var(--color-surface-white);"
                       />
                       <iframe
                         v-else
@@ -1416,7 +1420,7 @@ onMounted(() => {
                 <!-- Caso Estándar: Carta de Aceptación -->
                 <div v-else class="tecnm-d-flex tecnm-justify-between tecnm-align-center" style="gap: 1rem; flex-wrap: wrap;">
                   <div>
-                    <div style="font-weight: 600; color: var(--tecnm-blue-primary, #1b396a);">
+                    <div style="font-weight: 600; color: var(--tecnm-blue-primary);">
                       Carta de Aceptación Oficial de la Empresa
                     </div>
                     <div v-if="cartaAceptacionDoc" class="tecnm-text-sub" style="font-size: 0.8rem;">
@@ -1463,7 +1467,7 @@ onMounted(() => {
                 <!-- Visor Embebido Inline para Carta de Aceptación -->
                 <div
                   v-if="isCartaInlineVisible && cartaAceptacionDoc"
-                  style="margin-top: 1rem; border-top: 1px dashed var(--tecnm-border-color, #e2e8f0); padding-top: 1rem;"
+                  style="margin-top: 1rem; border-top: 1px dashed var(--tecnm-border-color); padding-top: 1rem;"
                 >
                   <div v-if="inlineCartaLoading" class="tecnm-d-flex tecnm-align-center tecnm-justify-center" style="padding: 2.5rem; gap: 0.75rem; color: var(--tecnm-blue-primary);">
                     <div class="tecnm-spinner"></div>
@@ -1476,13 +1480,13 @@ onMounted(() => {
 
                   <div
                     v-else-if="inlineCartaUrl"
-                    style="border: 1px solid var(--tecnm-border-color, #cbd5e1); border-radius: var(--tecnm-radius-md, 6px); overflow: hidden; background: #525659;"
+                    style="border: 1px solid var(--tecnm-border-color); border-radius: var(--tecnm-radius-md, 6px); overflow: hidden; background: var(--color-preview-bg);"
                   >
                     <img
                       v-if="cartaAceptacionDoc?.fileName?.toLowerCase().endsWith('.png') || cartaAceptacionDoc?.fileName?.toLowerCase().endsWith('.jpg') || cartaAceptacionDoc?.fileName?.toLowerCase().endsWith('.jpeg')"
                       :src="inlineCartaUrl"
                       alt="Carta de Aceptación Oficial"
-                      style="max-width: 100%; max-height: 600px; display: block; margin: 0 auto; object-fit: contain; background: #ffffff;"
+                      style="max-width: 100%; max-height: 600px; display: block; margin: 0 auto; object-fit: contain; background: var(--color-surface-white);"
                     />
                     <iframe
                       v-else
@@ -1535,7 +1539,7 @@ onMounted(() => {
 
             <div v-if="selectedProject.reviewComments" class="tecnm-form-group">
               <h4 class="tecnm-field-label">Observaciones Registradas en el Dictamen</h4>
-              <p class="tecnm-field-value tecnm-field-value-box" style="background-color: var(--tecnm-bg-light, #f8fafc);">
+              <p class="tecnm-field-value tecnm-field-value-box" style="background-color: var(--color-bg-light);">
                 {{ selectedProject.reviewComments }}
               </p>
             </div>
@@ -1549,7 +1553,7 @@ onMounted(() => {
 
             <div v-if="selectedProject.reviewComments" class="tecnm-form-group">
               <h4 class="tecnm-field-label">Observaciones y Correcciones Requeridas Enviadas</h4>
-              <p class="tecnm-field-value tecnm-field-value-box" style="border-left: 4px solid var(--tecnm-warning, #d97706); background-color: #fffbeb;">
+              <p class="tecnm-field-value tecnm-field-value-box" style="border-left: 4px solid var(--tecnm-warning); background-color: var(--color-warning-bg);">
                 {{ selectedProject.reviewComments }}
               </p>
             </div>
@@ -1600,7 +1604,7 @@ onMounted(() => {
             id="modalSoftDeleteBtn"
             type="button"
             class="tecnm-btn tecnm-btn-danger"
-            :disabled="isSubmitting"
+            :disabled="mutationPending || (isSubmitting)"
             @click="handleSoftDelete"
           >
             Eliminar
@@ -1633,7 +1637,7 @@ onMounted(() => {
             <button
               type="button"
               class="tecnm-btn tecnm-btn-danger"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
               @click="handleValidateAccreditation(false, true)"
             >
               Denegar Acreditación
@@ -1641,7 +1645,7 @@ onMounted(() => {
             <button
               type="button"
               class="tecnm-btn tecnm-btn-warning"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
               @click="handleValidateAccreditation(false, false)"
             >
               Regresar con Observaciones
@@ -1649,7 +1653,7 @@ onMounted(() => {
             <button
               type="button"
               class="tecnm-btn tecnm-btn-success"
-              :disabled="isSubmitting || !hasAcceptanceOrAccreditationLetter"
+              :disabled="mutationPending || (isSubmitting || !hasAcceptanceOrAccreditationLetter)"
               :title="!hasAcceptanceOrAccreditationLetter ? 'Requiere Constancia de InnovaTecNM para ser aprobado' : 'Validar y Aprobar Anteproyecto'"
               @click="handleValidateAccreditation(true, false)"
             >
@@ -1663,7 +1667,7 @@ onMounted(() => {
               id="rejectBtn"
               type="button"
               class="tecnm-btn tecnm-btn-warning"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
               @click="handleReject"
             >
               Solicitar Correcciones
@@ -1672,7 +1676,7 @@ onMounted(() => {
               id="approveBtn"
               type="button"
               class="tecnm-btn tecnm-btn-success"
-              :disabled="isSubmitting || !hasAcceptanceOrAccreditationLetter"
+              :disabled="mutationPending || (isSubmitting || !hasAcceptanceOrAccreditationLetter)"
               :title="!hasAcceptanceOrAccreditationLetter ? 'Requiere Carta de Aceptación para ser aprobado' : 'Dictaminar Aprobado'"
               @click="handleApprove"
             >
@@ -1766,7 +1770,7 @@ onMounted(() => {
           <button
             type="button"
             class="tecnm-btn tecnm-btn-warning"
-            :disabled="isDisapproving || !disapproveComments.trim()"
+            :disabled="mutationPending || (isDisapproving || !disapproveComments.trim())"
             @click="handleConfirmDisapprove"
           >
             {{ isDisapproving ? 'Procesando...' : 'Confirmar Desaprobación' }}
@@ -1838,7 +1842,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>

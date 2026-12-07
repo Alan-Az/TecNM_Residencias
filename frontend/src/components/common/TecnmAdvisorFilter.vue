@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 
 const props = defineProps({
   modelValue: {
@@ -336,7 +336,7 @@ onUnmounted(() => {
   white-space: nowrap;
   font-size: 0.85rem;
   font-weight: 500;
-  color: var(--text-color, #1e293b);
+  color: var(--text-color, var(--color-text-primary));
 }
 
 .tecnm-advisor-filter-box {
@@ -355,7 +355,7 @@ onUnmounted(() => {
 .tecnm-advisor-filter-icon {
   position: absolute;
   left: 0.65rem;
-  color: #94a3b8;
+  color: var(--color-text-muted);
   pointer-events: none;
   z-index: 2;
 }
@@ -365,22 +365,22 @@ onUnmounted(() => {
   height: 38px;
   padding: 0.375rem 1.8rem 0.375rem 2rem;
   font-size: 0.85rem;
-  color: var(--text-color, #1e293b);
-  background-color: var(--input-bg, #ffffff);
-  border: 1px solid var(--border-color, #cbd5e1);
+  color: var(--text-color, var(--color-text-primary));
+  background-color: var(--input-bg, var(--color-surface-white));
+  border: 1px solid var(--border-color, var(--color-border-medium));
   border-radius: 6px;
   outline: none;
   transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
 .tecnm-advisor-filter-input:focus {
-  border-color: var(--primary-color, #1b396a);
+  border-color: var(--primary-color, var(--color-primary));
   box-shadow: 0 0 0 3px rgba(27, 57, 106, 0.15);
 }
 
 .tecnm-advisor-filter-box.is-selected .tecnm-advisor-filter-input {
-  border-color: var(--primary-color, #1b396a);
-  background-color: #f8fafc;
+  border-color: var(--primary-color, var(--color-primary));
+  background-color: var(--color-bg-light);
   font-weight: 500;
 }
 
@@ -395,7 +395,7 @@ onUnmounted(() => {
   padding: 0;
   font-size: 1rem;
   line-height: 1;
-  color: #94a3b8;
+  color: var(--color-text-muted);
   background: transparent;
   border: none;
   border-radius: 50%;
@@ -405,8 +405,8 @@ onUnmounted(() => {
 }
 
 .tecnm-advisor-filter-clear:hover {
-  color: #ef4444;
-  background-color: #fee2e2;
+  color: var(--color-danger-text);
+  background-color: var(--color-danger-badge);
 }
 
 .tecnm-advisor-filter-dropdown {
@@ -417,8 +417,8 @@ onUnmounted(() => {
   min-width: 260px;
   max-height: 250px;
   overflow-y: auto;
-  background-color: #ffffff;
-  border: 1px solid #cbd5e1;
+  background-color: var(--color-surface-white);
+  border: 1px solid var(--color-border-medium);
   border-radius: 6px;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
   z-index: 1050;
@@ -427,7 +427,7 @@ onUnmounted(() => {
 .tecnm-advisor-filter-state {
   padding: 0.75rem;
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
   text-align: center;
 }
 
@@ -442,9 +442,9 @@ onUnmounted(() => {
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   font-size: 0.85rem;
-  color: #334155;
+  color: var(--color-gray-700);
   cursor: pointer;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--color-gray-100);
   transition: background-color 0.15s;
 }
 
@@ -454,25 +454,25 @@ onUnmounted(() => {
 
 .tecnm-advisor-filter-item:hover,
 .tecnm-advisor-filter-item.is-highlighted {
-  background-color: #f1f5f9;
-  color: var(--primary-color, #1b396a);
+  background-color: var(--color-gray-100);
+  color: var(--primary-color, var(--color-primary-text));
 }
 
 .tecnm-advisor-filter-item.is-active {
-  background-color: #e0e7ff;
-  color: #1e3a8a;
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary-text);
   font-weight: 600;
 }
 
 .tecnm-advisor-filter-item.is-all {
   font-style: italic;
-  color: #64748b;
-  background-color: #f8fafc;
+  color: var(--color-text-secondary);
+  background-color: var(--color-bg-light);
 }
 
 .tecnm-advisor-filter-item.is-all:hover {
-  background-color: #e2e8f0;
-  color: #1e293b;
+  background-color: var(--color-border);
+  color: var(--color-text-primary);
 }
 
 .tecnm-advisor-filter-name {
@@ -484,8 +484,8 @@ onUnmounted(() => {
 
 .tecnm-advisor-filter-count {
   font-size: 0.72rem;
-  color: #64748b;
-  background: #f1f5f9;
+  color: var(--color-text-secondary);
+  background: var(--color-gray-100);
   padding: 0.1rem 0.4rem;
   border-radius: 4px;
   white-space: nowrap;

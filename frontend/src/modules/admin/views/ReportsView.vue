@@ -1,4 +1,6 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
@@ -8,7 +10,9 @@ import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
 import { useTableSort } from '@/composables/useTableSort'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
@@ -178,7 +182,7 @@ async function handleExportPdf() {
   }
 }
 
-async function handleIssueReleaseLetter(p) {
+const handleIssueReleaseLetter = guardMutation(async (p) => {
   const confirmed = await confirm({
     title: 'Emitir Carta de Liberación',
     message: `¿Desea emitir oficialmente la Carta de Liberación (Libranza) para el estudiante ${p.studentName} (${p.title})?`,
@@ -197,7 +201,7 @@ async function handleIssueReleaseLetter(p) {
     const msg = err.response?.data?.message || 'No se pudo emitir la carta de liberación.'
     showAlert(msg, 'danger')
   }
-}
+})
 
 function handleExportMetrics() {
   showAlert('Generando reporte consolidado en formato PDF/Excel...', 'info')
@@ -215,7 +219,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificación Flotante Superior Derecha -->
     <div
       v-if="alertMessage"
@@ -352,7 +356,7 @@ onMounted(async () => {
       </TecnmTableToolbar>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Registros administrativos" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -440,7 +444,7 @@ onMounted(async () => {
                       type="button"
                       class="tecnm-btn tecnm-btn-sm"
                       :class="p.isEligible ? 'tecnm-btn-success' : 'tecnm-btn-secondary'"
-                      :disabled="!p.isEligible || authStore.isReadOnly"
+                      :disabled="mutationPending || (!p.isEligible || authStore.isReadOnly)"
                       @click="handleIssueReleaseLetter(p)"
                     >
                       Emitir Carta de Liberación / Libranza
@@ -450,7 +454,7 @@ onMounted(async () => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <TecnmPagination
           v-if="totalPages > 1"
@@ -462,5 +466,5 @@ onMounted(async () => {
         />
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>

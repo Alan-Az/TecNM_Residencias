@@ -1,4 +1,18 @@
-import apiClient from '@/services/api'
+import apiClient from './index'
+
+interface GlobalSearchInput {
+  sourceKey: string
+  searchText?: string | null
+  searchColumn?: string
+  pageNumber?: number
+  pageSize?: number
+  statusFilter?: string
+}
+
+interface SearchResponse {
+  rows?: { id?: string | number; Id?: string | number; ID?: string | number }[]
+  pagination?: { totalCount?: number }
+}
 
 /**
  * Ejecuta una búsqueda de tabla obligatoriamente a través del módulo de Búsquedas Global
@@ -11,8 +25,8 @@ export async function searchViaGlobalModule({
   pageNumber = 1,
   pageSize = 50,
   statusFilter = 'all',
-}) {
-  const res = await apiClient.post('/v1/searches/filter-paged', {
+}: GlobalSearchInput) {
+  const res = await apiClient.post<SearchResponse>('/v1/searches/filter-paged', {
     sourceKey,
     searchColumn,
     searchText: String(searchText || '').trim(),
@@ -39,7 +53,7 @@ export async function searchViaGlobalModule({
  * Devuelve un Set de IDs coincidentes desde el módulo global cuando hay término de búsqueda,
  * o `null` cuando el buscador está vacío.
  */
-export async function resolveGlobalSearchIds(sourceKey, searchText, statusFilter = 'all') {
+export async function resolveGlobalSearchIds(sourceKey: string, searchText?: string | null, statusFilter = 'all') {
   const trimmed = String(searchText || '').trim()
   if (!trimmed) return null
   const { matchedIds } = await searchViaGlobalModule({

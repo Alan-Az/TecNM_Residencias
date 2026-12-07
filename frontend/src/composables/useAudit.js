@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 
 const isVisible = ref(false)
 const auditTitle = ref('Auditoría del Registro')

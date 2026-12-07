@@ -1,15 +1,19 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
+import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAudit } from '@/composables/useAudit'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/services/api'
+import apiClient from '@/shared/api'
 import TecnmPagination from '@/components/common/TecnmPagination.vue'
 import TecnmBadge from '@/components/common/TecnmBadge.vue'
 import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
 import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
@@ -454,7 +458,7 @@ async function downloadAccreditationDoc() {
   await downloadDoc(accreditationDoc.value, 'Constancia_InnovaTecNM.pdf')
 }
 
-async function handleProposalSubmit() {
+const handleProposalSubmit = guardMutation(async () => {
   if (authStore.isReadOnly) return
   formError.value = ''
 
@@ -534,9 +538,9 @@ async function handleProposalSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 
-async function submitProposal(proposal) {
+const submitProposal = guardMutation(async (proposal) => {
   if (authStore.isReadOnly) return
   const isRejected = isRejectedStatus(proposal.status)
   const confirmed = await confirm({
@@ -564,9 +568,9 @@ async function submitProposal(proposal) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al enviar a revisión.', 'danger')
   }
-}
+})
 
-async function cancelProposal(proposal) {
+const cancelProposal = guardMutation(async (proposal) => {
   if (authStore.isReadOnly) return
   const confirmed = await confirm({
     title: 'Cancelar Solicitud de Anteproyecto',
@@ -586,9 +590,9 @@ async function cancelProposal(proposal) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al cancelar anteproyecto.', 'danger')
   }
-}
+})
 
-async function reactivateProposal(proposal) {
+const reactivateProposal = guardMutation(async (proposal) => {
   if (!authStore.isAdmin) return
   const confirmed = await confirm({
     title: 'Reactivar Anteproyecto',
@@ -609,7 +613,7 @@ async function reactivateProposal(proposal) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al reactivar anteproyecto.', 'danger')
   }
-}
+})
 
 const isChangeStatusModalOpen = ref(false)
 const projectToChangeStatus = ref(null)
@@ -624,7 +628,7 @@ function openChangeStatusDialog(proposal) {
   isChangeStatusModalOpen.value = true
 }
 
-async function handleConfirmChangeStatus() {
+const handleConfirmChangeStatus = guardMutation(async () => {
   if (!projectToChangeStatus.value) return
   if (changeStatusTarget.value === 'rejected' && !changeStatusComments.value.trim()) {
     showAlert('Debe ingresar las observaciones requeridas para el alumno.', 'warning')
@@ -657,9 +661,9 @@ async function handleConfirmChangeStatus() {
   } finally {
     isChangingStatus.value = false
   }
-}
+})
 
-async function deleteProposal(proposal) {
+const deleteProposal = guardMutation(async (proposal) => {
   if (!authStore.isAdmin) return
   const confirmed = await confirm({
     title: 'Eliminar Anteproyecto',
@@ -679,7 +683,7 @@ async function deleteProposal(proposal) {
   } catch (err) {
     showAlert(err.response?.data?.message || 'Error al dar de baja el anteproyecto.', 'danger')
   }
-}
+})
 
 async function downloadProposalPdf(proposal) {
   if (!proposal) return
@@ -742,7 +746,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <UiBasePage>
     <!-- Notificaciones -->
     <div
       v-if="alertMessage"
@@ -942,7 +946,7 @@ onMounted(() => {
       </div>
 
       <div class="tecnm-card-body">
-        <div class="tecnm-table-responsive">
+        <UiTable label="Anteproyectos" class="tecnm-table-responsive">
           <table class="tecnm-table tecnm-table-striped">
             <thead>
               <tr>
@@ -977,7 +981,7 @@ onMounted(() => {
                     <span
                       v-if="isAccreditationType(p)"
                       class="tecnm-badge"
-                      style="font-size: 0.72rem; background-color: var(--tecnm-gold-accent, #C5A059); color: #fff; font-weight: 600;"
+                      style="font-size: 0.72rem; background-color: var(--tecnm-gold-accent); color: var(--color-white); font-weight: 600;"
                     >
                       InnovaTecNM Nacional
                     </span>
@@ -985,7 +989,7 @@ onMounted(() => {
                   <div
                     v-if="['rejected', 'rechazado'].includes((p.status||'').toLowerCase()) && p.reviewComments"
                     class="tecnm-text-muted"
-                    style="font-size: 0.78rem; color: var(--tecnm-warning, #d97706); margin-top: 0.25rem; display: flex; align-items: center; gap: 0.25rem;"
+                    style="font-size: 0.78rem; color: var(--tecnm-warning); margin-top: 0.25rem; display: flex; align-items: center; gap: 0.25rem;"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                       <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
@@ -1021,7 +1025,7 @@ onMounted(() => {
                       v-if="!authStore.isReadOnly && !authStore.hasRole('vinculacion') && ['draft', 'borrador', 'rejected', 'rechazado'].includes((p.status||'').toLowerCase()) && !isAccreditationType(p)"
                       type="button"
                       :class="isRejectedStatus(p.status) ? 'tecnm-btn tecnm-btn-warning tecnm-btn-sm' : 'tecnm-btn tecnm-btn-primary tecnm-btn-sm'"
-                      @click="submitProposal(p)"
+                      @click="submitProposal(p)" :disabled="mutationPending"
                     >
                       {{ isRejectedStatus(p.status) ? 'Ya atendí las observaciones' : 'Enviar a revisión' }}
                     </button>
@@ -1045,7 +1049,7 @@ onMounted(() => {
                       v-if="canCancelProposal(p)"
                       type="button"
                       class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                      @click="cancelProposal(p)"
+                      @click="cancelProposal(p)" :disabled="mutationPending"
                     >
                       Cancelar solicitud
                     </button>
@@ -1053,7 +1057,7 @@ onMounted(() => {
                       v-if="authStore.isAdmin && (!p.isActive || ['cancelled', 'cancelado'].includes((p.status||'').toLowerCase()))"
                       type="button"
                       class="tecnm-btn tecnm-btn-success tecnm-btn-sm"
-                      @click="reactivateProposal(p)"
+                      @click="reactivateProposal(p)" :disabled="mutationPending"
                     >
                       Reactivar
                     </button>
@@ -1070,7 +1074,7 @@ onMounted(() => {
                       v-if="authStore.isAdmin"
                       type="button"
                       class="tecnm-btn tecnm-btn-danger tecnm-btn-sm"
-                      @click="deleteProposal(p)"
+                      @click="deleteProposal(p)" :disabled="mutationPending"
                     >
                       Eliminar
                     </button>
@@ -1079,7 +1083,7 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+        </UiTable>
 
         <!-- Paginación -->
         <TecnmPagination
@@ -1119,7 +1123,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <form id="proposalForm" @submit.prevent="handleProposalSubmit">
+        <form :aria-busy="mutationPending" id="proposalForm" @submit.prevent="handleProposalSubmit">
           <div
             v-if="formError"
             class="tecnm-alert tecnm-alert-danger"
@@ -1170,18 +1174,18 @@ onMounted(() => {
             <div
               v-if="assignedAdvisorName"
               class="tecnm-d-flex tecnm-align-center tecnm-gap-2"
-              style="display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; background-color: var(--tecnm-surface-neutral, #f8fafc); border: 1px solid var(--tecnm-border-color, #e2e8f0); border-radius: 0.375rem;"
+              style="display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; background-color: var(--color-bg-light); border: 1px solid var(--tecnm-border-color); border-radius: 0.375rem;"
             >
               <span class="tecnm-badge tecnm-badge-success" style="font-size: 0.8rem;">Asignado por Jefatura</span>
-              <strong style="color: var(--tecnm-text-primary, #0f172a); font-size: 0.95rem;">{{ assignedAdvisorName }}</strong>
+              <strong style="color: var(--tecnm-text-primary); font-size: 0.95rem;">{{ assignedAdvisorName }}</strong>
             </div>
             <div
               v-else
               class="tecnm-d-flex tecnm-align-center tecnm-gap-2"
-              style="display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; background-color: #fffbeb; border: 1px solid #fef3c7; border-radius: 0.375rem;"
+              style="display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; background-color: var(--color-warning-bg); border: 1px solid var(--color-warning-badge); border-radius: 0.375rem;"
             >
               <span class="tecnm-badge tecnm-badge-warning" style="font-size: 0.8rem;">Pendiente</span>
-              <span style="color: #92400e; font-size: 0.875rem;">Tu Asesor Académico será asignado formalmente por la Jefatura de Carrera.</span>
+              <span style="color: var(--color-warning-text); font-size: 0.875rem;">Tu Asesor Académico será asignado formalmente por la Jefatura de Carrera.</span>
             </div>
           </div>
 
@@ -1303,7 +1307,7 @@ onMounted(() => {
               id="submitProposalBtn"
               type="submit"
               class="tecnm-btn tecnm-btn-primary"
-              :disabled="isSubmitting"
+              :disabled="mutationPending || (isSubmitting)"
             >
               <span v-if="!isSubmitting">{{ isEditMode ? 'Actualizar Anteproyecto' : 'Guardar Borrador' }}</span>
               <span v-else class="login-spinner"></span>
@@ -1347,7 +1351,7 @@ onMounted(() => {
                 <span
                   v-if="isAccreditationType(selectedProject)"
                   class="tecnm-badge"
-                  style="font-size: 0.72rem; background-color: var(--tecnm-gold-accent, #C5A059); color: #fff; font-weight: 600;"
+                  style="font-size: 0.72rem; background-color: var(--tecnm-gold-accent); color: var(--color-white); font-weight: 600;"
                 >
                   InnovaTecNM Nacional
                 </span>
@@ -1425,8 +1429,8 @@ onMounted(() => {
             </div>
 
             <!-- Card de Constancia Adjunta -->
-            <div class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color, #e2e8f0);">
-              <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #f8fafc); padding: 0.75rem 1rem;">
+            <div class="tecnm-card" style="margin-bottom: 1.25rem; border: 1px solid var(--tecnm-border-color);">
+              <div class="tecnm-card-header" style="background: var(--color-bg-light); padding: 0.75rem 1rem;">
                 <h4 class="tecnm-card-title" style="font-size: 0.95rem; margin: 0;">
                   Constancia Oficial de Acreditación
                 </h4>
@@ -1434,7 +1438,7 @@ onMounted(() => {
               <div class="tecnm-card-body" style="padding: 1rem;">
                 <div v-if="accreditationDoc" class="tecnm-d-flex tecnm-justify-between tecnm-align-center" style="gap: 1rem; flex-wrap: wrap;">
                   <div>
-                    <div style="font-weight: 600; color: var(--tecnm-blue-primary, #1b396a);">
+                    <div style="font-weight: 600; color: var(--tecnm-blue-primary);">
                       {{ accreditationDoc.fileName }}
                     </div>
                     <div class="tecnm-text-sub" style="font-size: 0.8rem;">
@@ -1514,8 +1518,8 @@ onMounted(() => {
             </ul>
 
             <!-- Documento Requerido de la Empresa (Carta de Aceptación / Aprobación o Diploma InnovaTecNM) -->
-            <div class="tecnm-card" style="margin-top: 1rem; margin-bottom: 0.5rem; border: 1px solid var(--tecnm-border-color, #e2e8f0);">
-              <div class="tecnm-card-header" style="background: var(--tecnm-bg-light, #f8fafc); padding: 0.75rem 1rem;">
+            <div class="tecnm-card" style="margin-top: 1rem; margin-bottom: 0.5rem; border: 1px solid var(--tecnm-border-color);">
+              <div class="tecnm-card-header" style="background: var(--color-bg-light); padding: 0.75rem 1rem;">
                 <h4 class="tecnm-card-title" style="font-size: 0.95rem; margin: 0;">
                   {{ !cartaAceptacionDoc && accreditationDoc ? 'Diploma / Constancia de InnovaTecNM' : 'Carta de Aceptación / Aprobación de la Empresa Receptora' }}
                 </h4>
@@ -1523,7 +1527,7 @@ onMounted(() => {
               <div class="tecnm-card-body" style="padding: 1rem;">
                 <div v-if="!cartaAceptacionDoc && accreditationDoc" class="tecnm-d-flex tecnm-justify-between tecnm-align-center" style="gap: 1rem; flex-wrap: wrap;">
                   <div>
-                    <div style="font-weight: 600; color: var(--tecnm-blue-primary, #1b396a);">
+                    <div style="font-weight: 600; color: var(--tecnm-blue-primary);">
                       {{ accreditationDoc.fileName }}
                     </div>
                     <div class="tecnm-text-sub" style="font-size: 0.8rem;">
@@ -1540,7 +1544,7 @@ onMounted(() => {
                 </div>
                 <div v-else class="tecnm-d-flex tecnm-justify-between tecnm-align-center" style="gap: 1rem; flex-wrap: wrap;">
                   <div>
-                    <div style="font-weight: 600; color: var(--tecnm-blue-primary, #1b396a);">
+                    <div style="font-weight: 600; color: var(--tecnm-blue-primary);">
                       Carta de Aceptación Oficial
                     </div>
                     <div v-if="cartaAceptacionDoc" class="tecnm-text-sub" style="font-size: 0.8rem;">
@@ -1606,7 +1610,7 @@ onMounted(() => {
                   type="button"
                   class="tecnm-btn tecnm-btn-warning tecnm-btn-sm"
                   style="display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;"
-                  @click="submitProposal(selectedProject); isDetailOpen = false"
+                  @click="submitProposal(selectedProject); isDetailOpen = false" :disabled="mutationPending"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
@@ -1635,7 +1639,7 @@ onMounted(() => {
               v-if="!authStore.isReadOnly && !authStore.hasRole('vinculacion') && ['draft', 'borrador', 'rejected', 'rechazado'].includes((selectedProject.status||'').toLowerCase()) && !isAccreditationType(selectedProject)"
               type="button"
               :class="isRejectedStatus(selectedProject.status) ? 'tecnm-btn tecnm-btn-warning' : 'tecnm-btn tecnm-btn-primary'"
-              @click="submitProposal(selectedProject); isDetailOpen = false"
+              @click="submitProposal(selectedProject); isDetailOpen = false" :disabled="mutationPending"
             >
               {{ isRejectedStatus(selectedProject.status) ? 'Ya atendí las observaciones' : 'Enviar a Revisión' }}
             </button>
@@ -1675,7 +1679,7 @@ onMounted(() => {
               v-if="canCancelProposal(selectedProject)"
               type="button"
               class="tecnm-btn tecnm-btn-danger"
-              @click="cancelProposal(selectedProject)"
+              @click="cancelProposal(selectedProject)" :disabled="mutationPending"
             >
               Cancelar Solicitud
             </button>
@@ -1695,7 +1699,7 @@ onMounted(() => {
               v-if="authStore.isAdmin && (!selectedProject.isActive || ['cancelled', 'cancelado'].includes((selectedProject.status||'').toLowerCase()))"
               type="button"
               class="tecnm-btn tecnm-btn-success"
-              @click="reactivateProposal(selectedProject)"
+              @click="reactivateProposal(selectedProject)" :disabled="mutationPending"
             >
               Reactivar
             </button>
@@ -1705,7 +1709,7 @@ onMounted(() => {
               v-if="authStore.isAdmin"
               type="button"
               class="tecnm-btn tecnm-btn-danger"
-              @click="deleteProposal(selectedProject)"
+              @click="deleteProposal(selectedProject)" :disabled="mutationPending"
             >
               Eliminar
             </button>
@@ -1761,7 +1765,7 @@ onMounted(() => {
                 />
                 <div>
                   <strong>Regresar a Revisión</strong>
-                  <div style="font-size: 0.8rem; color: #64748b;">
+                  <div style="font-size: 0.8rem; color: var(--color-text-secondary);">
                     Pone el anteproyecto en estado de revisión para que la jefatura/coordinación lo dictamine nuevamente. El alumno NO tiene que volver a enviar la solicitud.
                   </div>
                 </div>
@@ -1775,7 +1779,7 @@ onMounted(() => {
                 />
                 <div>
                   <strong>Poner en Observación (Solicitar Correcciones)</strong>
-                  <div style="font-size: 0.8rem; color: #64748b;">
+                  <div style="font-size: 0.8rem; color: var(--color-text-secondary);">
                     Envía observaciones técnicas al residente para que realice las correcciones y presione el botón "Ya atendí las observaciones" para devolverlo a revisión.
                   </div>
                 </div>
@@ -1809,7 +1813,7 @@ onMounted(() => {
           <button
             type="button"
             class="tecnm-btn tecnm-btn-warning"
-            :disabled="isChangingStatus"
+            :disabled="mutationPending || (isChangingStatus)"
             @click="handleConfirmChangeStatus"
           >
             {{ isChangingStatus ? 'Aplicando...' : 'Confirmar Cambio de Estado' }}
@@ -1817,7 +1821,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
-  </div>
+  </UiBasePage>
 </template>
 
 <style scoped>
@@ -1828,9 +1832,9 @@ onMounted(() => {
 
 /* Banner de solicitud activa (Minimalista) */
 .active-proposal-banner {
-  background: #ffffff;
-  border: 1px solid var(--tecnm-border-color, #e2e8f0);
-  border-left: 4px solid var(--tecnm-blue-primary, #1b396a);
+  background: var(--color-surface-white);
+  border: 1px solid var(--tecnm-border-color);
+  border-left: 4px solid var(--tecnm-blue-primary);
   border-radius: var(--tecnm-radius-md, 8px);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   transition: box-shadow 0.2s ease;
@@ -1866,7 +1870,7 @@ onMounted(() => {
 .active-proposal-title {
   font-size: 1rem;
   font-weight: 700;
-  color: var(--tecnm-blue-primary, #1b396a);
+  color: var(--tecnm-blue-primary);
   word-break: break-word;
   overflow-wrap: anywhere;
 }
@@ -1874,7 +1878,7 @@ onMounted(() => {
 .active-proposal-desc {
   margin: 0;
   font-size: 0.85rem;
-  color: var(--tecnm-text-secondary, #64748b);
+  color: var(--tecnm-text-secondary);
   line-height: 1.4;
 }
 
@@ -1891,9 +1895,9 @@ onMounted(() => {
   justify-content: space-between;
   margin: 1.25rem 0 1.75rem 0;
   padding: 1rem 1.25rem;
-  background: #f8fafc;
+  background: var(--color-bg-light);
   border-radius: 8px;
-  border: 1px solid var(--tecnm-border, #e2e8f0);
+  border: 1px solid var(--color-border);
 }
 
 .step-item {
@@ -1908,8 +1912,8 @@ onMounted(() => {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: #cbd5e1;
-  color: #fff;
+  background: var(--color-border-medium);
+  color: var(--color-white);
   font-weight: 700;
   font-size: 0.85rem;
   display: flex;
@@ -1920,48 +1924,48 @@ onMounted(() => {
 
 .step-label {
   font-size: 0.78rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
   font-weight: 600;
   text-align: center;
 }
 
 .step-item.active .step-circle {
-  background: var(--tecnm-primary, #1b396a);
+  background: var(--color-primary);
   box-shadow: 0 0 0 3px rgba(27, 57, 106, 0.2);
 }
 
 .step-item.active .step-label {
-  color: var(--tecnm-primary, #1b396a);
+  color: var(--color-primary-text);
   font-weight: 700;
 }
 
 .step-item.completed .step-circle {
-  background: var(--tecnm-success, #16a34a);
+  background: var(--tecnm-success);
 }
 
 .step-item.completed .step-label {
-  color: var(--tecnm-success, #16a34a);
+  color: var(--tecnm-success);
 }
 
 .step-item.warning .step-circle {
-  background: var(--tecnm-warning, #d97706);
+  background: var(--tecnm-warning);
   box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.2);
 }
 
 .step-item.warning .step-label {
-  color: var(--tecnm-warning, #d97706);
+  color: var(--tecnm-warning);
   font-weight: 700;
 }
 
 .step-line {
   flex: 1;
   height: 3px;
-  background: #cbd5e1;
+  background: var(--color-border-medium);
   margin: 0 0.5rem;
   margin-bottom: 1.25rem;
 }
 
 .step-line.completed {
-  background: var(--tecnm-success, #16a34a);
+  background: var(--tecnm-success);
 }
 </style>

@@ -112,16 +112,16 @@ onBeforeUnmount(() => {
   font-size: 0.875rem;
   padding: 0.45rem 0.75rem;
   border-radius: var(--tecnm-radius-sm, 6px);
-  border: 1px solid var(--tecnm-border-color, #cbd5e1);
-  background-color: var(--tecnm-surface-white, #ffffff);
-  color: var(--tecnm-text-primary, #0f172a);
+  border: 1px solid var(--tecnm-border-color);
+  background-color: var(--tecnm-surface-white);
+  color: var(--tecnm-text-primary);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
   width: 100%;
 }
 
 .tecnm-search-standard-input:focus {
   outline: none;
-  border-color: var(--tecnm-blue, #1B396A);
+  border-color: var(--color-border-focus);
   box-shadow: 0 0 0 3px rgba(27, 57, 106, 0.15);
 }
 

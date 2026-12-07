@@ -5,7 +5,7 @@ withDefaults(defineProps<{
   fluid?: boolean
   title?: string
   description?: string
-}>(), { fluid: false })
+}>(), { fluid: true })
 </script>
 
 <template>

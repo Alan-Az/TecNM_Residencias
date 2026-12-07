@@ -1,7 +1,10 @@
 <script setup>
+import { useMutation } from '@/shared/composables/useMutation'
 import { ref, watch, computed } from 'vue'
 import TecnmModal from '@/components/common/TecnmModal.vue'
-import apiClient, { getUploadErrorMessage } from '@/services/api'
+import apiClient, { getUploadErrorMessage } from '@/shared/api'
+
+const { guardMutation, mutationPending } = useMutation()
 
 const props = defineProps({
   modelValue: {
@@ -94,7 +97,7 @@ function handleFileChange(event) {
   fileSizeText.value = (file.size / (1024 * 1024)).toFixed(2) + ' MB'
 }
 
-async function handleSubmit() {
+const handleSubmit = guardMutation(async () => {
   errorMessage.value = ''
   fileError.value = ''
 
@@ -129,7 +132,7 @@ async function handleSubmit() {
   } finally {
     isSubmitting.value = false
   }
-}
+})
 </script>
 
 <template>
@@ -169,7 +172,7 @@ async function handleSubmit() {
       <span>{{ errorMessage }}</span>
     </div>
 
-    <form @submit.prevent="handleSubmit">
+    <form :aria-busy="mutationPending" @submit.prevent="handleSubmit">
       <!-- Evento Oficial de Participación -->
       <div v-if="!isResubmit" class="tecnm-form-group">
         <label class="tecnm-label">
@@ -236,7 +239,7 @@ async function handleSubmit() {
       <button
         type="button"
         class="tecnm-btn tecnm-btn-primary"
-        :disabled="isSubmitting"
+        :disabled="mutationPending || (isSubmitting)"
         @click="handleSubmit"
       >
         <span v-if="isSubmitting">Enviando documento...</span>

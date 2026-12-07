@@ -1,34 +1,29 @@
 #!/usr/bin/env python3
-"""Comprueba que el panel detiene las migraciones al fallar PostgreSQL."""
+"""Verify that the operational migration runner stops at the first SQL error."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parent.parent
-source = (root / 'control.sh').read_text()
-start = source.index('apply_migrations_docker() {')
-end = source.index('\n# ------------------------------------------------------------------------------', start)
-function = source[start:end]
+root = Path(__file__).resolve().parents[1]
+runner = root / "docker/postgres/apply-migrations.sh"
 with tempfile.TemporaryDirectory() as directory:
     tmp = Path(directory)
-    migrations = tmp / 'docs/database/migrations'
-    migrations.mkdir(parents=True)
-    (migrations / 'first.sql').write_text('SELECT 1;\n')
-    (migrations / 'second.sql').write_text('SELECT 2;\n')
-    script = '''set -u
-SCRIPT_DIR=$1
-DB_CONTAINER=test
-DB_USER=test
-DB_NAME=test
-CYAN='' GREEN='' NC=''
-docker() {
-  case " $* " in *' pg_isready '*) return 0;; esac
-  cat >/dev/null
-  return 1
+    (tmp / "current.txt").write_text("first.sql\nsecond.sql\n", encoding="utf-8")
+    script = """
+psql() {
+    case "$*" in
+        *first.sql*) return 1;;
+        *) echo "Unexpected migration"; return 0;;
+    esac
 }
-''' + function + '\napply_migrations_docker\n'
-    result = subprocess.run(['bash', '-c', script, 'test', str(tmp)], capture_output=True, text=True)
-    assert result.returncode != 0
-    assert 'first.sql' in result.stderr and 'second.sql' not in result.stdout
-    assert 'Migraciones verificadas' not in result.stdout
-print('OK: el fallo de una migración detiene las siguientes con recursos simulados.')
+export -f psql
+bash "$1" "$2"
+"""
+    env = dict(os.environ, POSTGRES_USER="test", POSTGRES_DB="test")
+    result = subprocess.run([os.environ.get("BASH", "bash"), "-c", script, "test", runner.as_posix(),
+                             tmp.as_posix()], env=env, capture_output=True, text=True, encoding="utf-8")
+    assert result.returncode == 1, result.stderr
+    assert "first.sql" in result.stderr and "second.sql" not in result.stdout
+    assert "Unexpected migration" not in result.stdout
+print("OK: el primer fallo detiene las siguientes migraciones.")

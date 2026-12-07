@@ -23,6 +23,8 @@ public class StudentService : IStudentService
     private readonly ISystemSettingService _settingService;
     private readonly IEmailVerificationService _emailVerificationService;
 
+    private readonly string _portalOrigin;
+
     public StudentService(
         IStudentRepository studentRepository,
         IAdvisorRepository advisorRepository,
@@ -33,8 +35,11 @@ public class StudentService : IStudentService
         IEmailQueue emailQueue,
         IEmailTemplateService emailTemplateService,
         ISystemSettingService settingService,
-        IEmailVerificationService emailVerificationService)
+        IEmailVerificationService emailVerificationService,
+        IConfiguration? configuration = null)
     {
+
+        _portalOrigin = (configuration?["Portal:Origin"] ?? "http://localhost:5085").TrimEnd('/');
         _studentRepository = studentRepository;
         _advisorRepository = advisorRepository;
         _projectRepository = projectRepository;
@@ -441,7 +446,7 @@ public class StudentService : IStudentService
         await CheckAndApplyAutoBlockAsync(createdStudent);
 
         // Enqueue Welcome Email
-        var loginUrl = "http://localhost:5085/auth/login";
+        var loginUrl = $"{_portalOrigin}/auth/login";
         var welcomeEmail = _emailTemplateService.BuildWelcomeEmail(
             $"{newStudent.FirstName} {newStudent.LastName}".Trim(),
             newStudent.ControlNumber,
@@ -1041,7 +1046,7 @@ public class StudentService : IStudentService
             result.SuccessCount++;
 
             // Enqueue Welcome Email
-            var loginUrl = "http://localhost:5085/auth/login";
+            var loginUrl = $"{_portalOrigin}/auth/login";
             var welcomeEmail = _emailTemplateService.BuildWelcomeEmail(
                 $"{newStudent.FirstName} {lastName1}".Trim(),
                 newStudent.ControlNumber,

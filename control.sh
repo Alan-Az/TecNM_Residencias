@@ -263,25 +263,10 @@ start_frontend_in_mode() {
 }
 
 apply_migrations_docker() {
-    echo -e "   ${CYAN}🔄 Verificando migraciones SQL en contenedor PostgreSQL...${NC}"
-    for _ in {1..15}; do
-        if docker exec "$DB_CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
-            break
-        fi
-        sleep 1
-    done
-    if [ -d "$SCRIPT_DIR/docs/database/migrations" ]; then
-        for mig_file in "$SCRIPT_DIR"/docs/database/migrations/*.sql; do
-            if [ -f "$mig_file" ]; then
-                echo "Aplicando $(basename "$mig_file")..."
-                if ! docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$mig_file"; then
-                    echo "Falló la migración $(basename "$mig_file"). Se detuvo el proceso; revisa el estado de la base." >&2
-                    return 1
-                fi
-            fi
-        done
-    fi
-    echo -e "   ${GREEN}✅ Migraciones verificadas.${NC}"
+    echo "Aplicando migraciones posteriores al esquema base..."
+    dc_cmd up -d --wait postgres || return 1
+    dc_cmd exec -T postgres bash /docker-entrypoint-initdb.d/04-migrations.sh || return 1
+    echo "Migraciones verificadas."
 }
 
 # ------------------------------------------------------------------------------

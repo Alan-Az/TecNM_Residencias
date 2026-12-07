@@ -29,8 +29,7 @@ public static class ExcelTemplateSeeder
         studentTable.Columns.Add("Servicio Social");
         studentTable.Columns.Add("Especiales");
 
-        MiniExcel.SaveAs(studentTemplatePath, studentTable, overwriteFile: true);
-        logger.LogInformation("Generada plantilla limpia para estudiantes en: {Path}", studentTemplatePath);
+        SaveTemplate(studentTemplatePath, studentTable, logger);
 
         // 2. Plantilla Empresas (Solo encabezados limpios sin filas de ejemplo ni colores)
         var companyTemplatePath = Path.Combine(templatesDir, "Plantilla_Empresas.xlsx");
@@ -57,8 +56,7 @@ public static class ExcelTemplateSeeder
         companyTable.Columns.Add("ClavePIT");
         companyTable.Columns.Add("TipoCIA");
 
-        MiniExcel.SaveAs(companyTemplatePath, companyTable, overwriteFile: true);
-        logger.LogInformation("Generada plantilla limpia para empresas en: {Path}", companyTemplatePath);
+        SaveTemplate(companyTemplatePath, companyTable, logger);
 
         // 3. Plantilla Asesores (Solo encabezados limpios sin filas de ejemplo ni colores)
         var advisorTemplatePath = Path.Combine(templatesDir, "Plantilla_Asesores.xlsx");
@@ -69,7 +67,21 @@ public static class ExcelTemplateSeeder
         advisorTable.Columns.Add("Telefono");
         advisorTable.Columns.Add("Departamento");
 
-        MiniExcel.SaveAs(advisorTemplatePath, advisorTable, overwriteFile: true);
-        logger.LogInformation("Generada plantilla limpia para asesores en: {Path}", advisorTemplatePath);
+        SaveTemplate(advisorTemplatePath, advisorTable, logger);
+    }
+
+    private static void SaveTemplate(string path, DataTable table, ILogger logger)
+    {
+        var temporaryPath = Path.Combine(Path.GetDirectoryName(path)!, $"{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            MiniExcel.SaveAs(temporaryPath, table);
+            File.Move(temporaryPath, path, overwrite: true);
+            logger.LogInformation("Plantilla Excel disponible en: {Path}", path);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
     }
 }

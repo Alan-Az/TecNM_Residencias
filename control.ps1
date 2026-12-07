@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # Script: control.ps1
 # Descripción: Panel unificado de control (Windows PowerShell) para TecNM Residencias.
 #   Reemplaza start-all.ps1, start-backend.ps1 y start-frontend.ps1.
@@ -147,21 +147,11 @@ function Ask-Scope {
 }
 
 function Apply-MigrationsDocker {
-    Write-Host "   🔄 Verificando migraciones SQL en contenedor PostgreSQL..." -ForegroundColor Cyan
-    for ($i = 0; $i -lt 15; $i++) {
-        docker exec $DbContainer pg_isready -U $DbUser -d $DbName 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { break }
-        Start-Sleep -Seconds 1
-    }
+    docker compose up -d --wait postgres
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL no está disponible para aplicar migraciones." }
-    $migDir = Join-Path $ScriptDir "docs\database\migrations"
-    if (Test-Path $migDir) {
-        Get-ChildItem -Path $migDir -Filter "*.sql" | Sort-Object Name | ForEach-Object {
-            Get-Content $_.FullName -Raw | docker exec -i $DbContainer psql -v ON_ERROR_STOP=1 -U $DbUser -d $DbName
-            if ($LASTEXITCODE -ne 0) { throw "Falló la migración $($_.Name); no se aplicarán las siguientes." }
-        }
-    }
-    Write-Host "   ✅ Migraciones verificadas." -ForegroundColor Green
+    docker compose exec -T postgres bash /docker-entrypoint-initdb.d/04-migrations.sh
+    if ($LASTEXITCODE -ne 0) { throw "Falló una migración. Revisa el resultado antes de continuar." }
+    Write-Host "Migraciones verificadas." -ForegroundColor Green
 }
 
 function Ask-ServiceMode {
@@ -435,8 +425,12 @@ function Action-RecreateDb {
             $env:PGPASSWORD = $DbPass
             psql -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
             Get-Content (Join-Path $ScriptDir "docs\database\01_schema_and_essential_seeds.sql") -Raw | psql -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName
-            Get-ChildItem -Path (Join-Path $ScriptDir "docs\database\migrations") -Filter "*.sql" | Sort-Object Name | ForEach-Object {
-                Get-Content $_.FullName -Raw | psql -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName
+            $migDir = Join-Path $ScriptDir "docs\database\migrations"
+            psql -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -f (Join-Path $ScriptDir "docs\database\02_views_and_triggers.sql")
+            if ($LASTEXITCODE -ne 0) { throw "No se pudieron inicializar las vistas y triggers." }
+            foreach ($migration in Get-Content -LiteralPath (Join-Path $migDir "current.txt")) {
+                psql -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -f (Join-Path $migDir $migration)
+                if ($LASTEXITCODE -ne 0) { throw "Falló la migración $migration." }
             }
             $env:PGPASSWORD = ""
         }

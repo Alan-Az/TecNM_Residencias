@@ -12,7 +12,9 @@ WORKDIR /app
 COPY --from=build /app/publish .
 
 # Crear directorio de uploads para documentos escaneados
-RUN mkdir -p /app/uploads/documents
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/uploads/documents
 
 ENV ASPNETCORE_URLS=http://+:5185
 ENV ASPNETCORE_ENVIRONMENT=Production

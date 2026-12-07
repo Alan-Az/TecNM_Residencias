@@ -17,13 +17,18 @@ public class NotificationService : INotificationService
     private readonly ILogger<NotificationService> _logger;
     private readonly IHubContext<NotificationHub>? _hubContext;
 
+    private readonly string _portalOrigin;
+
     public NotificationService(
         INotificationRepository repository,
         ICurrentUserService currentUser,
         IServiceScopeFactory scopeFactory,
         ILogger<NotificationService> logger,
-        IHubContext<NotificationHub>? hubContext = null)
+        IHubContext<NotificationHub>? hubContext = null,
+        IConfiguration? configuration = null)
     {
+
+        _portalOrigin = (configuration?["Portal:Origin"] ?? "http://localhost:5085").TrimEnd('/');
         _repository = repository;
         _currentUser = currentUser;
         _scopeFactory = scopeFactory;
@@ -335,7 +340,7 @@ public class NotificationService : INotificationService
             var emailQueue = scope.ServiceProvider.GetRequiredService<IEmailQueue>();
             var templateService = scope.ServiceProvider.GetRequiredService<IEmailTemplateService>();
 
-            var portalUrl = "http://localhost:5085";
+            var portalUrl = _portalOrigin;
 
             // Si la notificación va dirigida a un usuario específico (pruebas o aviso unitario)
             if (!string.IsNullOrWhiteSpace(notification.TargetEmail))

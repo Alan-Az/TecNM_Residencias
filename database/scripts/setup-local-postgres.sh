@@ -207,37 +207,10 @@ if [ "$SCHEMA_EXISTS" != "1" ]; then
 else
     echo -e "\n${GREEN}✅ Esquema existente detectado: se omitió 01_schema_and_essential_seeds.sql para preservar datos.${NC}"
 
-    # 8. En bases heredadas con tabla users, aplicar scripts aditivos y migraciones previas
-    LEGACY_USERS_EXISTS="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='users';" | tr -d '[:space:]')"
-    if [ "$LEGACY_USERS_EXISTS" = "1" ]; then
-        echo -e "\n${CYAN}🔄 Esquema legado detectado: aplicando migraciones aditivas e idempotentes...${NC}"
-        ADDITIVE_SCRIPTS=(
-            "$REPO_ROOT/docs/database/03_add_coordinator_role_and_user_careers.sql"
-            "$REPO_ROOT/docs/database/add_document_deadlines_to_students.sql"
-            "$REPO_ROOT/docs/database/add_notifications_and_user_search.sql"
-            "$REPO_ROOT/docs/database/add_activities_and_advisory_extensions.sql"
-            "$REPO_ROOT/docs/database/confirm_active_project_solicitudes.sql"
-            "$REPO_ROOT/docs/database/reclassify_carta_aceptacion.sql"
-        )
-
-        for sql_file in "${ADDITIVE_SCRIPTS[@]}"; do
-            if [ -f "$sql_file" ]; then
-                echo "Aplicando $(basename "$sql_file")..."
-                if ! psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$sql_file"; then
-                    echo "Falló $(basename "$sql_file"). Se detuvo el proceso; revisa el estado de la base." >&2
-                    exit 1
-                fi
-            fi
-        done
-
-        if [ -d "$REPO_ROOT/docs/database/migrations" ]; then
-            for mig_file in "$REPO_ROOT"/docs/database/migrations/*.sql; do
-                if [ -f "$mig_file" ]; then
-                    echo -e "   📄 Aplicando $(basename "$mig_file")..."
-                    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$mig_file" >/dev/null
-                fi
-            done
-        fi
+    legacy_users="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT to_regclass('public.users') IS NOT NULL")"
+    if [ "$legacy_users" = "t" ]; then
+        echo "El esquema legado necesita una ruta de actualización validada antes de aplicar current.txt." >&2
+        exit 1
     fi
 
     echo -e "\n${CYAN}🔎 Verificando índices, vistas de búsqueda y triggers centralizados...${NC}"
@@ -245,6 +218,9 @@ else
         -f "$REPO_ROOT/docs/database/02_views_and_triggers.sql"
     echo -e "   ${GREEN}✅ Vistas, índices y triggers verificados correctamente.${NC}"
 fi
+
+PGHOST="$DB_HOST" PGPORT="$DB_PORT" POSTGRES_USER="$DB_USER" POSTGRES_DB="$DB_NAME" \
+    bash "$REPO_ROOT/docker/postgres/apply-migrations.sh" "$REPO_ROOT/docs/database/migrations"
 
 # 9. Datos demo opcionales (solo si se solicita explícitamente)
 if [ "$WITH_DEMO" = true ] && [ -f "$REPO_ROOT/docs/database/02_demo_data.sql" ]; then

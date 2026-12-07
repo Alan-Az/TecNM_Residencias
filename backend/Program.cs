@@ -204,7 +204,17 @@ if (!string.IsNullOrWhiteSpace(trustedProxy))
 }
 
 app.UseExceptionHandler();
+app.UseRouting();
 app.UseCors("AllowAll");
+app.Use(async (context, next) =>
+{
+    if (context.GetEndpoint() is null && context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next(context);
+});
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -213,6 +223,7 @@ app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
 
 // Healthcheck anónimo para Docker Compose y balanceador Nginx (IFE-1014 / IFH-1002)
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapGet("/api/v1/health", async (AppDbContext db, AppReadDbContext readDb, CancellationToken ct) =>
 {
     var primaryOk = false;

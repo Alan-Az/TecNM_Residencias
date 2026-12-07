@@ -18,14 +18,19 @@ public class DocumentService : IDocumentService
     private readonly IEmailQueue _emailQueue;
     private readonly IEmailTemplateService _emailTemplateService;
 
+    private readonly string _portalOrigin;
+
     public DocumentService(
         IDocumentRepository repository,
         IProjectRepository projectRepository,
         IStudentRepository studentRepository,
         ICurrentUserService currentUser,
         IEmailQueue emailQueue,
-        IEmailTemplateService emailTemplateService)
+        IEmailTemplateService emailTemplateService,
+        Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
+
+        _portalOrigin = (configuration?["Portal:Origin"] ?? "http://localhost:5085").TrimEnd('/');
         _repository = repository;
         _projectRepository = projectRepository;
         _studentRepository = studentRepository;
@@ -311,7 +316,7 @@ public class DocumentService : IDocumentService
                 if (student != null && !string.IsNullOrWhiteSpace(student.Email))
                 {
                     var friendlyName = GetFriendlyDocumentTypeName(documentType);
-                    var loginUrl = "http://localhost:5085/auth/login";
+                    var loginUrl = $"{_portalOrigin}/auth/login";
                     var email = _emailTemplateService.BuildLetterAvailableEmail(
                         $"{student.FirstName} {student.LastName}".Trim(),
                         friendlyName,

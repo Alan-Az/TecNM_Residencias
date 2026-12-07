@@ -1,16 +1,40 @@
-# Despliegue local y verificación
+# Entorno local y verificación
 
-La configuración de Compose publica PostgreSQL, backend, frontend y proxy solo en `127.0.0.1`; la dirección `localhost` es accesible únicamente desde el propio equipo. El acceso recomendado en modo contenerizado es `http://localhost:8080`. Para resolver `residencias.tecnm-monclova.local` en el mismo equipo se puede configurar el archivo de hosts, pero LoginControl exige HTTPS para registrar una URL con ese nombre; HTTP solo se permite para URLs loopback como `localhost`. El proxy actual usa HTTP y está limitado al equipo local; no se ha configurado TLS para el proxy de Residencias.
+Usa Compose desde la raíz del repositorio. PostgreSQL y su réplica permanecen en una red privada. El navegador entra en `https://localhost:8443`; el proxy valida TLS en sus conexiones a las dos instancias de API y al frontend.
 
-El backend debe poder conectar con LoginControl y con la base seleccionada. Para PostgreSQL nativo, configurar `DB_HOST=host.docker.internal` y `DB_PORT` con el puerto real en `.env`; para el PostgreSQL de Compose, `DB_HOST=postgres` y `DB_PORT=5432`. Estos modos son alternativos: iniciar dos bases independientes no sincroniza sus datos. `control.sh` permite seleccionar la modalidad. Registrar en LoginControl la URL de callback que corresponda al origen usado por el navegador; cambiar de `localhost:5085` a `localhost:8080` requiere actualizar esa URL.
+## Arranque
 
-Antes de desplegar, configurar credenciales técnicas y una clave JWT propia en `.env`; no imprimir ni enviar su contenido. No cambiar la contraseña de PostgreSQL en `.env` sin coordinarla con el rol ya existente. Consultar [integración central](../specs/01-authentication/login-control-integration.spec.md).
+1. Copia `.env.example` como `.env` y configura `DB_PASSWORD`, `JWT_SECRET` y los valores de LoginControl. Conserva el archivo local.
+2. Si aún faltan los certificados locales, ejecuta `bash scripts/generate-tls-certs.sh` con OpenSSL. Los tres tipos de contenedor usan ese certificado local. Mantén privada su clave.
+3. Comprueba puertos con `python3 scripts/test-compose-network.py --check-ports`.
+4. Ejecuta `docker compose up -d --build --wait` y verifica `docker compose ps`.
 
-## Comprobaciones reproducibles
+La entrada HTTP local `http://localhost:8080` redirige al puerto HTTPS configurado. La API directa escucha en HTTPS en `5185` y `5186`. El frontend directo escucha en HTTPS en `5085`.
 
-1. Sin levantar servicios: `python3 scripts/test-compose-network.py` comprueba el resultado de `docker compose config` con valores ficticios. Comprueba la configuración, no la conectividad en ejecución.
-2. Después del despliegue: `docker compose ps` y `docker stats --no-stream` muestran estado y uso de CPU/memoria. Las mediciones son instantáneas, no una prueba de carga ni de SLA. Contrastar los límites definidos en `docker-compose.yml` con `docker inspect`.
-3. `curl -I http://localhost:8080/` comprueba que el proxy responda por HTTP; no demuestra que la API, las sesiones ni la base funcionen. Probar un trámite completo desde LoginControl y registrar los resultados por separado.
-4. Para notificaciones, iniciar sesión con dos usuarios de prueba autorizados, crear una notificación desde el rol permitido y verificar su recepción en el destinatario y su ausencia en otros usuarios no autorizados. Repetir con desconexión/reconexión y registrar fecha y resultado.
+## Acceso local a PostgreSQL desde el host
 
-Los logs de acceso Nginx se deshabilitan en `/hubs/` porque SignalR puede transmitir el token en la cadena de consulta. Esto no garantiza que otros componentes no lo registren; revisar el resto del sistema de logging. El acceso externo al equipo requeriría una configuración y evaluación de seguridad propias, incluyendo TLS y reglas de firewall.
+Activa el override únicamente para desarrollo con herramientas que necesiten el puerto del host:
+
+```bash
+python3 scripts/test-compose-network.py --check-ports --dev
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait postgres
+```
+
+El primario queda en `127.0.0.1:5439`. Si también se inicia `postgres_replica` con ambos archivos, publica `127.0.0.1:5440`. Usa los mismos archivos de Compose al administrar esa instancia. El backend en contenedor llega a PostgreSQL por `postgres:5432`.
+
+## Esquema y migraciones
+
+Un volumen vacío ejecuta el esquema base, vistas y triggers, configuración de replicación y la lista [current.txt](../database/migrations/current.txt). La API conserva el chequeo de readiness y las migraciones se aplican fuera de su proceso.
+
+En un volumen existente del esquema base actual, valida primero en una copia respaldada y aplica explícitamente las migraciones con `docker compose exec -T postgres bash /docker-entrypoint-initdb.d/04-migrations.sh`. Si aún falta el montaje del runner, inicia el servicio `postgres` con la configuración actual antes de ejecutar ese comando. El runner se detiene si un archivo falla. Revisa el error antes de reintentar. Los archivos históricos corresponden a esquemas anteriores, que requieren su propia ruta de actualización.
+
+## LoginControl y smoke
+
+Registra el callback `https://localhost:8443/api/v1/auth/central/callback` en LoginControl y asigna usuarios autorizados. El navegador usa `LOGIN_CONTROL_AUTHORIZE_URL` y el backend usa `LOGIN_CONTROL_EXCHANGE_URL`. Para un certificado local autofirmado de LoginControl, configura su huella SHA-256 en `LOGIN_CONTROL_CERTIFICATE_SHA256`. Consulta la [especificación de integración](../specs/01-authentication/login-control-integration.spec.md).
+
+```bash
+python3 scripts/test-compose-network.py
+python3 scripts/smoke-residencias.py
+```
+
+El smoke verifica TLS con el certificado local, liveness público `GET /api/health`, readiness `GET /api/v1/health` y un `404` de una ruta API inexistente. Para validar LoginControl, usa usuarios de prueba y verifica canje, consumo en la otra réplica y rechazo de reuso. Los logs de acceso de Nginx se deshabilitan en `/hubs/` para proteger tokens de SignalR en la cadena de consulta.

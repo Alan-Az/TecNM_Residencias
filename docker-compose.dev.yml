@@ -1,0 +1,7 @@
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${DB_EXTERNAL_PORT:-5439}:5432"
+  postgres_replica:
+    ports:
+      - "127.0.0.1:${DB_REPLICA_EXTERNAL_PORT:-5440}:5432"

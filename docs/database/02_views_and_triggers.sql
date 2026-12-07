@@ -60,6 +60,8 @@ CREATE INDEX IF NOT EXISTS ix_agreement_companies_agreement_id ON agreement_comp
 
 -- Anteproyectos, Cronograma, Documentos, Evaluaciones y Asesorías
 CREATE INDEX IF NOT EXISTS ix_projects_student_id ON projects (student_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_projects_one_active_per_student ON projects (student_id)
+WHERE is_active AND status IN ('draft', 'pending', 'proposed', 'under_review', 'approved', 'in_progress');
 CREATE INDEX IF NOT EXISTS ix_projects_advisor_id ON projects (advisor_id);
 CREATE INDEX IF NOT EXISTS ix_projects_company_id ON projects (company_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_project_objectives_project_number ON project_objectives (project_id, number) WHERE deleted_at IS NULL;

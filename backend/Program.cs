@@ -37,6 +37,7 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(optio
 });
 
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient("LoginControl").ConfigurePrimaryHttpMessageHandler(() =>
 {
@@ -137,8 +138,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 
 builder.Services.AddScoped<IAuthRepository, AuthRepository>();
-builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<LoginControlCompletionStore>();
+builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddHttpClient("ExternalModules", client =>
@@ -189,7 +190,6 @@ builder.Services.AddScoped<IEmailVerificationService, EmailVerificationService>(
 
 var app = builder.Build();
 
-app.UseCors("AllowAll");
 var trustedProxy = app.Configuration["ForwardedHeaders:KnownProxy"];
 if (!string.IsNullOrWhiteSpace(trustedProxy))
 {
@@ -203,6 +203,8 @@ if (!string.IsNullOrWhiteSpace(trustedProxy))
     app.UseForwardedHeaders(forwarded);
 }
 
+app.UseExceptionHandler();
+app.UseCors("AllowAll");
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -376,44 +378,14 @@ app.MapGet("/api/docs", () => Results.Content("""
 </html>
 """, "text/html; charset=utf-8")).AllowAnonymous();
 
-using (var scope = app.Services.CreateScope())
+var uploadsDir = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, app.Configuration["Uploads:Path"] ?? "uploads", "documents"));
+Directory.CreateDirectory(uploadsDir);
+ExcelTemplateSeeder.EnsureTemplatesExist(app.Environment.ContentRootPath, app.Logger);
+
+if (app.Configuration.GetValue<bool>("Seed:Enabled"))
 {
-    var uploadsDir = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, app.Configuration["Uploads:Path"] ?? "uploads", "documents"));
-    if (!Directory.Exists(uploadsDir))
-    {
-        Directory.CreateDirectory(uploadsDir);
-    }
-
-    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    try
-    {
-        // Bootstrap de catálogos RBAC y admin inicial: corre SIEMPRE (producción incluida).
-        await DbSeeder.BootstrapSystemAsync(dbContext);
-
-        // Remediación idempotente de acreditaciones InnovaTec completadas indebidamente
-        await AccreditationRemediation.RemediateAutocompletedAccreditationsAsync(dbContext, app.Logger);
-
-        // Confirmar solicitudes para todos los estudiantes con anteproyecto activo enviado
-        await SolicitudRemediation.RemediateActiveProjectSolicitudesAsync(dbContext, app.Logger);
-
-        // Sincronizar perfil dual de Asesor para Jefes de Carrera
-        await CareerHeadAdvisorRemediation.RemediateCareerHeadAdvisorsAsync(dbContext, app.Logger);
-
-        // Generar/Asegurar plantillas Excel por defecto (Plantilla_Alumnos.xlsx y Plantilla_Empresas.xlsx)
-        ExcelTemplateSeeder.EnsureTemplatesExist(app.Environment.ContentRootPath, app.Logger);
-
-        // Datos demo (usuarios de prueba y anteproyecto con cronograma): solo desarrollo.
-        var demoEnabled = app.Environment.IsDevelopment()
-                          || app.Configuration.GetValue<bool>("Seed:Enabled");
-        if (demoEnabled)
-        {
-            await DbSeeder.SeedDemoDataAsync(dbContext);
-        }
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"[Database Warning] {ex.ToString()}");
-    }
+    using var scope = app.Services.CreateScope();
+    await DbSeeder.SeedDemoDataAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
 }
 
 app.Lifetime.ApplicationStarted.Register(() =>

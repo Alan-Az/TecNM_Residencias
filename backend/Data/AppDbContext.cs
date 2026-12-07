@@ -11,6 +11,7 @@ using TecNM.Residency.Students;
 using TecNM.Residency.Careers;
 using TecNM.Residency.Notifications;
 using TecNM.Residency.OfficialTemplates;
+using TecNM.Residency.Searches;
 
 namespace TecNM.Residency.Common;
 
@@ -63,8 +64,9 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-
+        SearchViewMapping.Configure(modelBuilder);
         modelBuilder.ApplyConfiguration(new TecNM.Residency.Auth.LoginControlCompletionConfiguration());
+
         modelBuilder.ApplyConfiguration(new RoleConfiguration());
         modelBuilder.ApplyConfiguration(new ModuleConfiguration());
         modelBuilder.ApplyConfiguration(new PermissionConfiguration());

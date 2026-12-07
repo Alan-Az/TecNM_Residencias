@@ -36,7 +36,7 @@ public class SearchesController : ControllerBase
             var response = await _searchService.SearchPagedAsync(request, cancellationToken);
             return Ok(response);
         }
-        catch (ArgumentException ex)
+        catch (UnknownSearchSourceException ex)
         {
             return BadRequest(new { message = ex.Message });
         }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
@@ -133,9 +134,9 @@ public class SystemSettingService : ISystemSettingService
 
             return Result<bool>.Success(true);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Result<bool>.Failure($"Error al conectar con el servidor SMTP: {ex.Message}");
+            return Result<bool>.Failure("No se pudo enviar el correo de prueba. Verifique la configuración SMTP.");
         }
     }
 
@@ -205,9 +206,9 @@ public class SystemSettingService : ISystemSettingService
             await UpdatePresentationLetterTemplateAsync(htmlContent, userId);
             return Result<string>.Success(htmlContent);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Result<string>.Failure($"Error al procesar el archivo Word (.docx): {ex.Message}");
+            return Result<string>.Failure("No se pudo procesar la plantilla. Verifique que sea un archivo Word (.docx) válido.");
         }
     }
 
@@ -449,15 +450,15 @@ public class SystemSettingService : ISystemSettingService
 
         if (settings.TryGetValue("documents.formato29_deadline", out var s29) && !string.IsNullOrWhiteSpace(s29.Value))
         {
-            if (DateTime.TryParse(s29.Value, out var parsed29))
-                f29 = DateTime.SpecifyKind(parsed29, DateTimeKind.Utc);
+            if (DateTime.TryParse(s29.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed29))
+                f29 = parsed29;
             lastUpdated = s29.UpdatedAt;
         }
 
         if (settings.TryGetValue("documents.formato30_deadline", out var s30) && !string.IsNullOrWhiteSpace(s30.Value))
         {
-            if (DateTime.TryParse(s30.Value, out var parsed30))
-                f30 = DateTime.SpecifyKind(parsed30, DateTimeKind.Utc);
+            if (DateTime.TryParse(s30.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed30))
+                f30 = parsed30;
             if (!lastUpdated.HasValue || s30.UpdatedAt > lastUpdated.Value)
                 lastUpdated = s30.UpdatedAt;
         }
@@ -470,9 +471,18 @@ public class SystemSettingService : ISystemSettingService
         };
     }
 
+    private static DateTime? NormalizeDeadline(DateTime? value) => value switch
+    {
+        null => null,
+        { Kind: DateTimeKind.Unspecified } date => DateTime.SpecifyKind(date, DateTimeKind.Utc),
+        { } date => date.ToUniversalTime()
+    };
+
     public async Task<Result<bool>> UpdateGlobalDocumentDeadlinesAsync(GlobalDocumentDeadlinesDto dto, long userId)
     {
         var now = DateTime.UtcNow;
+        var formato29Deadline = NormalizeDeadline(dto.Formato29Deadline);
+        var formato30Deadline = NormalizeDeadline(dto.Formato30Deadline);
 
         var setting29 = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "documents.formato29_deadline");
         if (setting29 == null)
@@ -484,7 +494,7 @@ public class SystemSettingService : ISystemSettingService
             };
             _context.SystemSettings.Add(setting29);
         }
-        setting29.Value = dto.Formato29Deadline.HasValue ? dto.Formato29Deadline.Value.ToString("O") : string.Empty;
+        setting29.Value = formato29Deadline?.ToString("O") ?? string.Empty;
         setting29.UpdatedAt = now;
         setting29.UpdatedBy = userId > 0 ? userId.ToString() : null;
 
@@ -498,7 +508,7 @@ public class SystemSettingService : ISystemSettingService
             };
             _context.SystemSettings.Add(setting30);
         }
-        setting30.Value = dto.Formato30Deadline.HasValue ? dto.Formato30Deadline.Value.ToString("O") : string.Empty;
+        setting30.Value = formato30Deadline?.ToString("O") ?? string.Empty;
         setting30.UpdatedAt = now;
         setting30.UpdatedBy = userId > 0 ? userId.ToString() : null;
 
@@ -508,28 +518,10 @@ public class SystemSettingService : ISystemSettingService
 
         await _context.SaveChangesAsync();
 
-        // Propagar globalmente a estudiantes activos
-        if (dto.Formato29Deadline.HasValue)
-        {
-            await _context.Database.ExecuteSqlRawAsync(
-                "UPDATE students SET formato_29_deadline = {0} WHERE is_active = true", dto.Formato29Deadline.Value);
-        }
-        else
-        {
-            await _context.Database.ExecuteSqlRawAsync(
-                "UPDATE students SET formato_29_deadline = NULL WHERE is_active = true");
-        }
-
-        if (dto.Formato30Deadline.HasValue)
-        {
-            await _context.Database.ExecuteSqlRawAsync(
-                "UPDATE students SET formato_30_deadline = {0} WHERE is_active = true", dto.Formato30Deadline.Value);
-        }
-        else
-        {
-            await _context.Database.ExecuteSqlRawAsync(
-                "UPDATE students SET formato_30_deadline = NULL WHERE is_active = true");
-        }
+        await _context.Students.Where(student => student.IsActive)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(student => student.Formato29Deadline, formato29Deadline)
+                .SetProperty(student => student.Formato30Deadline, formato30Deadline));
 
         if (transaction != null)
             await transaction.CommitAsync();

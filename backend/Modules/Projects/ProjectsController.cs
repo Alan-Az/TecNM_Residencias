@@ -9,6 +9,7 @@ using TecNM.Residency.Common;
 namespace TecNM.Residency.Projects;
 
 [ApiController]
+[ActiveProposalConflict]
 [Authorize]
 [Route("api/v1/[controller]")]
 public class ProjectsController : ControllerBase

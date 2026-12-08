@@ -81,7 +81,7 @@ public class AdvisorsController : ControllerBase
     }
 
     [HttpPost("assign")]
-    [Authorize(Roles = "admin,departmenthead,academic,academico,jefecarrera,careerhead")]
+    [Authorize(Roles = "admin,departmenthead,academic,academico,jefecarrera,careerhead,coordinator,coordinadora")]
     public async Task<IActionResult> Assign([FromBody] AssignAdvisorDto dto)
     {
         var result = await _advisorService.AssignAdvisorAsync(dto);

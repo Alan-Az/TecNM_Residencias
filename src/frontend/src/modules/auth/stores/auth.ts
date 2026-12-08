@@ -144,10 +144,12 @@ export const useAuthStore = defineStore('auth', () => {
       coordinadora: 'Coordinadora de Carrera',
       coordinator: 'Coordinadora de Carrera',
       advisor: 'Asesor Académico',
+      asesor: 'Asesor Académico',
       student: 'Estudiante',
       vinculacion: 'Vinculación',
       director: 'Director (Solo Lectura)',
       academic: 'Académico',
+      academico: 'Académicos y Jefatura',
     }
     return map[currentRole.value] || user.value?.role || 'Usuario'
   })

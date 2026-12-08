@@ -121,6 +121,19 @@ public class ProjectService : IProjectService
             return Result<ProjectResponseDto>.Failure("No tiene permisos para registrar anteproyectos. Esta acción solo la realizan los estudiantes o el Administrador asignado a un residente.", 403);
         }
 
+        if (targetStudent.RequirementStatuses.Count > 0)
+        {
+            var pendingRequirements = new List<string>();
+            if (!targetStudent.HasComplementaryActivities) pendingRequirements.Add("Actividades Complementarias");
+            if (!targetStudent.HasSocialService) pendingRequirements.Add("Servicio Social");
+            if (!targetStudent.HasSpecialRequirements) pendingRequirements.Add("Especiales");
+            if (!targetStudent.HasRequiredSemester) pendingRequirements.Add("Semestre requerido");
+            if (pendingRequirements.Count > 0)
+                return Result<ProjectResponseDto>.Failure(
+                    $"El estudiante tiene requisitos de elegibilidad pendientes ({string.Join(", ", pendingRequirements)}) y no puede registrar un anteproyecto.",
+                    403);
+        }
+
         // Regla de negocio: El anteproyecto se puede crear sin un asesor asignado previamente.
         long? targetAdvisorId = dto.AdvisorId > 0 ? dto.AdvisorId : targetStudent?.AdvisorId;
         if (targetAdvisorId.HasValue && targetAdvisorId.Value > 0)

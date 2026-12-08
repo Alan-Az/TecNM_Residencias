@@ -81,7 +81,7 @@ public class StudentsController : ControllerBase
         ToActionResult(await _studentService.GetByIdAsync(id));
 
     [HttpPost]
-    [Authorize(Roles = "admin,vinculacion,departmenthead,academic,academico,director")]
+    [Authorize(Roles = "admin,vinculacion,departmenthead,academic,academico,director,jefecarrera,careerhead")]
     public async Task<IActionResult> Create([FromBody] CreateStudentDto dto)
     {
         var result = await _studentService.CreateAsync(dto);
@@ -91,7 +91,7 @@ public class StudentsController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    [Authorize(Roles = "admin,vinculacion,departmenthead,academic,academico,director")]
+    [Authorize(Roles = "admin,vinculacion,departmenthead,academic,academico,director,jefecarrera,careerhead")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateStudentDto dto) =>
         ToActionResult(await _studentService.UpdateAsync(id, dto));
 
@@ -172,7 +172,7 @@ public class StudentsController : ControllerBase
     }
 
     [HttpGet("import/template")]
-    [Authorize(Roles = "admin,vinculacion,departmenthead")]
+    [Authorize(Roles = "admin,vinculacion,departmenthead,jefecarrera,careerhead")]
     public async Task<IActionResult> DownloadExcelTemplate()
     {
         var bytes = await _studentService.GetExcelTemplateAsync();

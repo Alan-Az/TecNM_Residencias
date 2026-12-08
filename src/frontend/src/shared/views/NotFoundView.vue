@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { UiBasePage, UiCard } from '@/shared/components'
+import { ErrorStateCard } from '@/shared/components'
 </script>
 
 <template>
-  <UiBasePage :fluid="false" title="Página no encontrada">
-    <UiCard>
-      <p>La dirección que solicitaste no existe.</p>
-      <RouterLink to="/">Volver al inicio</RouterLink>
-    </UiCard>
-  </UiBasePage>
+  <ErrorStateCard
+    code="404"
+    badge="Ruta no encontrada"
+    tone="info"
+    title="Página no encontrada"
+    description="La dirección que solicitaste no existe o fue movida dentro del Sistema de Residencias."
+    hint="Verifica la dirección o regresa al panel principal."
+    primary-label="Volver al inicio"
+    primary-to="/dashboard"
+  />
 </template>

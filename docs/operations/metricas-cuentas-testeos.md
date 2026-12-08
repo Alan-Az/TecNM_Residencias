@@ -37,7 +37,7 @@ $$\text{RTO}_{\text{lab}} = t_{\text{respaldo}} + t_{\text{restauración + verif
 
 $$\text{RPO} = t_{\text{incidente}} - t_{\text{último\_punto\_recuperable\_verificado}}$$
 
-- **Meta propuesta:** $\text{RPO} \le 24\text{ h}$ mediante respaldos exitosos no más antiguos que 24 horas. Hoy hay respaldo SQL completo semanal y copia física completa diaria con WAL; el respaldo físico diferencial incremental/restaurable sigue pendiente.
+- **Meta propuesta:** $\text{RPO} \le 24\text{ h}$ mediante respaldos exitosos no más antiguos que 24 horas. El módulo web ya crea completos físicos e incrementales con cadena y cambios de adjuntos; aún falta ejecutar el ensayo integrado de restauración sobre PostgreSQL 19 antes de medir RPO/RTO operativos. El cron CLI sigue siendo una copia física completa diaria.
 
 ### 1.5 Uso de disco y recursos (`scripts/monitor-resources.py`)
 

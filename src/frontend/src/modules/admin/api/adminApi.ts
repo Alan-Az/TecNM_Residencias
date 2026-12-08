@@ -179,19 +179,3 @@ export async function resetPresentationLetterTemplate() {
   const { data } = await apiClient.post('/v1/system/settings/template/presentation-letter/reset')
   return data
 }
-
-export async function previewPresentationLetterTemplate(payload?: Record<string, unknown>) {
-  return apiClient.post('/v1/system/settings/template/presentation-letter/preview', payload ?? {}, {
-    responseType: 'blob',
-  })
-}
-
-export async function fetchGeneralSystemSettings() {
-  const { data } = await apiClient.get('/v1/system/settings/general')
-  return data
-}
-
-export async function updateGeneralSystemSettings(payload: Record<string, unknown>) {
-  const { data } = await apiClient.put('/v1/system/settings/general', payload)
-  return data
-}

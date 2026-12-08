@@ -96,7 +96,7 @@ export function useDashboard() {
   async function loadCareersCatalog() {
     try {
       const res = await fetchAllCareers()
-      const list = res.data || []
+      const list = Array.isArray(res) ? res : (res?.data || [])
       if (list.length > 0) {
         careersList.value = list
         list.forEach((c: any) => {
@@ -254,7 +254,7 @@ export function useDashboard() {
         params.careerId = selectedCareerFilter.value
       }
       const res = await fetchPendingAcceptanceDocuments(params)
-      pendingAcceptanceList.value = res.data || []
+      pendingAcceptanceList.value = Array.isArray(res) ? res : (res?.data || [])
     } catch (err) {
       console.error('Error al cargar alumnos sin carta de aceptación:', err)
       pendingAcceptanceList.value = []
@@ -583,7 +583,7 @@ export function useDashboard() {
         params.careerId = authStore.userCareerId
       }
       const res = await fetchAdminDashboardStats(params)
-      adminMetrics.value = res.data || {}
+      adminMetrics.value = res?.data ?? res ?? {}
     } catch (err) {
       console.error('Error al cargar métricas:', err)
     }
@@ -597,18 +597,18 @@ export function useDashboard() {
       if (isStaff.value) {
         const [, rRes, pRes] = await Promise.all([
           loadStaffMetrics(),
-          fetchDashboardProjects({ pageNumber: 1, pageSize: 25 }).catch(() => ({ data: { items: [] } })),
-          fetchDashboardProjects({ status: 'pending', pageNumber: 1, pageSize: 25 }).catch(() => ({ data: { items: [] } })),
+          fetchDashboardProjects({ pageNumber: 1, pageSize: 25 }).catch(() => ({ items: [] })),
+          fetchDashboardProjects({ status: 'pending', pageNumber: 1, pageSize: 25 }).catch(() => ({ items: [] })),
         ])
 
-        recentProjects.value = (rRes.data?.items || []).filter((p: any) => p.isActive !== false)
-        pendingProjects.value = (pRes.data?.items || []).filter((p: any) => p.isActive !== false)
+        recentProjects.value = (rRes?.items || rRes?.data?.items || []).filter((p: any) => p.isActive !== false)
+        pendingProjects.value = (pRes?.items || pRes?.data?.items || []).filter((p: any) => p.isActive !== false)
 
         const sideTasks: Promise<any>[] = []
         if (role === 'vinculacion' || role === 'admin') {
           sideTasks.push(
             fetchDashboardCompanies({ pageNumber: 1, pageSize: 10 })
-              .then((res) => { companiesList.value = res.data?.items || [] })
+              .then((res) => { companiesList.value = res?.items || res?.data?.items || [] })
               .catch(() => { companiesList.value = [] })
           )
         }
@@ -616,7 +616,7 @@ export function useDashboard() {
         if (role === 'departmenthead' || role === 'academic') {
           sideTasks.push(
             fetchDashboardAdvisors({ pageNumber: 1, pageSize: 15 })
-              .then((res) => { advisorsList.value = res.data?.items || [] })
+              .then((res) => { advisorsList.value = res?.items || res?.data?.items || [] })
               .catch(() => { advisorsList.value = [] })
           )
         }
@@ -624,14 +624,14 @@ export function useDashboard() {
         if (authStore.isCareerHead) {
           sideTasks.push(
             fetchDashboardStudents({ pageSize: 250 })
-              .then((res) => { careerStudents.value = res.data?.items || [] })
+              .then((res) => { careerStudents.value = res?.items || res?.data?.items || [] })
               .catch(() => { careerStudents.value = [] }),
             fetchDashboardAdvisors({ pageSize: 100 })
-              .then((res) => { careerAdvisors.value = res.data?.items || [] })
+              .then((res) => { careerAdvisors.value = res?.items || res?.data?.items || [] })
               .catch(() => { careerAdvisors.value = [] }),
             fetchAdvisorProjects({ pageNumber: 1, pageSize: 50 })
               .then((res) => {
-                const rawItems = res.data?.items || (Array.isArray(res.data) ? res.data : [])
+                const rawItems = res?.items || res?.data?.items || (Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []))
                 advisorProjects.value = rawItems.filter((p: any) => p.isActive !== false)
               })
               .catch(() => { advisorProjects.value = [] })
@@ -645,25 +645,26 @@ export function useDashboard() {
         }
       } else if (role === 'student') {
         const [sRes, pRes, dLineRes] = await Promise.all([
-          fetchCurrentStudentMe({ _t: Date.now() }).catch(() => ({ data: null })),
-          fetchMyProjects({ pageNumber: 1, pageSize: 10, includeInactive: true, _t: Date.now() }).catch(() => ({ data: { items: [] } })),
-          fetchMyDocumentDeadlines({ _t: Date.now() }).catch(() => ({ data: null })),
+          fetchCurrentStudentMe({ _t: Date.now() }).catch(() => null),
+          fetchMyProjects({ pageNumber: 1, pageSize: 10, includeInactive: true, _t: Date.now() }).catch(() => ({ items: [] })),
+          fetchMyDocumentDeadlines({ _t: Date.now() }).catch(() => null),
         ])
-        studentProfile.value = sRes.data
-        studentDeadlinesInfo.value = dLineRes.data
-        if (pRes.data?.items) {
-          studentProjects.value = pRes.data.items
+        studentProfile.value = sRes?.data ?? sRes ?? null
+        studentDeadlinesInfo.value = dLineRes?.data ?? dLineRes ?? null
+        const myProjects = pRes?.items || pRes?.data?.items || (Array.isArray(pRes) ? pRes : [])
+        if (Array.isArray(myProjects)) {
+          studentProjects.value = myProjects
         }
 
         if (latestStudentProject.value) {
           const [dRes, aRes] = await Promise.all([
-            fetchProjectDocuments(latestStudentProject.value.id, { pageNumber: 1, pageSize: 50, _t: Date.now() }).catch(() => ({ data: { items: [] } })),
-            fetchProjectActivities(latestStudentProject.value.id, { _t: Date.now() }).catch(() => ({ data: [] })),
+            fetchProjectDocuments(latestStudentProject.value.id, { pageNumber: 1, pageSize: 50, _t: Date.now() }).catch(() => ({ items: [] })),
+            fetchProjectActivities(latestStudentProject.value.id, { _t: Date.now() }).catch(() => []),
           ])
-          studentDocs.value = dRes.data?.items || []
+          studentDocs.value = dRes?.items || dRes?.data?.items || (Array.isArray(dRes) ? dRes : [])
 
           const completedSet = new Set<number>()
-          const activities = Array.isArray(aRes.data) ? aRes.data : []
+          const activities = Array.isArray(aRes) ? aRes : (Array.isArray(aRes?.data) ? aRes.data : [])
           activities.forEach((act: any) => {
             ;(act.progresses || []).forEach((pr: any) => {
               if (String(pr.status).toLowerCase() === 'completed') completedSet.add(pr.weekNumber)
@@ -673,13 +674,13 @@ export function useDashboard() {
         }
       } else if (role === 'advisor') {
         const [advMeRes, advProjRes] = await Promise.all([
-          fetchCurrentAdvisorMe().catch(() => ({ data: null })),
+          fetchCurrentAdvisorMe().catch(() => null),
           fetchAdvisorProjects({ pageNumber: 1, pageSize: 50 }).catch(async () =>
-            fetchDashboardProjects({ pageNumber: 1, pageSize: 50 }).catch(() => ({ data: { items: [] } }))
+            fetchDashboardProjects({ pageNumber: 1, pageSize: 50 }).catch(() => ({ items: [] }))
           ),
         ])
-        advisorProfile.value = advMeRes.data
-        const rawItems = advProjRes.data?.items || (Array.isArray(advProjRes.data) ? advProjRes.data : [])
+        advisorProfile.value = advMeRes?.data ?? advMeRes ?? null
+        const rawItems = advProjRes?.items || advProjRes?.data?.items || (Array.isArray(advProjRes) ? advProjRes : (Array.isArray(advProjRes?.data) ? advProjRes.data : []))
         advisorProjects.value = rawItems.filter((p: any) => p.isActive !== false)
       }
 

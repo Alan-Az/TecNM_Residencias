@@ -4,3 +4,4 @@
 20261211_02_search_views.sql
 20261212_01_audit_partitioning.sql
 20261212_01_backup_snapshots.sql
+20261213_01_backup_incremental.sql

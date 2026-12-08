@@ -13,6 +13,7 @@ const {
   mockCreateBackup,
   mockSyncDiskBackups,
   mockVerifyBackup,
+  mockDownloadBackupChain,
   mockDeleteBackup,
   mockConfirm,
 } = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const {
   mockCreateBackup: vi.fn(),
   mockSyncDiskBackups: vi.fn(),
   mockVerifyBackup: vi.fn(),
+  mockDownloadBackupChain: vi.fn(),
   mockDeleteBackup: vi.fn(),
   mockConfirm: vi.fn(),
 }))
@@ -32,6 +34,7 @@ vi.mock('@/modules/backups/api/backupsApi', () => ({
   syncDiskBackups: mockSyncDiskBackups,
   verifyBackup: mockVerifyBackup,
   downloadBackup: vi.fn(),
+  downloadBackupChain: mockDownloadBackupChain,
   deleteBackup: mockDeleteBackup,
 }))
 
@@ -158,12 +161,17 @@ describe('Módulo de Respaldos y Auditoría', () => {
     expect(wrapper.text()).toContain('Cumple (≤ 24h)')
     expect(wrapper.text()).toContain('10/Agosto/2026')
     expect(wrapper.text()).toContain('backup-20260810.sql.gz')
+    expect(wrapper.text()).toContain('Respaldo completo del sistema')
+    expect(wrapper.text()).toContain('Respaldo incremental')
 
     const submitBtn = wrapper.get('#createBackupBtn')
     await wrapper.get('form').trigger('submit')
     expect(submitBtn.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('#backupGenerationProgress').exists()).toBe(true)
+    expect(wrapper.find('#backupGenerationProgress').attributes('value')).toBeUndefined()
     await wrapper.get('form').trigger('submit')
     expect(mockCreateBackup).toHaveBeenCalledTimes(1)
+    expect(mockCreateBackup).toHaveBeenCalledWith({ snapshotType: 'full_system', notes: undefined })
 
     resolveCreate({ id: 2 })
     await flushPromises()

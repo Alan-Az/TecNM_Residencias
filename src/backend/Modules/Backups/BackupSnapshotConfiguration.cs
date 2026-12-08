@@ -18,6 +18,15 @@ public class BackupSnapshotConfiguration : IEntityTypeConfiguration<BackupSnapsh
         builder.Property(b => b.FileName).HasColumnName("file_name").HasMaxLength(255);
         builder.Property(b => b.RelativePath).HasColumnName("relative_path").HasMaxLength(500);
         builder.Property(b => b.AttachmentsFileName).HasColumnName("attachments_file_name").HasMaxLength(255);
+        builder.Property(b => b.BackupFormat).HasColumnName("backup_format").HasMaxLength(32);
+        builder.Property(b => b.ParentSnapshotId).HasColumnName("parent_snapshot_id");
+        builder.HasOne<BackupSnapshot>()
+            .WithMany()
+            .HasForeignKey(b => b.ParentSnapshotId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(b => b.ParentSnapshotId)
+            .HasDatabaseName("ix_backup_snapshots_parent_snapshot_id")
+            .HasFilter("parent_snapshot_id IS NOT NULL");
         builder.Property(b => b.SizeBytes).HasColumnName("size_bytes").HasDefaultValue(0L).IsRequired();
         builder.Property(b => b.Sha256Checksum).HasColumnName("sha256_checksum").HasMaxLength(64);
         builder.Property(b => b.DurationMs).HasColumnName("duration_ms").HasDefaultValue(0L).IsRequired();

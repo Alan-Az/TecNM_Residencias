@@ -27,18 +27,6 @@ export async function saveActivityProgress(
   return apiClient.post(`/v1/projects/${projectId}/activities/progress`, payload)
 }
 
-export async function validateProjectActivity(
-  projectId: number | string,
-  activityId: number | string,
-  payload: Record<string, unknown>
-) {
-  const { data } = await apiClient.post(
-    `/v1/projects/${projectId}/activities/${activityId}/validate`,
-    payload
-  )
-  return data
-}
-
 export async function updateProjectActivity(
   projectId: number | string,
   activityId: number | string,

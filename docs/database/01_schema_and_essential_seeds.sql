@@ -853,7 +853,8 @@ INSERT INTO permissions (module_id, name, slug, is_active) VALUES
 ((SELECT id FROM modules WHERE slug = 'admin'), 'Administración de Usuarios', 'admin.users.manage', true),
 ((SELECT id FROM modules WHERE slug = 'admin'), 'Gestión de Roles y Permisos', 'admin.roles', true),
 ((SELECT id FROM modules WHERE slug = 'admin'), 'Gestión de Carreras', 'admin.careers', true),
-((SELECT id FROM modules WHERE slug = 'admin'), 'Configuración del Sistema y Vinculación', 'admin.settings', true)
+((SELECT id FROM modules WHERE slug = 'admin'), 'Configuración del Sistema y Vinculación', 'admin.settings', true),
+((SELECT id FROM modules WHERE slug = 'admin'), 'Respaldos y Auditoría', 'admin.backups', true)
 ON CONFLICT (slug) DO NOTHING;
 
 -- 4. Sembrado de Roles (8 Roles Oficiales del Sistema)
@@ -950,7 +951,8 @@ WHERE p.slug IN (
     'evaluations.advisories', 'advisories.session.record', 'advisories.session.view',
     'evaluations.grading', 'evaluations.grade.partial', 'evaluations.grade.final', 'evaluations.summary.view',
     'documents.digital', 'documents.verify',
-    'students.profile.view', 'projects.advisor.assign', 'companies.view'
+    'students.profile.view', 'students.profile.update', 'students.manage', 'students.import.excel',
+    'projects.advisor.assign', 'companies.view'
 )
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 

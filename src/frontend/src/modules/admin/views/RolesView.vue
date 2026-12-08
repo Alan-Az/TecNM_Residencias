@@ -133,6 +133,62 @@ function isInstitutionalEmail(email?: string) {
   return ALLOWED_DOMAINS.some((d) => clean.endsWith(d) && clean.length > d.length)
 }
 
+function formatShortRoleLabel(roleCodeOrName?: string) {
+  const raw = (roleCodeOrName || '').trim()
+  if (!raw) return 'Sin Rol'
+  const norm = raw.toLowerCase().replace(/[_\s-]+/g, '')
+  const shortMap: Record<string, string> = {
+    admin: 'Administrador',
+    superadmin: 'Administrador',
+    superadministrador: 'Administrador',
+    student: 'Estudiante',
+    estudiantes: 'Estudiante',
+    advisor: 'Asesor',
+    asesor: 'Asesor',
+    asesoresacademicos: 'Asesor',
+    academic: 'Académico',
+    academico: 'Académico',
+    academicosyjefatura: 'Académico',
+    departmenthead: 'Jefe de División',
+    jefecarrera: 'Jefe de Carrera',
+    careerhead: 'Jefe de Carrera',
+    jefedecarrera: 'Jefe de Carrera',
+    coordinadora: 'Coordinadora',
+    coordinator: 'Coordinadora',
+    coordinadoradecarrera: 'Coordinadora',
+    vinculacion: 'Vinculación',
+    gestiontecnologicayvinculacion: 'Vinculación',
+    director: 'Director',
+    directordirectivos: 'Director',
+  }
+  return shortMap[norm] || raw
+}
+
+function formatRoleDisplayName(roleCodeOrName?: string) {
+  const raw = (roleCodeOrName || '').trim()
+  if (!raw) return 'Sin Rol Asignado'
+  const norm = raw.toLowerCase().replace(/[_\s-]+/g, '')
+  const found = roleOptions.value.find((r) => (r.code || '').toLowerCase().replace(/[_\s-]+/g, '') === norm)
+  if (found?.name) return found.name
+  const fallbackMap: Record<string, string> = {
+    admin: 'Super Administrador',
+    superadmin: 'Super Administrador',
+    student: 'Estudiantes',
+    advisor: 'Asesores Académicos',
+    asesor: 'Asesores Académicos',
+    academic: 'Académicos y Jefatura',
+    academico: 'Académicos y Jefatura',
+    departmenthead: 'Académicos y Jefatura',
+    jefecarrera: 'Jefe de Carrera',
+    careerhead: 'Jefe de Carrera',
+    coordinadora: 'Coordinadora de Carrera',
+    coordinator: 'Coordinadora de Carrera',
+    vinculacion: 'Gestión Tecnológica y Vinculación',
+    director: 'Director / Directivos',
+  }
+  return fallbackMap[norm] || raw
+}
+
 function showAlert(message: string, type = 'info') {
   alertMessage.value = message
   alertType.value = type
@@ -694,18 +750,9 @@ onMounted(async () => {
                 <tr>
                   <th
                     class="tecnm-th-sortable"
-                    @click="toggleRoleSort('Code')"
-                  >
-                    Código
-                    <span class="tecnm-sort-icon" :class="{ active: rolesSortBy === 'Code' }">
-                      {{ rolesSortBy === 'Code' ? (rolesSortDir === 'asc' ? '↑' : '↓') : '↕' }}
-                    </span>
-                  </th>
-                  <th
-                    class="tecnm-th-sortable"
                     @click="toggleRoleSort('Name')"
                   >
-                    Nombre
+                    Rol
                     <span class="tecnm-sort-icon" :class="{ active: rolesSortBy === 'Name' }">
                       {{ rolesSortBy === 'Name' ? (rolesSortDir === 'asc' ? '↑' : '↓') : '↕' }}
                     </span>
@@ -725,17 +772,17 @@ onMounted(async () => {
               </thead>
               <tbody id="rolesTableBody">
                 <tr v-if="rolesLoading">
-                  <td colspan="5" class="tecnm-table-empty">
+                  <td colspan="4" class="tecnm-table-empty">
                     Cargando roles...
                   </td>
                 </tr>
                 <tr v-else-if="rolesError">
-                  <td colspan="5" class="tecnm-table-empty tecnm-text-danger">
+                  <td colspan="4" class="tecnm-table-empty tecnm-text-danger">
                     {{ rolesError }}
                   </td>
                 </tr>
                 <tr v-else-if="roles.length === 0">
-                  <td colspan="5" class="tecnm-table-empty">
+                  <td colspan="4" class="tecnm-table-empty">
                     No hay roles registrados.
                   </td>
                 </tr>
@@ -744,8 +791,7 @@ onMounted(async () => {
                   v-else
                   :key="r.id"
                 >
-                  <td><strong>{{ r.code }}</strong></td>
-                  <td>{{ r.name }}</td>
+                  <td><strong>{{ formatShortRoleLabel(r.code || r.name) }}</strong></td>
                   <td>{{ r.description || '—' }}</td>
                   <td>
                     <div class="tecnm-d-flex tecnm-gap-1" style="flex-wrap: wrap;">
@@ -755,7 +801,7 @@ onMounted(async () => {
                           :key="p.id"
                           class="tecnm-badge tecnm-badge-neutral"
                         >
-                          {{ p.slug }}
+                          {{ p.name || p.slug }}
                         </span>
                       </template>
                       <span v-else class="tecnm-form-hint">Sin permisos</span>
@@ -961,7 +1007,7 @@ onMounted(async () => {
                       v-else-if="u.role"
                       class="tecnm-badge tecnm-badge-approved"
                     >
-                      {{ roleOptions.find(r => r.code === u.role)?.name || u.role }}
+                      {{ formatRoleDisplayName(u.role) }}
                     </span>
                     <span
                       v-else
@@ -1087,7 +1133,7 @@ onMounted(async () => {
                   style="margin-bottom: 1rem;"
                 >
                   <h4 class="tecnm-perm-section-title" style="font-size: 0.875rem; font-weight: 700; color: var(--tecnm-primary-dark); margin-bottom: 0.5rem;">
-                    Módulo: {{ m.moduleName }} ({{ m.moduleSlug }})
+                    Módulo: {{ m.moduleName }}
                   </h4>
                   <div
                     class="tecnm-perm-section-body"
@@ -1104,7 +1150,7 @@ onMounted(async () => {
                         type="checkbox"
                         :value="p.id"
                       />
-                      <span><strong>{{ p.slug }}</strong> — {{ p.name }}</span>
+                      <span>{{ p.name }}</span>
                     </label>
                   </div>
                 </div>

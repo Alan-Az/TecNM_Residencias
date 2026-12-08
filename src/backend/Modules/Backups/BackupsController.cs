@@ -82,6 +82,17 @@ public class BackupsController : ControllerBase
         return File(stream, contentType, fileName, enableRangeProcessing: true);
     }
 
+    [HttpGet("{id:long}/chain-download")]
+    public async Task<IActionResult> DownloadChain(long id, CancellationToken ct = default)
+    {
+        var result = await _backupService.OpenBackupChainDownloadStreamAsync(id, ct);
+        if (!result.IsSuccess)
+            return StatusCode(result.StatusCode ?? 400, new { message = result.ErrorMessage });
+
+        var (stream, contentType, fileName) = result.Data;
+        return File(stream, contentType, fileName, enableRangeProcessing: true);
+    }
+
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> SoftDelete(long id, CancellationToken ct = default)
     {

@@ -601,3 +601,41 @@ Ref: advisory_sessions.document_id > documents.id [delete: set null]
 Ref: official_template_versions.official_template_id > official_templates.id [delete: cascade]
 Ref: notifications.career_id > careers.id [delete: set null]
 Ref: user_notification_reads.notification_id > notifications.id [delete: cascade]
+
+Table backup_snapshots {
+  id bigint [pk, increment]
+  snapshot_type varchar(32) [not null]
+  trigger_source varchar(24) [not null]
+  status varchar(24) [not null]
+  file_name varchar(255)
+  relative_path varchar(500)
+  attachments_file_name varchar(255)
+  size_bytes bigint [not null]
+  sha256_checksum varchar(64)
+  duration_ms bigint [not null]
+  started_at timestamptz
+  completed_at timestamptz
+  verified_at timestamptz
+  verification_status varchar(24)
+  notes varchar(500)
+  error_summary varchar(500)
+  backup_format varchar(32)
+  parent_snapshot_id bigint
+  is_active boolean [not null]
+  is_visible boolean [not null]
+  display_order int [not null]
+  created_by varchar(150)
+  updated_by varchar(150)
+  deleted_by varchar(150)
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz
+}
+
+Table login_control_completions {
+  lookup_hash varchar(64) [pk]
+  encrypted_payload bytea [not null]
+  expires_at timestamptz [not null]
+}
+
+Ref: backup_snapshots.parent_snapshot_id > backup_snapshots.id [delete: restrict]

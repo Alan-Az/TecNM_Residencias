@@ -10,6 +10,7 @@ public interface IBackupService
     Task<Result<BackupSyncResultDto>> SyncDiskBackupsAsync(CancellationToken ct = default);
     Task<Result<BackupVerificationDto>> VerifySnapshotAsync(long id, CancellationToken ct = default);
     Task<Result<(Stream Stream, string ContentType, string FileName)>> OpenDownloadStreamAsync(long id, CancellationToken ct = default);
+    Task<Result<(Stream Stream, string ContentType, string FileName)>> OpenBackupChainDownloadStreamAsync(long id, CancellationToken ct = default);
     Task<Result<bool>> SoftDeleteSnapshotAsync(long id, CancellationToken ct = default);
 }
 
@@ -22,5 +23,26 @@ public interface IBackupProcessRunner
         string username,
         string password,
         string outputGzipPath,
+        CancellationToken ct = default);
+
+    Task<(int ExitCode, string ErrorOutput)> RunPgBaseBackupAsync(
+        string host,
+        string port,
+        string username,
+        string password,
+        string outputDirectory,
+        string? incrementalManifestPath,
+        CancellationToken ct = default);
+
+    Task<(int ExitCode, string ErrorOutput)> RunPgVerifyBackupAsync(
+        string backupDirectory,
+        CancellationToken ct = default);
+
+    Task<string?> CheckPhysicalBackupReadinessAsync(
+        string host,
+        string port,
+        string database,
+        string username,
+        string password,
         CancellationToken ct = default);
 }

@@ -69,7 +69,7 @@ export async function downloadDocumentBlob(docId: number | string) {
 }
 
 export async function fetchProjectAdvisorySessions(projectId: number | string) {
-  const { data } = await apiClient.get(`/v1/evaluations/advisory-sessions/project/${projectId}`)
+  const { data } = await apiClient.get(`/v1/evaluations/sessions/project/${projectId}`)
   return data
 }
 

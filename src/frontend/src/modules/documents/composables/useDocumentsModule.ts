@@ -1,5 +1,5 @@
 import { ref, computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/modules/auth'
 import { useMutation } from '@/shared/composables/useMutation'
 import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
@@ -101,6 +101,7 @@ export function formatFileSize(bytes?: number | null): string {
 export function useDocumentsModule() {
   const { guardMutation, mutationPending } = useMutation()
   const route = useRoute()
+  const router = useRouter()
   const authStore = useAuthStore()
   const { open: openGlobalSearch } = useGlobalSearch()
   const { showAudit } = useAudit()
@@ -1114,7 +1115,7 @@ export function useDocumentsModule() {
     if (statusForm.value.status === 'rejected' && currentProject.value?.id) {
       try {
         const sesRes = await fetchProjectAdvisorySessions(currentProject.value.id)
-        const sessionsList = sesRes.data?.items || (Array.isArray(sesRes.data) ? sesRes.data : [])
+        const sessionsList = sesRes?.items || (Array.isArray(sesRes) ? sesRes : [])
         if (sessionsList.length > 0) {
           const scheduleAnother = await confirm({
             title: 'Asesoría ya registrada para este proyecto',
@@ -1123,7 +1124,8 @@ export function useDocumentsModule() {
             cancelText: 'Dejar Sin Agendar (Regresar Documento)',
           })
           if (scheduleAnother) {
-            window.location.href = `/evaluations/advisory-sessions?projectId=${currentProject.value.id}`
+            await router.push({ path: '/evaluations', query: { projectId: String(currentProject.value.id) } })
+            return
           }
         }
       } catch (checkErr) {

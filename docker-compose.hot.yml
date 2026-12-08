@@ -1,0 +1,19 @@
+services:
+  frontend:
+    image: node:20-slim
+    pull_policy: if_not_present
+    working_dir: /app
+    command: ["sh", "-c", "npx vite --host 0.0.0.0 --port 443"]
+    environment:
+      - VITE_DEV_HTTPS=true
+      - VITE_DEV_PORT=443
+      - VITE_DEV_CERT=/etc/nginx/certs/residencias.crt
+      - VITE_DEV_KEY=/etc/nginx/certs/residencias.key
+    volumes:
+      - ./src/frontend:/app
+      - ./docker/nginx/certs:/etc/nginx/certs:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M

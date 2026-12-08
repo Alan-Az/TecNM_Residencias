@@ -10,6 +10,8 @@ public class BackupSnapshot : BaseEntity
     public string? FileName { get; set; }
     public string? RelativePath { get; set; }
     public string? AttachmentsFileName { get; set; }
+    public string? BackupFormat { get; set; }
+    public long? ParentSnapshotId { get; set; }
     public long SizeBytes { get; set; }
     public string? Sha256Checksum { get; set; }
     public long DurationMs { get; set; }

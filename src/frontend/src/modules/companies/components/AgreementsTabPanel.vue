@@ -71,7 +71,7 @@ const emit = defineEmits<{
 
       <div class="tecnm-toolbar-actions">
         <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <label for="agreementStatusFilterSelect" style="font-size: 0.85rem; font-weight: 500;">Status:</label>
+          <label for="agreementStatusFilterSelect" style="font-size: 0.85rem; font-weight: 500;">Estatus:</label>
           <select
             id="agreementStatusFilterSelect"
             :value="statusFilter"

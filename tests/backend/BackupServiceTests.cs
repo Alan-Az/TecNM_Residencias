@@ -90,6 +90,38 @@ public class BackupServiceTests : IDisposable
             await gzip.WriteAsync(sql, ct);
             return (0, string.Empty);
         }
+
+        public async Task<(int ExitCode, string ErrorOutput)> RunPgBaseBackupAsync(
+            string host,
+            string port,
+            string username,
+            string password,
+            string outputDirectory,
+            string? incrementalManifestPath,
+            CancellationToken ct = default)
+        {
+            if (incrementalManifestPath is not null && !File.Exists(incrementalManifestPath))
+                return (-1, "No existe el manifiesto padre.");
+            Directory.CreateDirectory(outputDirectory);
+            await File.WriteAllTextAsync(Path.Combine(outputDirectory, "backup_manifest"), $"manifest-{Guid.NewGuid():N}", ct);
+            await File.WriteAllTextAsync(Path.Combine(outputDirectory, "PG_VERSION"), "19", ct);
+            return (0, string.Empty);
+        }
+
+        public Task<(int ExitCode, string ErrorOutput)> RunPgVerifyBackupAsync(
+            string backupDirectory,
+            CancellationToken ct = default) =>
+            Task.FromResult(File.Exists(Path.Combine(backupDirectory, "backup_manifest"))
+                ? (0, string.Empty)
+                : (1, "Falta backup_manifest."));
+
+        public Task<string?> CheckPhysicalBackupReadinessAsync(
+            string host,
+            string port,
+            string database,
+            string username,
+            string password,
+            CancellationToken ct = default) => Task.FromResult<string?>(null);
     }
 
     private (AppDbContext Db, AppReadDbContext ReadDb, BackupService Service) CreateService(IBackupProcessRunner? runner = null)
@@ -167,6 +199,96 @@ public class BackupServiceTests : IDisposable
 
         Assert.False(result.IsSuccess);
         Assert.Equal(409, result.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateManualBackupAsync_RejectsIncrementalWithoutPhysicalFullBaseline()
+    {
+        var (db, readDb, service) = CreateService();
+        await using var _ = db;
+        await using var __ = readDb;
+
+        var result = await service.CreateManualBackupAsync(new CreateBackupRequestDto { SnapshotType = "incremental" });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(409, result.StatusCode);
+        Assert.Contains("respaldo completo", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task SoftDeleteSnapshotAsync_ProtectsBackupRequiredByCompletedIncremental()
+    {
+        var (db, readDb, service) = CreateService();
+        await using var _ = db;
+        await using var __ = readDb;
+
+        var full = new BackupSnapshot
+        {
+            SnapshotType = "full_system",
+            BackupFormat = "pg_physical_v1",
+            Status = "completed",
+            FileName = "full.tar.gz",
+            RelativePath = "full.tar.gz",
+            StartedAt = DateTime.UtcNow
+        };
+        db.BackupSnapshots.Add(full);
+        await db.SaveChangesAsync();
+        db.BackupSnapshots.Add(new BackupSnapshot
+        {
+            SnapshotType = "incremental",
+            BackupFormat = "pg_physical_v1",
+            ParentSnapshotId = full.Id,
+            Status = "completed",
+            FileName = "incremental.tar.gz",
+            RelativePath = "incremental.tar.gz",
+            StartedAt = DateTime.UtcNow.AddMinutes(1)
+        });
+        await db.SaveChangesAsync();
+
+        var result = await service.SoftDeleteSnapshotAsync(full.Id);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(409, result.StatusCode);
+        Assert.True(full.IsActive);
+    }
+
+    [Fact]
+    public async Task CreateManualBackupAsync_CreatesAndDownloadsPhysicalIncrementalChain()
+    {
+        Directory.CreateDirectory(_uploadsDir);
+        var existingPath = Path.Combine(_uploadsDir, "expediente.txt");
+        var deletedPath = Path.Combine(_uploadsDir, "anterior.txt");
+        await File.WriteAllTextAsync(existingPath, "versión completa");
+        await File.WriteAllTextAsync(deletedPath, "se eliminará");
+
+        var (db, readDb, service) = CreateService();
+        await using var _ = db;
+        await using var __ = readDb;
+
+        var full = await service.CreateManualBackupAsync(new CreateBackupRequestDto { SnapshotType = "full_system" });
+        Assert.True(full.IsSuccess);
+        Assert.Equal("pg_physical_v1", full.Data!.BackupFormat);
+        Assert.Null(full.Data.ParentSnapshotId);
+
+        await File.WriteAllTextAsync(existingPath, "versión incremental");
+        await File.WriteAllTextAsync(Path.Combine(_uploadsDir, "nuevo.txt"), "archivo nuevo");
+        File.Delete(deletedPath);
+        var incremental = await service.CreateManualBackupAsync(new CreateBackupRequestDto { SnapshotType = "incremental" });
+
+        Assert.True(incremental.IsSuccess);
+        Assert.Equal(full.Data.Id, incremental.Data!.ParentSnapshotId);
+        Assert.Equal("incremental", incremental.Data.SnapshotType);
+
+        var verification = await service.VerifySnapshotAsync(incremental.Data.Id);
+        Assert.True(verification.IsSuccess);
+        Assert.True(verification.Data!.IsValid);
+
+        var chainResult = await service.OpenBackupChainDownloadStreamAsync(incremental.Data.Id);
+        Assert.True(chainResult.IsSuccess);
+        await using var chainStream = chainResult.Data.Stream;
+        using var chainArchive = new ZipArchive(chainStream, ZipArchiveMode.Read, leaveOpen: true);
+        Assert.Contains(chainArchive.Entries, entry => entry.FullName.Contains("backup_system_full_", StringComparison.Ordinal));
+        Assert.Contains(chainArchive.Entries, entry => entry.FullName.Contains("backup_system_incremental_", StringComparison.Ordinal));
     }
 
     [Fact]

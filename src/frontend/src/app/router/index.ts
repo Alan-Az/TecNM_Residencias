@@ -23,6 +23,7 @@ declare module 'vue-router' {
     permission?: string
     navActive?: string
     title?: string
+    errorType?: 'forbidden' | 'server'
   }
 }
 
@@ -45,6 +46,18 @@ export function createAppRouter(history: RouterHistory) {
       ...backupsRoutes,
       ...notificationsRoutes,
       {
+        path: '/error/access-denied',
+        name: 'AccessDenied',
+        component: () => import('@/shared/views/ErrorView.vue'),
+        meta: { isPublic: true, errorType: 'forbidden', title: 'Acceso restringido - Sistema de Residencias' },
+      },
+      {
+        path: '/error/server',
+        name: 'ServerError',
+        component: () => import('@/shared/views/ErrorView.vue'),
+        meta: { isPublic: true, errorType: 'server', title: 'Servicio no disponible - Sistema de Residencias' },
+      },
+      {
         path: '/:pathMatch(.*)*',
         name: 'NotFound',
         component: () => import('@/shared/views/NotFoundView.vue'),
@@ -63,8 +76,10 @@ export function createAppRouter(history: RouterHistory) {
     if (to.meta.guestOnly && hasSession) return { path: '/dashboard' }
 
     if (!hasSession && (!to.meta.isPublic || (to.meta.guestOnly && to.query.central !== '1'))) {
-      window.location.replace(import.meta.env.VITE_LOGIN_CONTROL_URL || 'https://localhost:5175')
-      return false
+      // Residencias solo puede completar un acceso iniciado desde LoginControl
+      // (con ticket/cookie de un solo uso). No enviar a localhost: ese host sería
+      // la máquina del usuario y no el servidor institucional.
+      return { path: '/auth/login', query: { central: '1', reason: 'session-expired' } }
     }
 
     const { roles, permission } = to.meta

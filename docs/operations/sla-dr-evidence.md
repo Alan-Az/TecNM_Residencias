@@ -21,7 +21,7 @@
    - Meta propuesta: $\le 15\text{ min}$ ($900\text{ s}$).
 4. **Objetivo de Punto de Recuperación ($\text{RPO}$):**
    $$\text{RPO} = t_{\text{incidente}} - t_{\text{último\_punto\_recuperable\_verificado}}$$
-   - Meta propuesta: $\le 24\text{ h}$ con una copia diaria terminada y verificada. El cron incluye una copia física completa con WAL cada día; una cadena incremental diferencial y su restauración siguen pendientes.
+   - Meta propuesta: $\le 24\text{ h}$ con una copia diaria terminada y verificada. El módulo web ya crea cadenas físicas incrementales y deltas de adjuntos; aún falta validarlas de extremo a extremo con PostgreSQL 19 antes de medir un RPO operativo. El cron diario todavía crea un completo físico.
 
 ---
 
@@ -34,7 +34,7 @@
 | **Web Service B2B externo (IFF-1019)** | Implementación de cliente servidor-a-servidor con `Authorization: Bearer <API_KEY>` y `controlNumber`, con respaldo local automático en `student_requirement_statuses`, y endpoint `POST /api/v1/students/{id}/sync-requirements`. | [ExternalRequirementsService.cs](file:///home/lux_az/Documentos/Dev/Recidencias/TecNM_Residencias/src/backend/Modules/Students/ExternalRequirementsService.cs), [StudentsController.cs](file:///home/lux_az/Documentos/Dev/Recidencias/TecNM_Residencias/src/backend/Modules/Students/StudentsController.cs) |
 | **Búsqueda Global en Tablas** | Unificación de las 13 vistas de tabla del frontend sobre `POST /api/v1/searches/filter-paged` respaldado por 10 vistas SQL `vw_search_*` y definición de `official_templates` en el esquema SQL. | [globalSearch.js](file:///home/lux_az/Documentos/Dev/Recidencias/TecNM_Residencias/src/frontend/src/shared/api/globalSearch.ts), [DbSeeder.cs](file:///home/lux_az/Documentos/Dev/Recidencias/TecNM_Residencias/src/backend/Data/DbSeeder.cs) |
 | **TLS/HTTPS en Proxy Inverso (IFH-1002)** | Generación local de certificados TLS fuera de Git (`docker/nginx/certs/` en `.gitignore`), redirección HTTP `:80 -> https://$host:8443` y terminación TLSv1.2/TLSv1.3 en Nginx con HSTS. | [generate-tls-certs.sh](file:///home/lux_az/Documentos/Dev/Recidencias/TecNM_Residencias/scripts/generate-tls-certs.sh), [reverse-proxy.conf](file:///home/lux_az/Documentos/Dev/Recidencias/TecNM_Residencias/docker/nginx/reverse-proxy.conf) |
-| **Replicación Streaming y Respaldos (IFF-1026)** | Configuración de maestro y réplica de lectura; script físico diario que empaqueta copia completa con WAL; cron `--dry-run`. No es respaldo diferencial ni se ha probado su restauración física. | [AppReadDbContext.cs](../../src/backend/Data/AppReadDbContext.cs), [backup-incremental.sh](../../database/scripts/backup-incremental.sh), [install-backup-cron.sh](../../scripts/install-backup-cron.sh) |
+| **Replicación Streaming y Respaldos (IFF-1026)** | Configuración de maestro y réplica de lectura; módulo web con respaldo completo físico e incrementales enlazados; cron `--dry-run` mantiene completos físicos. La restauración integrada del módulo aún no se prueba en PostgreSQL 19. | [AppReadDbContext.cs](../../src/backend/Data/AppReadDbContext.cs), [módulo Backups](../../src/backend/Modules/Backups/), [guía incremental](../database/backup-incremental-postgresql19.md) |
 | **OpenAPI 3.0 + UI Interactiva (IFF-1019)** | Enriquecimiento de `GET /api/v1/openapi.json` con parámetros, `requestBody` y `securitySchemes.Bearer`, más UI offline en `GET /api/docs`. | [Program.cs](file:///home/lux_az/Documentos/Dev/Recidencias/TecNM_Residencias/src/backend/Program.cs) |
 
 ---

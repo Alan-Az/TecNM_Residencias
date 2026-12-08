@@ -35,6 +35,12 @@ describe('module routes', () => {
     expect(router.currentRoute.value.fullPath).toBe('/dashboard')
   })
 
+  it('returns unauthenticated users to the central-login completion route', async () => {
+    await router.push('/dashboard')
+
+    expect(router.currentRoute.value.fullPath).toBe('/auth/login?central=1&reason=session-expired')
+  })
+
   it('preserves role-denied redirects and the careers route for admin', async () => {
     authenticate('student')
     await router.push('/admin/careers')

@@ -51,11 +51,6 @@ export async function downloadDocumentBlob(docId: number | string) {
   return apiClient.get(`/v1/documents/${docId}/download`, { responseType: 'blob' })
 }
 
-export async function fetchProjectAdvisorySessions(projectId: number | string) {
-  const { data } = await apiClient.get(`/v1/evaluations/advisory-sessions/project/${projectId}`)
-  return data
-}
-
 export async function fetchProjectSessionsPaginated(
   projectId: number | string,
   params: Record<string, unknown>

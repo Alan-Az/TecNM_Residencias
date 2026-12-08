@@ -15,7 +15,6 @@ source "$SCRIPT_DIR/scripts/lib/deps.sh"
 source "$SCRIPT_DIR/scripts/lib/server-ops.sh"
 
 export COMPOSE_FILE="${COMPOSE_FILE:-$SCRIPT_DIR/docker-compose.yml}"
-ensure_env_credentials "$SCRIPT_DIR/.env" "$SCRIPT_DIR/.env.example"
 
 # Cargar variables de .env de forma segura (soporta valores con espacios sin comillas)
 if [ -f "$SCRIPT_DIR/.env" ]; then
@@ -244,6 +243,9 @@ control_prepare_native_frontend() {
 control_prepare_dependencies() {
     local db_mode="$1" backend_mode="$2" frontend_mode="$3" proxy_mode="$4" rebuild="${5:-missing}"
     local -a images=() builds=()
+    if [[ -n "$db_mode" || -n "$backend_mode" ]]; then
+        ensure_env_credentials "$SCRIPT_DIR/.env" "$SCRIPT_DIR/.env.example" || return 1
+    fi
     if [[ -n "$db_mode" ]]; then
         [[ -n "$DB_PASSWORD" ]] || { printf '%s\n' 'Configura DB_PASSWORD en .env.' >&2; return 1; }
         control_require_app_credentials || return 1
@@ -385,6 +387,10 @@ start_db_in_mode() {
     else
         echo -e "\n${YELLOW}[BD]${NC} ${CYAN}Verificando PostgreSQL nativo en el SO (puerto ${DB_EXTERNAL_PORT})...${NC}"
         bash "$SCRIPT_DIR/database/scripts/setup-local-postgres.sh"
+    fi
+    if [[ "${ENV_CREDENTIALS_CREATED:-false}" == true ]]; then
+        print_db_credentials_summary
+        ENV_CREDENTIALS_CREATED=false
     fi
 }
 
@@ -656,6 +662,9 @@ action_recreate_all_nocache() {
     start_proxy_in_docker docker || return 1
 
     echo -e "${GREEN}✅ Imágenes actualizadas y aplicaciones reconstruidas sin caché.${NC}"
+    if [[ "${ENV_CREDENTIALS_CREATED:-false}" == true ]]; then
+        print_db_credentials_summary
+    fi
 }
 
 action_recreate_db() {
@@ -759,6 +768,7 @@ action_recreate_db() {
             bash "$SCRIPT_DIR/database/scripts/setup-local-postgres.sh" -y
         fi
         echo -e "\n${GREEN}✅ Base de datos borrada y recreada desde 0 correctamente.${NC}"
+        print_db_credentials_summary
     else
         echo -e "${RED}❌ Opción inválida.${NC}"
     fi

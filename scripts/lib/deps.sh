@@ -281,10 +281,11 @@ _generate_random_secret() {
     fi
 }
 
-# Garantizar .env, DB_PASSWORD (admin), DB_APP_PASSWORD y JWT_SECRET sin sobrescribir valores válidos
+# Garantizar .env, DB_USER/DB_PASSWORD (admin), DB_APP_USER/DB_APP_PASSWORD y JWT_SECRET
 ensure_env_credentials() {
     local env_file="${1:-.env}"
     local example_file="${2:-${env_file}.example}"
+    ENV_CREDENTIALS_CREATED="${ENV_CREDENTIALS_CREATED:-false}"
     if [ ! -f "$env_file" ]; then
         if [ -f "$example_file" ]; then
             cp "$example_file" "$env_file"
@@ -296,7 +297,7 @@ ensure_env_credentials() {
         fi
     fi
 
-    local db_user db_app_user db_pass db_app_pass
+    local db_user db_app_user db_pass db_app_pass input_user
     db_user="$(_read_env_value "$env_file" "DB_USER")"
     db_user="${db_user:-residency_user}"
     db_app_user="$(_read_env_value "$env_file" "DB_APP_USER")"
@@ -305,7 +306,12 @@ ensure_env_credentials() {
     db_pass="$(_read_env_value "$env_file" "DB_PASSWORD")"
     if [ -z "$db_pass" ]; then
         if [ -t 0 ]; then
-            echo -e "\n${CYAN}🔑 Configuración inicial de credenciales PostgreSQL (se guardan una sola vez en ${env_file})${NC}"
+            echo -e "\n${CYAN}🔑 Configuración inicial de PostgreSQL (se guarda una sola vez en ${env_file})${NC}"
+            read -r -p "👉 Usuario ADMIN PostgreSQL [${db_user}]: " input_user
+            if [ -n "$input_user" ]; then
+                db_user="$input_user"
+                _upsert_env_value "$env_file" "DB_USER" "$db_user"
+            fi
             read -r -s -p "👉 Contraseña ADMIN PostgreSQL (${db_user}) [Enter = generar para BD nueva]: " db_pass
             echo ""
         fi
@@ -319,12 +325,19 @@ ensure_env_credentials() {
             fi
         fi
         _upsert_env_value "$env_file" "DB_PASSWORD" "$db_pass"
+        ENV_CREDENTIALS_CREATED=true
     fi
+    export DB_USER="$db_user"
     export DB_PASSWORD="$db_pass"
 
     db_app_pass="$(_read_env_value "$env_file" "DB_APP_PASSWORD")"
     if [ -z "$db_app_pass" ] || [ "$db_app_pass" = "$db_pass" ]; then
         if [ -t 0 ]; then
+            read -r -p "👉 Usuario de API para la BD [${db_app_user}] (distinto a ${db_user}): " input_user
+            if [ -n "$input_user" ] && [ "$input_user" != "$db_user" ]; then
+                db_app_user="$input_user"
+                _upsert_env_value "$env_file" "DB_APP_USER" "$db_app_user"
+            fi
             read -r -s -p "👉 Contraseña de API PostgreSQL (${db_app_user}, distinta a la admin) [Enter = generar]: " db_app_pass
             echo ""
         fi
@@ -333,10 +346,19 @@ ensure_env_credentials() {
             echo -e "   ${GREEN}🔐 DB_APP_PASSWORD generado en ${env_file}.${NC}"
         fi
         _upsert_env_value "$env_file" "DB_APP_PASSWORD" "$db_app_pass"
+        ENV_CREDENTIALS_CREATED=true
     fi
+    export DB_APP_USER="$db_app_user"
     export DB_APP_PASSWORD="$db_app_pass"
+    export ENV_CREDENTIALS_CREATED
 
     ensure_jwt_secret "$env_file"
+}
+
+print_db_credentials_summary() {
+    echo -e "\n${CYAN}📋 Credenciales PostgreSQL para '${DB_NAME:-postgre_recidencias}':${NC}"
+    echo -e "   • Admin BD : usuario ${WHITE}${DB_USER:-residency_user}${NC} | contraseña ${WHITE}${DB_PASSWORD:-}${NC}"
+    echo -e "   • API App  : usuario ${WHITE}${DB_APP_USER:-residency_app}${NC} | contraseña ${WHITE}${DB_APP_PASSWORD:-}${NC}"
 }
 
 # Garantizar JWT_SECRET válido (>= 32 bytes y no valor de ejemplo) en .env

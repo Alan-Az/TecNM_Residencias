@@ -333,7 +333,7 @@ stop_conflicting_db() {
     if [ "$target_mode" != "docker" ]; then
         if is_container_running "$DB_CONTAINER" || is_container_running "$DB_REPLICA_CONTAINER"; then
             echo -e "   ${YELLOW}🔄 Deteniendo contenedores de BD Docker para usar PostgreSQL local en puerto ${DB_EXTERNAL_PORT}...${NC}"
-            dc_cmd stop postgres postgres_replica
+            dc_cmd stop postgres postgres_replica 2>/dev/null || true
         fi
     fi
 }

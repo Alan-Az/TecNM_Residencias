@@ -271,10 +271,11 @@ public class DocumentService : IDocumentService
         if (DocumentType.IsAdvanceType(document.DocumentType))
         {
             var isAdvisor = _currentUser.IsInRole(UserRole.Advisor);
+            var isCareerHead = _currentUser.IsInRole(UserRole.CareerHead);
             var isAdmin = _currentUser.IsInRole(UserRole.Admin);
-            if (!isAdvisor && !isAdmin)
+            if (!isAdvisor && !isCareerHead && !isAdmin)
             {
-                throw new UnauthorizedAccessException("Los avances de residencia únicamente pueden ser calificados y validados por el Asesor asignado.");
+                throw new UnauthorizedAccessException("Los avances de residencia únicamente pueden ser calificados y validados por el Asesor asignado o Jefe de Carrera.");
             }
         }
 

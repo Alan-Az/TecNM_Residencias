@@ -186,7 +186,7 @@ CREATE TABLE user_roles (
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP WITH TIME ZONE NULL,
     CONSTRAINT fk_user_roles_roles FOREIGN KEY (role_id) REFERENCES roles (id) ON DELETE CASCADE,
-    CONSTRAINT uq_user_roles_email_role UNIQUE (email, role_id)
+    CONSTRAINT uq_user_roles_email UNIQUE (email)
 );
 
 -- ------------------------------------------------------------------------------

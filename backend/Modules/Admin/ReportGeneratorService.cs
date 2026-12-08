@@ -10,13 +10,12 @@ public class ReportGeneratorService : IReportGeneratorService
     private readonly AppDbContext _context;
     private readonly ICurrentUserService _currentUser;
 
-    [ActivatorUtilitiesConstructor]
     public ReportGeneratorService(AppReadDbContext context, ICurrentUserService currentUser)
         : this((AppDbContext)context, currentUser)
     {
     }
 
-    public ReportGeneratorService(AppDbContext context, ICurrentUserService currentUser)
+    internal ReportGeneratorService(AppDbContext context, ICurrentUserService currentUser)
     {
         _context = context;
         _currentUser = currentUser;

@@ -22,7 +22,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ix_role_permissions_role_permission ON role_pe
 
 -- Identidad Federada (Roles y Carreras)
 CREATE INDEX IF NOT EXISTS ix_user_roles_role_id ON user_roles (role_id);
-CREATE INDEX IF NOT EXISTS ix_user_roles_email ON user_roles (email);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_email_lower ON user_roles (lower(email));
 CREATE INDEX IF NOT EXISTS ix_user_roles_login_control_user_id ON user_roles (login_control_user_id);
 CREATE INDEX IF NOT EXISTS ix_user_careers_email ON user_careers (email);
 CREATE INDEX IF NOT EXISTS ix_user_careers_career_id ON user_careers (career_id);

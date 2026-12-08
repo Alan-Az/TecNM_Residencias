@@ -47,8 +47,7 @@ public class UserRoleAssignmentConfiguration : IEntityTypeConfiguration<UserRole
             .HasForeignKey(ur => ur.RoleId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasIndex(ur => new { ur.Email, ur.RoleId }).IsUnique();
-        builder.HasIndex(ur => ur.Email);
+        builder.HasIndex(ur => ur.Email).IsUnique();
         builder.HasIndex(ur => ur.LoginControlUserId);
     }
 }

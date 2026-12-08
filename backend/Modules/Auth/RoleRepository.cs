@@ -267,6 +267,10 @@ public class RoleRepository : IRoleRepository
 
     public async Task<bool> AssignUserRolesAsync(long userId, List<long> roleIds, long performedByUserId)
     {
+        var distinctRoles = (roleIds ?? new List<long>()).Distinct().ToList();
+        if (distinctRoles.Count > 1)
+            throw new InvalidOperationException("Cada usuario solo puede tener un rol asignado.");
+
         var anchor = await _context.UserRoles.FindAsync(userId);
         if (anchor == null || !anchor.IsActive) return false;
         var rows = await _context.UserRoles.Include(r => r.Role).Where(r => r.Email.ToLower() == anchor.Email.ToLower()).ToListAsync();
@@ -365,6 +369,10 @@ public class RoleRepository : IRoleRepository
 
     public async Task<FederatedUserRecord> CreateUserAsync(string email, bool isAdmin, List<long> roleIds, long performedByUserId)
     {
+        var distinctRoles = (roleIds ?? new List<long>()).Distinct().ToList();
+        if (distinctRoles.Count > 1)
+            throw new InvalidOperationException("Cada usuario solo puede tener un rol asignado.");
+
         var cleanEmail = email.Trim().ToLowerInvariant();
         var roles = await ValidateRolesAsync(roleIds, isAdmin);
         var prior = await _context.UserRoles.Where(ur => ur.Email.ToLower() == cleanEmail).ToListAsync();
@@ -441,6 +449,12 @@ public class RoleRepository : IRoleRepository
     public async Task EnsureUserRoleAsync(string email, string roleCode, long performedByUserId)
     {
         var lower = (email ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(lower)) return;
+
+        // 1 usuario = 1 rol: si ya tiene un rol asignado, no se agrega un segundo registro.
+        var existing = await _context.UserRoles.FirstOrDefaultAsync(ur => ur.Email.ToLower() == lower);
+        if (existing != null) return;
+
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code.ToLower() == roleCode.ToLower() && r.IsActive);
         if (role == null) return;
 
@@ -452,7 +466,7 @@ public class RoleRepository : IRoleRepository
         }
         if (CareerHeadRole.IsCode(role.Code) && assignments.Any(r => r.IsActive))
             throw new RoleAssignmentException(CareerHeadRole.Conflict);
-        var existing = assignments.FirstOrDefault(r => r.RoleId == role.Id);
+        existing = assignments.FirstOrDefault(r => r.RoleId == role.Id);
         if (existing != null)
         {
             if (!existing.IsActive)
@@ -464,7 +478,6 @@ public class RoleRepository : IRoleRepository
             }
             return;
         }
-
         _context.UserRoles.Add(new UserRoleAssignment
         {
             Email = lower,

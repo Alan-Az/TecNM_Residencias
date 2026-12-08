@@ -242,6 +242,18 @@ public class DocumentsController : ControllerBase
     {
         try
         {
+            var doc = await _documentRepository.GetByIdAsync(id);
+            if (doc == null || !doc.IsActive)
+            {
+                return NotFound(new { message = $"Documento con ID {id} no encontrado." });
+            }
+
+            var access = await _projectService.CanAccessProjectAsync(doc.ProjectId);
+            if (!access.IsSuccess)
+            {
+                return StatusCode(access.StatusCode ?? 403, new { message = access.ErrorMessage });
+            }
+
             var result = await _documentService.UpdateStatusAsync(id, dto);
             if (result == null)
             {

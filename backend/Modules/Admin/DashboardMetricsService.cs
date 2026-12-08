@@ -9,13 +9,12 @@ public class DashboardMetricsService : IDashboardMetricsService
 {
     private readonly AppDbContext _context;
 
-    [ActivatorUtilitiesConstructor]
     public DashboardMetricsService(AppReadDbContext context)
         : this((AppDbContext)context)
     {
     }
 
-    public DashboardMetricsService(AppDbContext context)
+    internal DashboardMetricsService(AppDbContext context)
     {
         _context = context;
     }

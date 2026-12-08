@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # Script: control.ps1
 # Descripción: Panel unificado de control (Windows PowerShell) para TecNM Residencias.
 #   Reemplaza start-all.ps1, start-backend.ps1 y start-frontend.ps1.
@@ -20,8 +20,12 @@ $EnvConfig = @{
     DB_NAME           = "postgre_recidencias"
     DB_USER           = "residency_user"
     DB_PASSWORD       = ""
+    DB_APP_USER       = "residency_app"
+    DB_APP_PASSWORD   = ""
     JWT_SECRET        = ""
     DB_EXTERNAL_PORT  = "5439"
+    DB_REPLICA_EXTERNAL_PORT = "5440"
+    BACKEND_2_PORT    = "5186"
     BACKEND_PORT      = "5185"
     FRONTEND_PORT     = "5085"
     PROXY_PORT        = "8080"
@@ -29,10 +33,14 @@ $EnvConfig = @{
 
 $EnvFile = Join-Path $ScriptDir ".env"
 if (Test-Path $EnvFile) {
-    Get-Content $EnvFile | ForEach-Object {
+    Get-Content -LiteralPath $EnvFile -Encoding UTF8 | ForEach-Object {
         if ($_ -match "^\s*([^#][^=]+)=(.*)$") {
             $k = $matches[1].Trim()
             $v = $matches[2].Trim()
+            if ($v.Length -ge 2 -and (($v.StartsWith("'") -and $v.EndsWith("'")) -or
+                ($v.StartsWith('"') -and $v.EndsWith('"')))) {
+                $v = $v.Substring(1, $v.Length - 2)
+            }
             $EnvConfig[$k] = $v
         }
     }
@@ -40,7 +48,9 @@ if (Test-Path $EnvFile) {
 
 $DbName       = $EnvConfig["DB_NAME"]
 $DbUser       = $EnvConfig["DB_USER"]
-$DbPass       = $EnvConfig["DB_PASSWORD"]
+$DbPass       = if ($env:DB_PASSWORD) { $env:DB_PASSWORD } else { $EnvConfig["DB_PASSWORD"] }
+$DbAppUser    = if ($env:DB_APP_USER) { $env:DB_APP_USER } else { $EnvConfig["DB_APP_USER"] }
+$DbAppPass    = if ($env:DB_APP_PASSWORD) { $env:DB_APP_PASSWORD } else { $EnvConfig["DB_APP_PASSWORD"] }
 $DbPort       = [int]$EnvConfig["DB_EXTERNAL_PORT"]
 $BackendPort  = [int]$EnvConfig["BACKEND_PORT"]
 $FrontendPort = [int]$EnvConfig["FRONTEND_PORT"]
@@ -49,33 +59,144 @@ $ProxyPort    = [int]$EnvConfig["PROXY_PORT"]
 $DbContainer       = "residencia-v2-db"
 $BackendContainer  = "residencia-v2-backend"
 $FrontendContainer = "residencia-v2-frontend"
+$BackendReplicaContainer = "residencia-v2-backend-2"
+$DbReplicaContainer = "residencia-v2-db-replica"
 $ProxyContainer    = "residencia-v2-proxy"
 
 function Ensure-Dependency {
     param(
         [string]$CommandName,
         [string]$FriendlyName,
-        [string]$WingetId
+        [string]$WingetId,
+        [switch]$InstallMissing,
+        [scriptblock]$IsReady = { param($Name) Get-Command $Name -ErrorAction SilentlyContinue }
     )
-    if (Get-Command $CommandName -ErrorAction SilentlyContinue) {
-        return $true
-    }
-    Write-Host "`n⚠️  Falta una dependencia requerida: $FriendlyName ('$CommandName')." -ForegroundColor Yellow
-    $ans = Read-Host "👉 ¿Deseas que intente instalarla con winget ($WingetId)? [S/n]"
-    if ($ans -match "^[nN]") {
-        Write-Host "🛑 Instalación rechazada por el usuario. Saliendo del script." -ForegroundColor Red
-        exit 1
+
+    if (& $IsReady $CommandName) { return $true }
+    if (-not $InstallMissing -and (Read-Host "Falta $FriendlyName. ¿Instalar con winget? [S/n]") -match "^[nN]") {
+        throw "Instalación de $FriendlyName cancelada."
     }
     if (-not (Get-Command "winget" -ErrorAction SilentlyContinue)) {
-        Write-Host "❌ 'winget' no está disponible. Instala '$FriendlyName' manualmente y vuelve a intentar." -ForegroundColor Red
-        exit 1
+        throw "Instala $FriendlyName manualmente. winget no está disponible."
     }
-    winget install --id $WingetId -e --accept-source-agreements --accept-package-agreements
-    if (-not (Get-Command $CommandName -ErrorAction SilentlyContinue)) {
-        Write-Host "❌ '$CommandName' sigue sin estar disponible en el PATH (puede requerir reiniciar la terminal)." -ForegroundColor Red
-        exit 1
+
+    Write-Host "Instalando $FriendlyName..." -ForegroundColor Yellow
+    winget install --id $WingetId -e --accept-source-agreements --accept-package-agreements | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Falló la instalación de $FriendlyName (código $LASTEXITCODE)." }
+
+    $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = "$machinePath;$userPath;$env:Path"
+    if (-not (& $IsReady $CommandName)) {
+        throw "$FriendlyName sigue sin estar disponible. Abre otra terminal y vuelve a intentar."
     }
-    Write-Host "   ✅ $FriendlyName instalado correctamente." -ForegroundColor Green
+    return $true
+}
+
+function Invoke-Compose {
+    docker compose @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falló Docker Compose (código $LASTEXITCODE). Revisa el error anterior."
+    }
+}
+
+function Assert-DockerReady {
+    Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop" -InstallMissing | Out-Null
+    Invoke-Compose version --short | Out-Null
+    docker info --format '{{.ServerVersion}}' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Docker Desktop no está listo. Inicia el motor y vuelve a intentar." }
+    Invoke-Compose config --quiet
+}
+
+function Assert-DockerTls {
+    $directory = Join-Path $ScriptDir "docker/nginx/certs"
+    $cert = Join-Path $directory "residencias.crt"
+    $key = Join-Path $directory "residencias.key"
+    if ((Test-Path -LiteralPath $cert) -or (Test-Path -LiteralPath $key)) {
+        if (-not ((Test-Path -LiteralPath $cert -PathType Leaf) -and
+                  (Test-Path -LiteralPath $key -PathType Leaf) -and
+                  (Get-Item -LiteralPath $cert).Length -gt 0 -and
+                  (Get-Item -LiteralPath $key).Length -gt 0)) {
+            throw "El par TLS está incompleto. Recupera el certificado y la clave correspondientes."
+        }
+        return
+    }
+
+    $gitOpenSsl = Join-Path $env:ProgramFiles "Git/usr/bin/openssl.exe"
+    $openssl = Get-Command openssl.exe -ErrorAction SilentlyContinue
+    if ($openssl) {
+        $opensslPath = $openssl.Source
+    } else {
+        Ensure-Dependency "openssl.exe" "Git para Windows (OpenSSL)" "Git.Git" -InstallMissing -IsReady {
+            Test-Path -LiteralPath $gitOpenSsl -PathType Leaf
+        } | Out-Null
+        $opensslPath = $gitOpenSsl
+    }
+
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    $token = [Guid]::NewGuid().ToString("N")
+    $tempCert = Join-Path $directory "residencias-$token.crt"
+    $tempKey = Join-Path $directory "residencias-$token.key"
+    $oldOpenSslConf = $env:OPENSSL_CONF
+    try {
+        if ($opensslPath -eq $gitOpenSsl -and -not $env:OPENSSL_CONF) {
+            $env:OPENSSL_CONF = Join-Path $env:ProgramFiles "Git/usr/ssl/openssl.cnf"
+        }
+        & $opensslPath req -x509 -nodes -days 365 -newkey rsa:2048 -keyout $tempKey -out $tempCert -subj "/CN=residencias.tecnm-monclova.local" -addext "subjectAltName=DNS:residencias.tecnm-monclova.local,DNS:localhost,IP:127.0.0.1"
+        if ($LASTEXITCODE -ne 0) { throw "Falló la generación del par TLS local (código $LASTEXITCODE)." }
+        Move-Item -LiteralPath $tempKey -Destination $key
+        Move-Item -LiteralPath $tempCert -Destination $cert
+    } finally {
+        $env:OPENSSL_CONF = $oldOpenSslConf
+        foreach ($path in $tempKey, $tempCert) {
+            if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
+        }
+    }
+}
+
+function Prepare-DockerDependencies {
+    param([string[]]$Images, [string[]]$BuildServices)
+    Assert-DockerReady
+    if ($BuildServices -or $Images -contains "proxy") { Assert-DockerTls }
+    if ($Images) { Invoke-Compose pull --policy missing @Images }
+    if ($BuildServices) { Invoke-Compose build @BuildServices }
+}
+
+function Prepare-LocalBackend {
+    Ensure-Dependency "dotnet" ".NET 10 SDK" "Microsoft.DotNet.SDK.10" -InstallMissing -IsReady {
+        param($Name)
+        if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) { return $false }
+        $versions = & $Name --list-sdks
+        return ($LASTEXITCODE -eq 0 -and [bool]($versions -match '^10\.'))
+    } | Out-Null
+    $project = Join-Path $ScriptDir "backend/TecNM.Residency.csproj"
+    dotnet restore $project
+    if ($LASTEXITCODE -ne 0) { throw "Falló la restauración de paquetes de .NET (código $LASTEXITCODE)." }
+}
+
+function Prepare-LocalFrontend {
+    Ensure-Dependency "node" "Node.js compatible con Vite" "OpenJS.NodeJS.LTS" -InstallMissing -IsReady {
+        param($Name)
+        if (-not (Get-Command $Name -ErrorAction SilentlyContinue) -or
+            -not (Get-Command "npm.cmd" -ErrorAction SilentlyContinue)) { return $false }
+        $version = & $Name --version
+        if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v(?<major>\d+)\.(?<minor>\d+)') { return $false }
+        $major = [int]$Matches.major
+        $minor = [int]$Matches.minor
+        # frontend/package-lock.json, engines.node de Vite.
+        return (($major -eq 20 -and $minor -ge 19) -or
+                ($major -eq 22 -and $minor -ge 12) -or $major -gt 22)
+    } | Out-Null
+    if (-not (Get-Command "npm.cmd" -ErrorAction SilentlyContinue)) {
+        throw "Falta npm.cmd en la instalación de Node.js. Repara Node.js antes de iniciar."
+    }
+    $frontend = Join-Path $ScriptDir "frontend"
+    npm.cmd --prefix $frontend ls --all --include=dev --silent | Out-Null
+    if ($LASTEXITCODE -ne 0 -or
+        -not (Test-Path -LiteralPath (Join-Path $frontend "node_modules/.bin/vite.cmd") -PathType Leaf)) {
+        npm.cmd --prefix $frontend ci --include=dev
+        if ($LASTEXITCODE -ne 0) { throw "Falló npm ci (código $LASTEXITCODE)." }
+    }
 }
 
 function Test-PortListening {
@@ -118,6 +239,8 @@ function Print-Header {
 
     $services = @(
         @{ Name = "🐘 PostgreSQL (BD)";    Port = $DbPort;       Container = $DbContainer;       Pid = "" },
+        @{ Name = "PostgreSQL (Répl.)";   Port = [int]$EnvConfig["DB_REPLICA_EXTERNAL_PORT"]; Container = $DbReplicaContainer; Pid = "" },
+        @{ Name = "Backend (Réplica)";    Port = [int]$EnvConfig["BACKEND_2_PORT"]; Container = $BackendReplicaContainer; Pid = "" },
         @{ Name = "⚙️  Backend (.NET 10)"; Port = $BackendPort;  Container = $BackendContainer;  Pid = (Join-Path $RunDir "backend.pid") },
         @{ Name = "🌐 Frontend (Vue 3)";  Port = $FrontendPort; Container = $FrontendContainer; Pid = (Join-Path $RunDir "frontend.pid") },
         @{ Name = "🛡️  Nginx Proxy";       Port = $ProxyPort;    Container = $ProxyContainer;    Pid = "" }
@@ -147,11 +270,48 @@ function Ask-Scope {
 }
 
 function Apply-MigrationsDocker {
-    docker compose up -d --wait postgres
-    if ($LASTEXITCODE -ne 0) { throw "PostgreSQL no está disponible para aplicar migraciones." }
-    docker compose exec -T postgres bash /docker-entrypoint-initdb.d/04-migrations.sh
-    if ($LASTEXITCODE -ne 0) { throw "Falló una migración. Revisa el resultado antes de continuar." }
+    Invoke-Compose up -d --no-recreate --wait --wait-timeout 180 --pull missing postgres
+    $directory = Join-Path $ScriptDir "docs/database/migrations"
+    $previousEncoding = $OutputEncoding
+    try {
+        $OutputEncoding = [Text.UTF8Encoding]::new($false)
+        foreach ($migration in Get-Content -LiteralPath (Join-Path $directory "current.txt")) {
+            $sql = [IO.File]::ReadAllText((Join-Path $directory $migration))
+            $sql.Replace([string][char]13, '') | docker compose exec -T -u postgres postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+            if ($LASTEXITCODE -ne 0) { throw "Falló la migración $migration. Se detuvo la operación." }
+        }
+    } finally {
+        $OutputEncoding = $previousEncoding
+    }
     Write-Host "Migraciones verificadas." -ForegroundColor Green
+}
+
+function Initialize-DockerAppRole {
+    param([string]$Service, [switch]$HbaOnly)
+    $sql = [IO.File]::ReadAllText((Join-Path $ScriptDir "docs/database/security/provision-app.sql"))
+    $initializer = [IO.File]::ReadAllText((Join-Path $ScriptDir "docker/postgres/provision-app.sh"))
+    $payload = @(
+        'APP_PROVISION_SQL=$(awk 1 <<''RESIDENCIAS_SQL'''
+        $sql.TrimEnd()
+        "RESIDENCIAS_SQL"
+        ")"
+        $initializer.TrimEnd()
+        'exit #'
+    ) -join [char]10
+    $previousUser, $previousPassword, $previousEncoding = $env:DB_APP_USER, $env:DB_APP_PASSWORD, $OutputEncoding
+    try {
+        $env:DB_APP_USER = $DbAppUser
+        $env:DB_APP_PASSWORD = $DbAppPass
+        $OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $command = @("exec", "-T", "-u", "postgres", "-e", "DB_APP_USER", "-e", "DB_APP_PASSWORD", $Service, "sh", "-s")
+        if ($HbaOnly) { $command += @("--", "--hba-only") }
+        $payload.Replace([string][char]13, '') | docker compose @command
+        if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar el acceso de la aplicación en $Service." }
+    } finally {
+        $env:DB_APP_USER = $previousUser
+        $env:DB_APP_PASSWORD = $previousPassword
+        $OutputEncoding = $previousEncoding
+    }
 }
 
 function Ask-ServiceMode {
@@ -167,75 +327,91 @@ function Ask-ServiceMode {
 
 function Stop-ConflictingDb {
     param([string]$TargetMode)
-    if ($TargetMode -eq "docker") {
-        Get-Service -Name "postgresql*" -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq "Running" } | ForEach-Object {
-            Write-Host "   🔄 Deteniendo servicio local '$($_.Name)' para liberar el puerto $DbPort para Docker..." -ForegroundColor Yellow
-            Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue
-        }
-    } else {
-        if (Test-ContainerRunning $DbContainer) {
-            Write-Host "   🔄 Deteniendo contenedor '$DbContainer' para usar PostgreSQL local en puerto $DbPort..." -ForegroundColor Yellow
-            docker compose stop postgres
-        }
+    if ($TargetMode -eq "local" -and
+        ((Test-ContainerRunning $DbContainer) -or (Test-ContainerRunning $DbReplicaContainer))) {
+        Invoke-Compose stop postgres_replica postgres
     }
 }
 
 function Start-DbInMode {
-    param([string]$DbMode)
-    if ([string]::IsNullOrWhiteSpace($DbPass)) { throw "Configura DB_PASSWORD en .env antes de iniciar la base." }
-    Stop-ConflictingDb $DbMode
+    param([string]$DbMode, [switch]$Prepared)
     if ($DbMode -eq "docker") {
-        Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
-        Write-Host "[BD] Levantando PostgreSQL en contenedor Docker..." -ForegroundColor Yellow
-        docker compose up -d postgres
+        if ([string]::IsNullOrWhiteSpace($DbPass) -or [string]::IsNullOrWhiteSpace($DbAppPass)) {
+            throw "Configura DB_PASSWORD y DB_APP_PASSWORD antes de iniciar PostgreSQL en Docker."
+        }
+        if (-not $Prepared) { Prepare-DockerDependencies -Images @("postgres", "postgres_replica") }
         Apply-MigrationsDocker
+        Initialize-DockerAppRole "postgres"
+        Invoke-Compose up -d --no-recreate --wait --wait-timeout 180 --pull missing postgres_replica
+        Initialize-DockerAppRole "postgres_replica" -HbaOnly
     } else {
+        Stop-ConflictingDb $DbMode
         Write-Host "[BD] Usando PostgreSQL nativo en 127.0.0.1:$DbPort." -ForegroundColor Yellow
     }
 }
 
 function Start-BackendInMode {
-    param([string]$BeMode, [string]$DbMode)
-    if ([string]::IsNullOrWhiteSpace($DbPass) -or [string]::IsNullOrWhiteSpace($EnvConfig["JWT_SECRET"])) {
-        throw "Configura DB_PASSWORD y JWT_SECRET en .env antes de iniciar el backend."
+    param([string]$BeMode, [string]$DbMode, [switch]$Prepared)
+    if ([string]::IsNullOrWhiteSpace($DbAppPass) -or [string]::IsNullOrWhiteSpace($EnvConfig["JWT_SECRET"])) {
+        throw "Configura DB_APP_PASSWORD y JWT_SECRET antes de iniciar el backend."
     }
     if ($BeMode -eq "docker") {
-        Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
-        if ($DbMode -eq "local") {
-            Write-Host "[Backend] Levantando Backend Docker -> BD Nativa (host.docker.internal:$DbPort)..." -ForegroundColor Yellow
-            $env:DB_HOST = "host.docker.internal"
-            $env:DB_PORT = "$DbPort"
-        } else {
-            Write-Host "[Backend] Levantando Backend Docker -> BD Docker (postgres:5432)..." -ForegroundColor Yellow
-            $env:DB_HOST = "postgres"
-            $env:DB_PORT = "5432"
+        if (-not $Prepared) { Prepare-DockerDependencies -BuildServices @("backend") }
+        $previousHost, $previousPort = $env:DB_HOST, $env:DB_PORT
+        $previousReplicaHost, $previousReplicaPort = $env:DB_REPLICA_HOST, $env:DB_REPLICA_PORT
+        try {
+            if ($DbMode -eq "local") {
+                $env:DB_HOST = $env:DB_REPLICA_HOST = "host.docker.internal"
+                $env:DB_PORT = $env:DB_REPLICA_PORT = "$DbPort"
+            } else {
+                $env:DB_HOST = "postgres"
+                $env:DB_PORT = "5432"
+                $env:DB_REPLICA_HOST = "postgres_replica"
+                $env:DB_REPLICA_PORT = "5432"
+            }
+            Invoke-Compose up -d --no-build --pull never --no-deps --wait --wait-timeout 180 backend backend-2
+        } finally {
+            $env:DB_HOST = $previousHost
+            $env:DB_PORT = $previousPort
+            $env:DB_REPLICA_HOST = $previousReplicaHost
+            $env:DB_REPLICA_PORT = $previousReplicaPort
         }
-        docker compose up -d --no-deps --force-recreate backend
     } else {
-        Ensure-Dependency "dotnet" ".NET 10 SDK" "Microsoft.DotNet.SDK.10"
+        if ($DbMode -eq "docker") {
+            $published = docker compose port postgres 5432
+            if ($LASTEXITCODE -ne 0 -or $published -ne "127.0.0.1:$DbPort") {
+                throw "El backend local requiere que habilites docker-compose.dev.yml de forma explícita."
+            }
+        }
+        if (-not $Prepared) { Prepare-LocalBackend }
         Stop-LocalPid (Join-Path $RunDir "backend.pid") "Backend"
-        Write-Host "[Backend] Iniciando Backend .NET local -> 127.0.0.1:$DbPort ($DbMode)..." -ForegroundColor Yellow
-        $env:ConnectionStrings__DefaultConnection = "Host=127.0.0.1;Port=$DbPort;Database=$DbName;Username=$DbUser;Password=$DbPass"
+
+        $connection = [System.Data.Common.DbConnectionStringBuilder]::new()
+        $connection["Host"] = "127.0.0.1"
+        $connection["Port"] = $DbPort
+        $connection["Database"] = $DbName
+        $connection["Username"] = $DbAppUser
+        $connection["Password"] = $DbAppPass
+        $env:ConnectionStrings__DefaultConnection = $connection.ConnectionString
+        $env:ConnectionStrings__ReadReplicaConnection = $connection.ConnectionString
         $env:Jwt__Secret = $EnvConfig["JWT_SECRET"]
-        $p = Start-Process -FilePath "dotnet" -ArgumentList "run --project `"$ScriptDir\backend\TecNM.Residency.csproj`" --launch-profile http" -PassThru
+        $project = Join-Path $ScriptDir "backend/TecNM.Residency.csproj"
+        $arguments = 'run --no-restore --project "{0}" --launch-profile http' -f $project
+        $p = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -WindowStyle Hidden
         $p.Id | Out-File (Join-Path $RunDir "backend.pid")
     }
 }
 
 function Start-FrontendInMode {
-    param([string]$FeMode)
+    param([string]$FeMode, [switch]$Prepared)
     if ($FeMode -eq "docker") {
-        Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
-        Write-Host "[Frontend] Levantando Frontend en Docker..." -ForegroundColor Yellow
-        docker compose up -d --no-deps frontend
+        if (-not $Prepared) { Prepare-DockerDependencies -BuildServices @("frontend") }
+        Invoke-Compose up -d --no-build --pull never --no-deps --wait --wait-timeout 180 frontend
     } else {
-        Ensure-Dependency "node" "Node.js" "OpenJS.NodeJS.LTS"
+        if (-not $Prepared) { Prepare-LocalFrontend }
         Stop-LocalPid (Join-Path $RunDir "frontend.pid") "Frontend"
-        $pkg = if (Get-Command "pnpm" -ErrorAction SilentlyContinue) { "pnpm" } else { "npm" }
         $feDir = Join-Path $ScriptDir "frontend"
-        Write-Host "[Frontend] Iniciando Frontend local en nueva ventana..." -ForegroundColor Yellow
-        $cmd = if ($pkg -eq "pnpm") { "pnpm dev" } else { "npm run dev" }
-        $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/c cd /d `"$feDir`" && $cmd" -PassThru
+        $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/d", "/c", "npm.cmd run dev" -WorkingDirectory $feDir -PassThru -WindowStyle Hidden
         $p.Id | Out-File (Join-Path $RunDir "frontend.pid")
     }
 }
@@ -243,29 +419,57 @@ function Start-FrontendInMode {
 function Action-Start {
     $scope = Ask-Scope "iniciar" $false
     if ($scope -eq "0") { return }
+    if ($scope -notin "1", "2", "3", "4") { throw "Opción de inicio inválida." }
 
-    $dbMode = "local"
-    $beMode = "docker"
-    $feMode = "docker"
-
-    if ($scope -in @("1", "3", "4")) {
-        $dbMode = Ask-ServiceMode "Base de Datos (PostgreSQL)" "2"
-        Start-DbInMode $dbMode
+    $hasBackend = $scope -in "1", "3", "4"
+    $hasFrontend = $scope -in "2", "3", "4"
+    $dbMode = $beMode = $feMode = ""
+    if ($hasBackend) {
+        $dbMode = Ask-ServiceMode "Base de Datos (PostgreSQL)" "1"
         $beMode = Ask-ServiceMode "Backend (.NET 10)" "1"
-        Start-BackendInMode $beMode $dbMode
     }
+    if ($hasFrontend) { $feMode = Ask-ServiceMode "Frontend (Vue 3)" "1" }
+    $hasProxy = $scope -eq "4" -and $beMode -eq "docker" -and $feMode -eq "docker"
 
-    if ($scope -in @("2", "3", "4")) {
-        $feMode = Ask-ServiceMode "Frontend (Vue 3)" "1"
-        Start-FrontendInMode $feMode
+    $images = @()
+    $buildServices = @()
+    if ($dbMode -eq "docker") { $images += "postgres", "postgres_replica" }
+    if ($hasProxy) { $images += "proxy" }
+    if ($beMode -eq "docker") { $buildServices += "backend" }
+    if ($feMode -eq "docker") { $buildServices += "frontend" }
+
+    if ($hasBackend) {
+        if ([string]::IsNullOrWhiteSpace($DbAppPass) -or [string]::IsNullOrWhiteSpace($EnvConfig["JWT_SECRET"])) {
+            throw "Configura DB_APP_PASSWORD y JWT_SECRET antes de iniciar el backend."
+        }
+        if ($dbMode -eq "docker" -and [string]::IsNullOrWhiteSpace($DbPass)) {
+            throw "Configura DB_PASSWORD antes de iniciar PostgreSQL en Docker."
+        }
+        if ($dbMode -eq "local" -and -not (Test-PortListening $DbPort)) {
+            throw "PostgreSQL nativo no escucha en el puerto $DbPort. Inicia una instancia preparada antes de continuar."
+        }
+        if ($beMode -eq "local" -and $dbMode -eq "docker") {
+            $composeFile = if ($env:COMPOSE_FILE) { $env:COMPOSE_FILE } else { $EnvConfig["COMPOSE_FILE"] }
+            if ($composeFile -notmatch '(^|[;:])([^;:]*[\\/])?docker-compose\.dev\.yml($|[;:])') {
+                throw "El backend local requiere habilitar docker-compose.dev.yml explícitamente en COMPOSE_FILE."
+            }
+        }
     }
+    if ($images -or $buildServices) { Prepare-DockerDependencies -Images $images -BuildServices $buildServices }
+    if ($beMode -eq "local") { Prepare-LocalBackend }
+    if ($feMode -eq "local") { Prepare-LocalFrontend }
 
-    if ($scope -eq "4" -and $beMode -eq "docker" -and $feMode -eq "docker") {
+    if ($hasBackend) {
+        Start-DbInMode $dbMode -Prepared
+        Start-BackendInMode $beMode $dbMode -Prepared
+    }
+    if ($hasFrontend) { Start-FrontendInMode $feMode -Prepared }
+    if ($hasProxy) {
         Write-Host "[Proxy] Levantando Nginx Proxy en Docker..." -ForegroundColor Yellow
-        docker compose up -d --no-deps proxy
+        Invoke-Compose up -d --no-deps --wait --wait-timeout 180 --pull never proxy
     }
 
-    Write-Host "`n✅ Operación de inicio completada (modo mixto soportado)." -ForegroundColor Green
+    Write-Host "✅ Operación de inicio completada (modo mixto soportado)." -ForegroundColor Green
 }
 
 function Action-Status {
@@ -292,26 +496,26 @@ function Action-Stop {
     $scope = Ask-Scope "detener" $true
     if ($scope -eq "0") { return }
     switch ($scope) {
-        "1" { Stop-LocalPid (Join-Path $RunDir "backend.pid") "Backend"; if (Test-ContainerRunning $BackendContainer) { docker compose stop backend } }
+        "1" { Stop-LocalPid (Join-Path $RunDir "backend.pid") "Backend"; if ((Test-ContainerRunning $BackendContainer) -or (Test-ContainerRunning $BackendReplicaContainer)) { Invoke-Compose stop backend backend-2 } }
         "2" { Stop-LocalPid (Join-Path $RunDir "frontend.pid") "Frontend"; if (Test-ContainerRunning $FrontendContainer) { docker compose stop frontend } }
         "3" {
             Stop-LocalPid (Join-Path $RunDir "backend.pid") "Backend"
             Stop-LocalPid (Join-Path $RunDir "frontend.pid") "Frontend"
-            docker compose stop backend frontend 2>$null
+            Invoke-Compose stop backend backend-2 frontend
         }
-        "4" { if (Test-ContainerRunning $DbContainer) { docker compose stop postgres } }
+        "4" { if ((Test-ContainerRunning $DbContainer) -or (Test-ContainerRunning $DbReplicaContainer)) { Invoke-Compose stop postgres_replica postgres } }
         "5" {
             Stop-LocalPid (Join-Path $RunDir "backend.pid") "Backend"
             Stop-LocalPid (Join-Path $RunDir "frontend.pid") "Frontend"
-            docker compose down 2>$null
+            Invoke-Compose stop
         }
     }
     Write-Host "✅ Operación de detención finalizada." -ForegroundColor Green
 }
 
 function Restart-BackendAuto {
-    if (Test-ContainerRunning $BackendContainer) {
-        docker compose restart backend
+    if ((Test-ContainerRunning $BackendContainer) -or (Test-ContainerRunning $BackendReplicaContainer)) {
+        Invoke-Compose restart backend backend-2
     } else {
         $activeDb = if (Test-ContainerRunning $DbContainer) { "docker" } else { "local" }
         Start-BackendInMode "local" $activeDb
@@ -320,7 +524,7 @@ function Restart-BackendAuto {
 
 function Restart-FrontendAuto {
     if (Test-ContainerRunning $FrontendContainer) {
-        docker compose restart frontend
+        Invoke-Compose restart frontend
     } else {
         Start-FrontendInMode "local"
     }
@@ -334,10 +538,11 @@ function Action-Restart {
         "2" { Restart-FrontendAuto }
         "3" { Restart-BackendAuto; Restart-FrontendAuto }
         "4" {
-            if (Test-ContainerRunning $DbContainer) { docker compose restart postgres }
+            if (Test-ContainerRunning $DbContainer) { Invoke-Compose restart postgres }
+            if (Test-ContainerRunning $DbReplicaContainer) { Invoke-Compose restart postgres_replica }
             Restart-BackendAuto
             Restart-FrontendAuto
-            if (Test-ContainerRunning $ProxyContainer) { docker compose restart proxy }
+            if (Test-ContainerRunning $ProxyContainer) { Invoke-Compose restart proxy }
         }
     }
     Write-Host "✅ Servicios reiniciados." -ForegroundColor Green
@@ -346,12 +551,30 @@ function Action-Restart {
 function Action-RecreateServices {
     $scope = Ask-Scope "recrear (rebuild sin perder datos)" $false
     if ($scope -eq "0") { return }
-    Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
     switch ($scope) {
-        "1" { docker compose up -d --build --force-recreate --no-deps backend }
-        "2" { docker compose up -d --build --force-recreate --no-deps frontend }
-        "3" { docker compose up -d --build --force-recreate --no-deps backend frontend }
-        "4" { docker compose up -d --build --force-recreate --no-deps backend frontend proxy }
+        "1" { $buildServices = @("backend"); $startServices = @("backend", "backend-2") }
+        "2" { $buildServices = @("frontend"); $startServices = @("frontend") }
+        { $_ -in "3", "4" } {
+            $buildServices = @("backend", "frontend")
+            $startServices = @("backend", "backend-2", "frontend")
+        }
+        default { throw "Opción de recreación inválida." }
+    }
+    $dbHost = if ($env:DB_HOST) { $env:DB_HOST } elseif ($EnvConfig["DB_HOST"]) { $EnvConfig["DB_HOST"] } else { "postgres" }
+    $needsDockerDb = ($buildServices -contains "backend") -and ($dbHost -ne "host.docker.internal")
+    $images = @()
+    if ($needsDockerDb) { $images += "postgres", "postgres_replica" }
+    if ($scope -eq "4") { $images += "proxy" }
+    if ($buildServices -contains "backend" -and
+        ([string]::IsNullOrWhiteSpace($DbAppPass) -or [string]::IsNullOrWhiteSpace($EnvConfig["JWT_SECRET"]) -or
+         ($needsDockerDb -and [string]::IsNullOrWhiteSpace($DbPass)))) {
+        throw "Configura DB_PASSWORD, DB_APP_PASSWORD y JWT_SECRET antes de recrear el backend."
+    }
+    Prepare-DockerDependencies -Images $images -BuildServices $buildServices
+    if ($needsDockerDb) { Start-DbInMode "docker" -Prepared }
+    Invoke-Compose up -d --no-build --pull never --force-recreate --no-deps --wait --wait-timeout 180 @startServices
+    if ($scope -eq "4") {
+        Invoke-Compose up -d --pull never --force-recreate --no-deps --wait --wait-timeout 180 proxy
     }
     Write-Host "✅ Servicios recreados." -ForegroundColor Green
 }
@@ -376,9 +599,13 @@ function Action-RecreateDb {
     $targetDbMode = if ($dbEnv -eq "1") { "docker" } else { "local" }
 
     if ($dbAction -eq "1") {
-        Write-Host "[Paso 1/4] Generando respaldo de seguridad..." -ForegroundColor Yellow
+        if ([string]::IsNullOrWhiteSpace($DbPass) -or
+            ($dbEnv -eq "1" -and [string]::IsNullOrWhiteSpace($DbAppPass))) {
+            throw "Configura DB_PASSWORD y DB_APP_PASSWORD antes de recrear la base de datos."
+        }
         if ($dbEnv -eq "1") {
-            Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
+            Prepare-DockerDependencies -Images @("postgres", "postgres_replica")
+            Write-Host "[Paso 1/4] Generando respaldo de seguridad..." -ForegroundColor Yellow
             docker exec $DbContainer pg_dump -U $DbUser -d $DbName --clean --if-exists | Out-File -Encoding utf8 $backupFile
             Stop-ConflictingDb $targetDbMode
             Write-Host "[Paso 2/4] Recreando contenedor y volumen..." -ForegroundColor Yellow
@@ -397,7 +624,9 @@ function Action-RecreateDb {
             Write-Host "[Paso 4/4] Aplicando migraciones..." -ForegroundColor Yellow
             Apply-MigrationsDocker
         } else {
-            Ensure-Dependency "psql" "PostgreSQL" "PostgreSQL.PostgreSQL"
+            Ensure-Dependency "psql" "PostgreSQL" "PostgreSQL.PostgreSQL" -InstallMissing | Out-Null
+            Ensure-Dependency "pg_dump" "PostgreSQL (pg_dump)" "PostgreSQL.PostgreSQL" -InstallMissing | Out-Null
+            Write-Host "[Paso 1/4] Generando respaldo de seguridad..." -ForegroundColor Yellow
             $env:PGPASSWORD = $DbPass
             pg_dump -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName --clean --if-exists | Out-File -Encoding utf8 $backupFile
             Stop-ConflictingDb $targetDbMode
@@ -412,16 +641,21 @@ function Action-RecreateDb {
             Write-Host "🛑 Operación cancelada." -ForegroundColor Yellow
             return
         }
-        Stop-ConflictingDb $targetDbMode
+        if ([string]::IsNullOrWhiteSpace($DbPass) -or
+            ($dbEnv -eq "1" -and [string]::IsNullOrWhiteSpace($DbAppPass))) {
+            throw "Configura DB_PASSWORD y DB_APP_PASSWORD antes de recrear la base de datos."
+        }
         if ($dbEnv -eq "1") {
-            Ensure-Dependency "docker" "Docker Desktop" "Docker.DockerDesktop"
+            Prepare-DockerDependencies -Images @("postgres", "postgres_replica")
+            Stop-ConflictingDb $targetDbMode
             docker compose stop postgres
             docker compose rm -f postgres
             docker volume rm residenciastecnm-v2_postgres_v2_data 2>$null
             docker compose up -d postgres
             Apply-MigrationsDocker
         } else {
-            Ensure-Dependency "psql" "PostgreSQL" "PostgreSQL.PostgreSQL"
+            Ensure-Dependency "psql" "PostgreSQL" "PostgreSQL.PostgreSQL" -InstallMissing | Out-Null
+            Stop-ConflictingDb $targetDbMode
             $env:PGPASSWORD = $DbPass
             psql -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
             Get-Content (Join-Path $ScriptDir "docs\database\01_schema_and_essential_seeds.sql") -Raw | psql -h 127.0.0.1 -p $DbPort -U $DbUser -d $DbName
@@ -451,7 +685,7 @@ function Action-SwitchDb {
     $targetMode = if ($sw -eq "1") { "docker" } else { "local" }
     Start-DbInMode $targetMode
 
-    if (Test-ContainerRunning $BackendContainer) {
+    if ((Test-ContainerRunning $BackendContainer) -or (Test-ContainerRunning $BackendReplicaContainer)) {
         Start-BackendInMode "docker" $targetMode
     } elseif (Test-Path (Join-Path $RunDir "backend.pid")) {
         Start-BackendInMode "local" $targetMode
@@ -473,17 +707,22 @@ while ($true) {
     Write-Host ""
     $opt = Read-Host "👉 Opción"
 
-    switch ($opt) {
-        "1" { Action-Start }
-        "2" { Action-Status }
-        "3" { Action-Stop }
-        "4" { Action-Restart }
-        "5" { Action-RecreateServices }
-        "6" { Action-RecreateDb }
-        "7" { Action-SwitchDb }
-        "0" { exit 0 }
-        default { Write-Host "❌ Opción no válida." -ForegroundColor Red }
+    try {
+        switch ($opt) {
+            "1" { Action-Start }
+            "2" { Action-Status }
+            "3" { Action-Stop }
+            "4" { Action-Restart }
+            "5" { Action-RecreateServices }
+            "6" { Action-RecreateDb }
+            "7" { Action-SwitchDb }
+            "0" { exit 0 }
+            default { Write-Host "❌ Opción no válida." -ForegroundColor Red }
+        }
+    } catch {
+        Write-Host $_.Exception.Message -ForegroundColor Red
     }
+
     Write-Host ""
     Read-Host "Presiona [Enter] para continuar..."
 }

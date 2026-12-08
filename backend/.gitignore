@@ -66,3 +66,4 @@ skills-lock.json
 ## App Uploads (archivos subidos por usuarios)
 uploads/
 
+.env

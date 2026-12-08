@@ -18,7 +18,8 @@ def render(dev=False, *, use_local_env=False):
         command += ["-f", "docker-compose.dev.yml"]
     env = None
     if not use_local_env:
-        env = dict(os.environ, DB_PASSWORD="test-only-db", JWT_SECRET="test-only-jwt-0123456789abcdef0123456789")
+        env = dict(os.environ, DB_PASSWORD="test-only-db", DB_APP_USER="residency_app",
+                   DB_APP_PASSWORD="test-only-app-db", JWT_SECRET="test-only-jwt-0123456789abcdef0123456789")
         command += ["--env-file", ".env.example"]
     result = subprocess.run(command + ["config", "--format", "json"], cwd=ROOT, env=env,
                             check=True, capture_output=True, text=True, encoding="utf-8")
@@ -60,6 +61,18 @@ def main():
         service = base["services"][name]
         assert not service.get("ports"), name
         assert set(service["networks"]) == {"tecnm_internal"}, name
+    backend = base["services"]["backend"]
+    replica_image = base["services"]["backend-2"]
+    assert backend["pull_policy"] == "build" and backend.get("build"), backend["pull_policy"]
+    assert replica_image["pull_policy"] == "never", replica_image["pull_policy"]
+    assert backend["image"] == replica_image["image"]
+
+    for replica in ("backend", "backend-2"):
+        environment = base["services"][replica]["environment"]
+        for key in ("ConnectionStrings__DefaultConnection", "ConnectionStrings__ReadReplicaConnection"):
+            value = environment[key]
+            assert "Username=residency_app;" in value and 'Password="test-only-app-db"' in value
+            assert "test-only-db" not in value, (replica, key)
     published(base, APPLICATION)
     published(render(dev=True), APPLICATION + DATABASES)
     print("OK: PostgreSQL privado por defecto y puertos loopback con override explícito.")

@@ -109,7 +109,7 @@ public class LoginControlStudentTests
         await db.SaveChangesAsync();
         Assert.False((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
         Assert.Null(student.LoginControlUserId);
-        Assert.False((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "ausente@monclova.tecnm.mx")).IsSuccess);
+        Assert.True((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "ausente@monclova.tecnm.mx")).IsSuccess);
     }
 
     [Fact]

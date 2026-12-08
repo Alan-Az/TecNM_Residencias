@@ -11,6 +11,7 @@ public interface IAuthRepository
     Task<CareerHead?> GetActiveCareerHeadByCentralIdOrEmailsAsync(Guid centralId, string[] normalizedEmails);
     Task<Student?> GetStudentForLoginByCentralIdAsync(Guid centralId);
     Task<List<Student>> GetStudentsForLoginByEmailsAsync(string[] normalizedEmails);
+    Task<Student?> AutoRegisterStudentAsync(Guid centralId, string email, string? firstNames, string? paternalLastName, string? maternalLastName);
     Task SaveChangesAsync();
     Task SyncStaffIdentityAsync(string email, Guid centralId, string? firstNames, string? paternalLastName, string? maternalLastName);
     Task<(long Id, string FullName)?> GetActiveAdvisorSummaryByEmailAsync(string normalizedEmail);

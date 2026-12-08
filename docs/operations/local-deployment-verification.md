@@ -38,3 +38,37 @@ python3 scripts/smoke-residencias.py
 ```
 
 El smoke verifica TLS con el certificado local, liveness público `GET /api/health`, readiness `GET /api/v1/health` y un `404` de una ruta API inexistente. Para validar LoginControl, usa usuarios de prueba y verifica canje, consumo en la otra réplica y rechazo de reuso. Los logs de acceso de Nginx se deshabilitan en `/hubs/` para proteger tokens de SignalR en la cadena de consulta.
+
+## Scripts de servidor
+
+Configura `.env` y prepara el certificado TLS antes de ejecutar los scripts. Ambos usan el Compose base y conservan PostgreSQL en la red privada. Requieren Docker con Compose, Python 3 y curl.
+
+- `bash deploy-server.sh` inicia un stack con volúmenes nuevos. Si ya hay contenedores o volúmenes de PostgreSQL, usa la ruta de actualización.
+- `bash update-server.sh` requiere un contenedor primario existente. Guarda un respaldo privado en `backups/` antes de aplicar exclusivamente el manifiesto vigente. Si el respaldo falla, se detiene. `--no-backup` omite el respaldo cuando ya tienes una copia validada.
+
+Ambos construyen las imágenes antes de cambiar los servicios. Comprueban la replicación WAL, las dos APIs, el frontend y el proxy con TLS. La actualización puede interrumpir brevemente el acceso mientras se recrean los servicios.
+
+Si conservas un volumen y eliminaste su contenedor, verifica primero el proyecto y el volumen con Compose. Recupera el primario con `docker compose up -d --no-recreate --wait postgres` antes de usar el script de actualización. Para una base legada, valida su ruta de migración en una copia aislada.
+
+Ejecuta `python3 scripts/test-server-ops.py` para comprobar el flujo y sus rutas de error con comandos simulados.
+
+## Identidad de PostgreSQL para la API
+
+Configura dos pares distintos en `.env` antes de arrancar:
+
+| Variables | Uso |
+| --- | --- |
+| `DB_USER`, `DB_PASSWORD` | Inicialización, migraciones, replicación y respaldos. Mantén estas credenciales fuera de la API. |
+| `DB_APP_USER`, `DB_APP_PASSWORD` | Conexiones de ambas instancias de API. El usuario predeterminado es `residency_app`. Genera una clave independiente con `openssl rand -hex 32`. |
+
+La inicialización de un volumen nuevo aplica las migraciones y crea la cuenta mediante [provision-app.sql](../database/security/provision-app.sql). Para un volumen existente, respalda primero y usa `bash update-server.sh`: aplica las migraciones vigentes, aprovisiona la cuenta y recrea las dos API con las credenciales nuevas. No cambies las credenciales administrativas del volumen solo editando `.env`.
+
+La cuenta de aplicación puede consultar y modificar los datos que usa la API y añadir registros de auditoría. PostgreSQL le impide conectarse a otras bases, modificar el esquema permanente, administrar roles o borrar la auditoría. El primario y la réplica aplican esa restricción de conexión.
+
+En el panel, selecciona PostgreSQL y backend en Docker para el flujo predeterminado. Un backend en el host solo usa el PostgreSQL de Docker cuando activas explícitamente `docker-compose.dev.yml`. Para PostgreSQL nativo, usa el aprovisionamiento de Linux o una instalación nativa ya preparada por su administrador. La API local usa las mismas credenciales limitadas.
+
+## Comprobación de dependencias en los paneles
+
+Las acciones de inicio y recreación preparan los requisitos del modo seleccionado antes de cambiar los servicios. En Docker, el panel comprueba el motor, descarga las imágenes públicas que falten y construye las imágenes locales de Residencias. La segunda API reutiliza la imagen del backend.
+
+Para servicios en el host, el panel comprueba el SDK o la versión de Node correspondiente y prepara las dependencias del proyecto. Las instalaciones de herramientas requieren el gestor de paquetes y los permisos que correspondan al sistema. Para el modo PostgreSQL nativo de Windows, la instancia y su cuenta de API deben estar preparadas. Al recrear la base de datos, ambos paneles también validan credenciales, imágenes Docker o herramientas locales (`psql`, `pg_dump`, `gzip` en Bash) antes de respaldar o modificar el esquema. Si una instalación, descarga o compilación falla, el panel muestra el requisito que no pudo preparar.

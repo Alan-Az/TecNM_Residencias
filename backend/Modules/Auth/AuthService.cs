@@ -128,10 +128,25 @@ public class AuthService : IAuthService
         {
             var matches = await _authRepository.GetStudentsForLoginByEmailsAsync(emails);
 
-            if (matches.Count != 1 || matches[0].LoginControlUserId != null)
+            if (matches.Count > 1 || (matches.Count == 1 && matches[0].LoginControlUserId != null))
                 return Result<AuthTokenResponseDto>.Failure("No existe un usuario autorizado o su identidad requiere revisión.", 403);
 
-            student = matches[0];
+            if (matches.Count == 1)
+            {
+                student = matches[0];
+            }
+            else
+            {
+                var primaryEmail = emails.FirstOrDefault();
+                if (string.IsNullOrWhiteSpace(primaryEmail))
+                    return Result<AuthTokenResponseDto>.Failure("Identidad inválida.", 403);
+
+                student = await _authRepository.AutoRegisterStudentAsync(
+                    centralId, primaryEmail, firstNames, paternalLastName, maternalLastName);
+
+                if (student == null)
+                    return Result<AuthTokenResponseDto>.Failure("No existe un usuario autorizado o su identidad requiere revisión.", 403);
+            }
         }
 
         if (!student.IsActive)

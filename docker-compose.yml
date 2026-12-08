@@ -21,6 +21,8 @@ services:
       POSTGRES_DB: ${DB_NAME:-postgre_recidencias}
       POSTGRES_USER: ${DB_USER:-residency_user}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      DB_APP_USER: ${DB_APP_USER:-residency_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}
     volumes:
       - postgres_v2_data:/var/lib/postgresql
       - ./docs/database/01_schema_and_essential_seeds.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -28,6 +30,8 @@ services:
       - ./docker/postgres/init-replication.sh:/docker-entrypoint-initdb.d/03-replication.sh:ro
       - ./docker/postgres/apply-migrations.sh:/docker-entrypoint-initdb.d/04-migrations.sh:ro
       - ./docs/database/migrations:/migrations:ro
+      - ./docs/database/security:/database-security:ro
+      - ./docker/postgres/provision-app.sh:/docker-entrypoint-initdb.d/05-app-role.sh:ro
     networks:
       - tecnm_internal
     deploy:
@@ -50,6 +54,7 @@ services:
       POSTGRES_DB: ${DB_NAME:-postgre_recidencias}
       POSTGRES_USER: ${DB_USER:-residency_user}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      DB_APP_USER: ${DB_APP_USER:-residency_app}
       PRIMARY_HOST: postgres
       PRIMARY_PORT: "5432"
     volumes:
@@ -76,9 +81,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-      network: host
       pull: false
-    pull_policy: if_not_present
+    pull_policy: build
     container_name: residencia-v2-backend
     restart: unless-stopped
     extra_hosts:
@@ -92,8 +96,8 @@ services:
       - Kestrel__Certificates__Default__Path=/run/tls/residencias.crt
       - Kestrel__Certificates__Default__KeyPath=/run/tls/residencias.key
       - Seed__Enabled=${SEED_ENABLED:-false}
-      - ConnectionStrings__DefaultConnection=Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
-      - ConnectionStrings__ReadReplicaConnection=Host=${DB_REPLICA_HOST:-postgres_replica};Port=${DB_REPLICA_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      - ConnectionStrings__DefaultConnection=Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
+      - ConnectionStrings__ReadReplicaConnection=Host=${DB_REPLICA_HOST:-postgres_replica};Port=${DB_REPLICA_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
       - Jwt__Secret=${JWT_SECRET:?Configura JWT_SECRET en .env}
       - Jwt__Issuer=${JWT_ISSUER:-TecNM_Residency_System}
       - Jwt__Audience=${JWT_AUDIENCE:-TecNM_Residency_Users}
@@ -131,7 +135,7 @@ services:
 
   backend-2:
     image: residenciastecnm-v2-backend:latest
-    pull_policy: if_not_present
+    pull_policy: never
     container_name: residencia-v2-backend-2
     restart: unless-stopped
     extra_hosts:
@@ -145,8 +149,8 @@ services:
       - Kestrel__Certificates__Default__Path=/run/tls/residencias.crt
       - Kestrel__Certificates__Default__KeyPath=/run/tls/residencias.key
       - Seed__Enabled=false
-      - ConnectionStrings__DefaultConnection=Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
-      - ConnectionStrings__ReadReplicaConnection=Host=${DB_REPLICA_HOST:-postgres_replica};Port=${DB_REPLICA_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
+      - ConnectionStrings__DefaultConnection=Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
+      - ConnectionStrings__ReadReplicaConnection=Host=${DB_REPLICA_HOST:-postgres_replica};Port=${DB_REPLICA_PORT:-5432};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
       - Jwt__Secret=${JWT_SECRET:?Configura JWT_SECRET en .env}
       - Jwt__Issuer=${JWT_ISSUER:-TecNM_Residency_System}
       - Jwt__Audience=${JWT_AUDIENCE:-TecNM_Residency_Users}
@@ -181,7 +185,6 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-      network: host
       pull: false
     pull_policy: if_not_present
     container_name: residencia-v2-frontend

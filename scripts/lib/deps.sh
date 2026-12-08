@@ -69,6 +69,7 @@ resolve_package_name() {
                 gzip) echo "gzip" ;;
                 dotnet) echo "dotnet-sdk" ;;
                 node) echo "nodejs" ;;
+                python3) echo "python" ;;
                 pnpm) echo "pnpm" ;;
                 *) echo "$tool" ;;
             esac
@@ -185,8 +186,10 @@ ensure_dependency() {
 # Verificar Docker Compose plugin (v2) o docker-compose
 ensure_docker_compose() {
     local skip_prompt="${SKIP_PROMPT:-false}"
+    local require_plugin="${1:-false}"
 
-    if docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
+    if docker compose version >/dev/null 2>&1 ||
+        { [ "$require_plugin" != true ] && command -v docker-compose >/dev/null 2>&1; }; then
         return 0
     fi
 
@@ -221,7 +224,8 @@ ensure_docker_compose() {
         exit 1
     fi
 
-    if ! docker compose version >/dev/null 2>&1 && ! command -v docker-compose >/dev/null 2>&1; then
+    if ! docker compose version >/dev/null 2>&1 &&
+        { [ "$require_plugin" = true ] || ! command -v docker-compose >/dev/null 2>&1; }; then
         echo -e "${RED}❌ Docker Compose no quedó disponible tras la instalación.${NC}"
         exit 1
     fi

@@ -90,6 +90,51 @@ public class AuthRepository : IAuthRepository
             .ToListAsync();
     }
 
+    public async Task<Student?> AutoRegisterStudentAsync(Guid centralId, string email, string? firstNames, string? paternalLastName, string? maternalLastName)
+    {
+        var careerId = await _context.Careers.OrderBy(c => c.Id).Select(c => c.Id).FirstOrDefaultAsync();
+        if (careerId == 0)
+            return null;
+
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+        var localPart = normalizedEmail.Split('@')[0];
+        var cleanLocal = new string(localPart.Where(char.IsLetterOrDigit).ToArray());
+        var controlNumber = string.IsNullOrWhiteSpace(cleanLocal)
+            ? $"LC{centralId:N}"[..16]
+            : cleanLocal.Length > 20 ? cleanLocal[..20] : cleanLocal;
+
+        if (await _context.Students.AnyAsync(s => s.ControlNumber == controlNumber))
+            controlNumber = $"LC{centralId:N}"[..16];
+
+        var requirements = await _context.EligibilityRequirements.ToListAsync();
+        var now = DateTime.UtcNow;
+
+        var student = new Student
+        {
+            Email = normalizedEmail,
+            LoginControlUserId = centralId,
+            ControlNumber = controlNumber,
+            FirstName = string.IsNullOrWhiteSpace(firstNames) ? localPart : firstNames.Trim(),
+            LastName = string.IsNullOrWhiteSpace(paternalLastName) ? "Pendiente" : paternalLastName.Trim(),
+            LastName2 = string.IsNullOrWhiteSpace(maternalLastName) ? null : maternalLastName.Trim(),
+            CareerId = careerId,
+            IsActive = true,
+            IsVisible = true,
+            RequirementStatuses = requirements.Select(r => new StudentRequirementStatus
+            {
+                RequirementId = r.Id,
+                IsMet = true,
+                Source = "external_api",
+                VerifiedAt = now,
+                VerifiedByEmail = normalizedEmail
+            }).ToList()
+        };
+
+        _context.Students.Add(student);
+        await _context.SaveChangesAsync();
+        return await GetStudentForLoginByCentralIdAsync(centralId);
+    }
+
     public Task SaveChangesAsync()
     {
         return _context.SaveChangesAsync();

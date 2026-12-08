@@ -12,6 +12,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 source "$SCRIPT_DIR/scripts/lib/deps.sh"
+source "$SCRIPT_DIR/scripts/lib/server-ops.sh"
 
 # Cargar variables de .env de forma segura (soporta valores con espacios sin comillas)
 if [ -f "$SCRIPT_DIR/.env" ]; then
@@ -31,12 +32,18 @@ fi
 DB_NAME="${DB_NAME:-postgre_recidencias}"
 DB_USER="${DB_USER:-residency_user}"
 DB_PASSWORD="${DB_PASSWORD:-}"
+export DB_APP_USER="${DB_APP_USER:-residency_app}"
+export DB_APP_PASSWORD="${DB_APP_PASSWORD:-}"
 DB_EXTERNAL_PORT="${DB_EXTERNAL_PORT:-5439}"
+DB_REPLICA_EXTERNAL_PORT="${DB_REPLICA_EXTERNAL_PORT:-5440}"
 BACKEND_PORT="${BACKEND_PORT:-5185}"
+BACKEND_2_PORT="${BACKEND_2_PORT:-5186}"
 FRONTEND_PORT="${FRONTEND_PORT:-5085}"
 PROXY_PORT="${PROXY_PORT:-8080}"
 DB_CONTAINER="residencia-v2-db"
+DB_REPLICA_CONTAINER="residencia-v2-db-replica"
 BACKEND_CONTAINER="residencia-v2-backend"
+BACKEND_2_CONTAINER="residencia-v2-backend-2"
 FRONTEND_CONTAINER="residencia-v2-frontend"
 PROXY_CONTAINER="residencia-v2-proxy"
 
@@ -99,17 +106,193 @@ print_header() {
     printf "  ${WHITE}%-22s${NC} | ${YELLOW}%-12s${NC} | %s\n" "Servicio" "Puerto" "Estado"
     echo -e "  ${GRAY}-----------------------+--------------+-------------------------------${NC}"
     printf "  %-22s | %-12s | %b\n" "🐘 PostgreSQL (BD)"     "$DB_EXTERNAL_PORT" "$(get_service_status_line "$DB_EXTERNAL_PORT" "$DB_CONTAINER" "")"
+    printf "  %-22s | %-12s | %b\n" "🐘 PostgreSQL (Réplica)" "$DB_REPLICA_EXTERNAL_PORT" "$(get_service_status_line "$DB_REPLICA_EXTERNAL_PORT" "$DB_REPLICA_CONTAINER" "")"
     printf "  %-22s | %-12s | %b\n" "⚙️  Backend (.NET 10)"  "$BACKEND_PORT"     "$(get_service_status_line "$BACKEND_PORT" "$BACKEND_CONTAINER" "$PID_DIR/backend.pid")"
+    printf "  %-22s | %-12s | %b\n" "⚙️  Backend HA (.NET 10)" "$BACKEND_2_PORT"  "$(get_service_status_line "$BACKEND_2_PORT" "$BACKEND_2_CONTAINER" "")"
     printf "  %-22s | %-12s | %b\n" "🌐 Frontend (Vue 3)"   "$FRONTEND_PORT"    "$(get_service_status_line "$FRONTEND_PORT" "$FRONTEND_CONTAINER" "$PID_DIR/frontend.pid")"
     printf "  %-22s | %-12s | %b\n" "🛡️  Nginx Proxy"        "$PROXY_PORT"       "$(get_service_status_line "$PROXY_PORT" "$PROXY_CONTAINER" "")"
     echo -e "${CYAN}${BOLD}========================================================================${NC}\n"
 }
 
 dc_cmd() {
-    if docker compose version >/dev/null 2>&1; then
-        docker compose "$@"
+    docker compose "$@"
+}
+
+server_compose() {
+    dc_cmd "$@"
+}
+
+control_compose_ready() {
+    control_ensure_dependency docker Docker || return 1
+    if ! dc_cmd version >/dev/null 2>&1; then
+        (SKIP_PROMPT=true ensure_docker_compose true) || return 1
+    fi
+    if ! dc_cmd version >/dev/null 2>&1; then
+        printf '%s\n' 'Docker Compose v2 es necesario para iniciar y verificar los servicios.' >&2
+        return 1
+    fi
+    if ! docker info --format '{{.ServerVersion}}' >/dev/null; then
+        printf '%s\n' 'Docker no responde. Inicia el servicio o Docker Desktop y verifica el acceso.' >&2
+        return 1
+    fi
+    if [[ -z "${JWT_SECRET:-}" ]]; then
+        control_ensure_dependency python3 "Python 3" || return 1
+        ensure_jwt_secret "$SCRIPT_DIR/.env" || return 1
+    fi
+    dc_cmd config --quiet
+}
+
+control_ensure_dependency() {
+    (SKIP_PROMPT=true ensure_dependency "$@")
+}
+
+control_require_tls() {
+    SERVER_CERT="$SCRIPT_DIR/docker/nginx/certs/residencias.crt"
+    local key="$SCRIPT_DIR/docker/nginx/certs/residencias.key"
+    if [[ ! -s "$SERVER_CERT" || ! -s "$key" ]]; then
+        if [[ -e "$SERVER_CERT" || -L "$SERVER_CERT" || -e "$key" || -L "$key" ]]; then
+            printf '%s\n' 'El par TLS est? incompleto. Revisa los archivos existentes; el panel no los sobrescribe.' >&2
+            return 1
+        fi
+        control_ensure_dependency openssl OpenSSL || return 1
+        MSYS2_ARG_CONV_EXCL='/C=' bash "$SCRIPT_DIR/scripts/generate-tls-certs.sh" || return 1
     else
-        docker-compose "$@"
+        control_ensure_dependency openssl OpenSSL || return 1
+    fi
+    local certificate_key private_key
+    certificate_key="$(openssl x509 -in "$SERVER_CERT" -pubkey -noout)" || return 1
+    private_key="$(openssl pkey -in "$key" -pubout)" || return 1
+    if [[ -z "$certificate_key" || "$certificate_key" != "$private_key" ]] ||
+        ! openssl x509 -in "$SERVER_CERT" -checkend 0 -noout >/dev/null; then
+        printf '%s\n' 'El certificado TLS venci? o su clave no coincide.' >&2
+        return 1
+    fi
+}
+
+control_find_native_postgres() {
+    if command -v postgres >/dev/null 2>&1; then return 0; fi
+    local server
+    for server in /usr/lib/postgresql/*/bin/postgres; do
+        if [[ -x "$server" ]]; then
+            export PATH="${server%/*}:$PATH"
+            return 0
+        fi
+    done
+    return 1
+}
+
+control_native_postgres_tools() {
+    control_ensure_dependency psql "Cliente PostgreSQL" postgresql || return 1
+    control_ensure_dependency pg_isready "Herramientas PostgreSQL" postgresql || return 1
+    if ! control_find_native_postgres; then
+        local package
+        package="$(resolve_package_name postgresql "$(detect_pkg_manager)")" || return 1
+        install_system_package "$package" || return 1
+        if ! control_find_native_postgres; then
+            printf '%s\n' 'El servidor PostgreSQL sigue sin estar disponible.' >&2
+            return 1
+        fi
+    fi
+}
+
+control_prepare_native_backend() {
+    control_ensure_dependency dotnet ".NET SDK 10" || return 1
+    if ! dotnet --list-sdks | grep -E '^10\.' >/dev/null; then
+        local package
+        package="$(resolve_package_name dotnet "$(detect_pkg_manager)")" || return 1
+        install_system_package "$package" || return 1
+        if ! dotnet --list-sdks | grep -E '^10\.' >/dev/null; then
+            printf '%s\n' 'El SDK .NET 10 sigue sin estar disponible.' >&2
+            return 1
+        fi
+    fi
+    control_ensure_dependency python3 "Python 3" || return 1
+    ensure_jwt_secret "$SCRIPT_DIR/.env" || return 1
+    if [[ -z "${JWT_SECRET:-}" ]]; then
+        printf '%s\n' 'Configura JWT_SECRET en .env antes de iniciar el backend.' >&2
+        return 1
+    fi
+    dotnet restore "$SCRIPT_DIR/backend/TecNM.Residency.csproj"
+}
+
+control_prepare_native_frontend() {
+    control_ensure_dependency node "Node.js" || return 1
+    control_ensure_dependency npm npm || return 1
+    if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit((major === 20 && minor >= 19) || (major === 22 && minor >= 12) || major > 22 ? 0 : 1)'; then
+        printf '%s\n' 'Vite requiere Node.js 20.19+ en la rama 20 o Node.js 22.12+.' >&2
+        return 1
+    fi
+    (
+        cd "$SCRIPT_DIR/frontend" || exit 1
+        if [[ ! -f package-lock.json ]]; then
+            printf '%s\n' 'Falta frontend/package-lock.json para instalar las dependencias.' >&2
+            exit 1
+        fi
+        if [[ ! -f node_modules/vite/bin/vite.js || ! -f node_modules/vue-tsc/bin/vue-tsc.js ]] ||
+            ! npm ls --depth=0 --include=dev >/dev/null 2>&1; then
+            npm ci --include=dev --engine-strict
+        fi
+    )
+}
+
+control_prepare_dependencies() {
+    local db_mode="$1" backend_mode="$2" frontend_mode="$3" proxy_mode="$4" rebuild="${5:-missing}"
+    local -a images=() builds=()
+    if [[ -n "$db_mode" ]]; then
+        [[ -n "$DB_PASSWORD" ]] || { printf '%s\n' 'Configura DB_PASSWORD en .env.' >&2; return 1; }
+        control_require_app_credentials || return 1
+    elif [[ -n "$backend_mode" ]]; then
+        control_require_app_credentials || return 1
+    fi
+    if [[ "$db_mode" == docker && "$backend_mode" == local && "${COMPOSE_FILE:-}" != *docker-compose.dev.yml* ]]; then
+        printf '%s\n' 'Selecciona expl?citamente docker-compose.dev.yml en COMPOSE_FILE para usar la base Docker desde el host.' >&2
+        return 1
+    fi
+    if [[ "$db_mode" == docker ]]; then images+=(postgres postgres_replica); fi
+    if [[ "$backend_mode" == docker ]]; then builds+=(backend); fi
+    if [[ "$frontend_mode" == docker ]]; then builds+=(frontend); fi
+    if [[ "$proxy_mode" == docker ]]; then images+=(proxy); fi
+
+    if (( ${#images[@]} || ${#builds[@]} )); then
+        control_compose_ready || return 1
+        if (( ${#builds[@]} )) || [[ "$proxy_mode" == docker ]]; then
+            control_require_tls || return 1
+        fi
+        if [[ "$proxy_mode" == docker && "$db_mode" == docker ]]; then
+            control_ensure_dependency python3 "Python 3" || return 1
+            control_ensure_dependency curl curl || return 1
+        fi
+    fi
+
+    if [[ "$db_mode" == local ]]; then control_native_postgres_tools || return 1; fi
+    if [[ "$backend_mode" == local ]]; then control_prepare_native_backend || return 1; fi
+    if [[ "$frontend_mode" == local ]]; then control_prepare_native_frontend || return 1; fi
+    if [[ "$rebuild" == refresh ]]; then
+        dc_cmd pull "${images[@]}" || return 1
+        dc_cmd build --no-cache --pull "${builds[@]}" || return 1
+    else
+        if (( ${#images[@]} )); then dc_cmd pull --policy missing "${images[@]}" || return 1; fi
+        if (( ${#builds[@]} )); then dc_cmd build "${builds[@]}" || return 1; fi
+    fi
+}
+
+control_require_app_credentials() {
+    if [[ ! "$DB_APP_USER" =~ ^[a-z_][a-z0-9_]{0,62}$ ||
+          -z "$DB_APP_PASSWORD" || "$DB_APP_PASSWORD" == *'"'* ||
+          "$DB_APP_USER" == "$DB_USER" || "$DB_APP_PASSWORD" == "$DB_PASSWORD" ]]; then
+        printf '%s\n' 'Configura DB_APP_USER y DB_APP_PASSWORD en .env con una cuenta distinta de administración.' >&2
+        return 1
+    fi
+}
+
+control_docker_database_port() {
+    local address
+    address="$(dc_cmd port postgres 5432)" || return 1
+    address="${address%$'\r'}"
+    if [[ "$address" =~ ^127\.0\.0\.1:([0-9]+)$ ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+    else
+        return 1
     fi
 }
 
@@ -148,9 +331,9 @@ ask_service_mode() {
 stop_conflicting_db() {
     local target_mode="$1"
     if [ "$target_mode" != "docker" ]; then
-        if is_container_running "$DB_CONTAINER"; then
-            echo -e "   ${YELLOW}🔄 Deteniendo contenedor '${DB_CONTAINER}' para usar PostgreSQL local en puerto ${DB_EXTERNAL_PORT}...${NC}"
-            dc_cmd stop postgres
+        if is_container_running "$DB_CONTAINER" || is_container_running "$DB_REPLICA_CONTAINER"; then
+            echo -e "   ${YELLOW}🔄 Deteniendo contenedores de BD Docker para usar PostgreSQL local en puerto ${DB_EXTERNAL_PORT}...${NC}"
+            dc_cmd stop postgres postgres_replica
         fi
     fi
 }
@@ -183,15 +366,16 @@ sync_env_db_target() {
 
 start_db_in_mode() {
     local db_mode="$1"
-    [[ -n "$DB_PASSWORD" ]] || { echo 'Configura DB_PASSWORD en .env antes de iniciar la base.' >&2; return 1; }
-    stop_conflicting_db "$db_mode"
-    sync_env_db_target "$db_mode"
+    if [[ "${control_dependencies_prepared:-false}" != true ]]; then
+        control_prepare_dependencies "$db_mode" "" "" "" || return 1
+    fi
+    stop_conflicting_db "$db_mode" || return 1
+    sync_env_db_target "$db_mode" || return 1
     if [ "$db_mode" = "docker" ]; then
-        ensure_dependency "docker" "Docker" "docker"
-        ensure_docker_compose
-        echo -e "\n${YELLOW}[BD]${NC} ${CYAN}Levantando PostgreSQL en contenedor Docker...${NC}"
-        dc_cmd up -d postgres
-        apply_migrations_docker
+        echo -e "\n${YELLOW}[BD]${NC} ${CYAN}Levantando PostgreSQL (primario + réplica) en Docker...${NC}"
+        apply_migrations_docker || return 1
+        dc_cmd up -d --pull missing --no-recreate --wait --wait-timeout 180 postgres_replica || return 1
+        server_provision_app postgres_replica || return 1
     else
         echo -e "\n${YELLOW}[BD]${NC} ${CYAN}Verificando PostgreSQL nativo en el SO (puerto ${DB_EXTERNAL_PORT})...${NC}"
         bash "$SCRIPT_DIR/database/scripts/setup-local-postgres.sh"
@@ -199,106 +383,111 @@ start_db_in_mode() {
 }
 
 start_backend_in_mode() {
-    local be_mode="$1"
-    local db_mode="$2"
-    ensure_jwt_secret "$SCRIPT_DIR/.env"
-    [[ -n "$DB_PASSWORD" && -n "${JWT_SECRET:-}" ]] || { echo 'Configura DB_PASSWORD y JWT_SECRET en .env antes de iniciar el backend.' >&2; return 1; }
-    sync_env_db_target "$db_mode"
+    local be_mode="$1" db_mode="$2"
+    if [[ "${control_dependencies_prepared:-false}" != true ]]; then
+        control_prepare_dependencies "" "$be_mode" "" "" || return 1
+    fi
+    sync_env_db_target "$db_mode" || return 1
     if [ "$be_mode" = "docker" ]; then
-        ensure_dependency "docker" "Docker" "docker"
-        ensure_docker_compose
         if [ "$db_mode" = "local" ]; then
-            echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Levantando Backend en Docker → conectado a BD Nativa (host.docker.internal:${DB_EXTERNAL_PORT})...${NC}"
-            DB_HOST="host.docker.internal" DB_PORT="$DB_EXTERNAL_PORT" dc_cmd up -d --build --no-deps --force-recreate backend
-        else
-            echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Levantando Backend en Docker → conectado a BD Docker (postgres:5432)...${NC}"
-            DB_HOST="postgres" DB_PORT="5432" dc_cmd up -d --build --no-deps --force-recreate backend
+            local -x DB_REPLICA_HOST="$DB_HOST" DB_REPLICA_PORT="$DB_PORT"
         fi
-        echo -e "   ${GREEN}✅ Backend Docker iniciado.${NC}"
+        dc_cmd up -d --no-build --no-deps --wait --wait-timeout 180 backend backend-2 || return 1
+        echo -e "   ${GREEN}✅ Ambas API de Docker están listas.${NC}"
     else
-        echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Iniciando Backend .NET local → conectado a PostgreSQL en 127.0.0.1:${DB_EXTERNAL_PORT} (${db_mode})...${NC}"
-        ensure_dependency "dotnet" ".NET SDK" "dotnet"
-        stop_local_pid "$PID_DIR/backend.pid" "Backend"
+        local db_port="$DB_EXTERNAL_PORT" password connection
+        if [ "$db_mode" = "docker" ]; then
+            if [[ "${COMPOSE_FILE:-}" != *docker-compose.dev.yml* ]] ||
+                ! db_port="$(control_docker_database_port)"; then
+                printf '%s\n' 'Selecciona explícitamente docker-compose.dev.yml en COMPOSE_FILE para usar la base Docker desde el host.' >&2
+                return 1
+            fi
+        fi
+        password="${DB_APP_PASSWORD//\"/\"\"}"
+        echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Iniciando Backend .NET local → conectado a PostgreSQL en 127.0.0.1:${db_port} (${db_mode})...${NC}"
+        stop_local_pid "$PID_DIR/backend.pid" "Backend" || return 1
+        connection="Host=127.0.0.1;Port=${db_port};Database=${DB_NAME};Username=${DB_APP_USER};Password=\"$password\""
         DOTNET_ROLL_FORWARD=Major \
-        ConnectionStrings__DefaultConnection="Host=127.0.0.1;Port=${DB_EXTERNAL_PORT};Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASSWORD}" \
+        ConnectionStrings__DefaultConnection="$connection" \
+        ConnectionStrings__ReadReplicaConnection="$connection" \
         Jwt__Secret="$JWT_SECRET" \
-        nohup dotnet run --project "$SCRIPT_DIR/backend/TecNM.Residency.csproj" --launch-profile http \
+        nohup dotnet run --no-restore --project "$SCRIPT_DIR/backend/TecNM.Residency.csproj" --launch-profile http \
             > "$PID_DIR/backend.log" 2>&1 &
         echo $! > "$PID_DIR/backend.pid"
-        echo -e "   ${GREEN}✅ Backend local iniciado (PID $(cat "$PID_DIR/backend.pid"), log: .run/backend.log).${NC}"
+        echo -e "   ${GREEN}Backend local solicitado (PID $(cat "$PID_DIR/backend.pid"), log: .run/backend.log).${NC}"
     fi
 }
 
 start_frontend_in_mode() {
     local fe_mode="$1"
+    if [[ "${control_dependencies_prepared:-false}" != true ]]; then
+        control_prepare_dependencies "" "" "$fe_mode" "" || return 1
+    fi
     if [ "$fe_mode" = "docker" ]; then
-        ensure_dependency "docker" "Docker" "docker"
-        ensure_docker_compose
-        echo -e "\n${YELLOW}[Frontend]${NC} ${CYAN}Levantando Frontend en Docker...${NC}"
-        dc_cmd up -d --no-deps frontend
-        echo -e "   ${GREEN}✅ Frontend Docker iniciado.${NC}"
+        dc_cmd up -d --no-deps --no-build --wait --wait-timeout 180 frontend || return 1
+        echo -e "   ${GREEN}? Frontend Docker iniciado.${NC}"
     else
-        echo -e "\n${YELLOW}[Frontend]${NC} ${CYAN}Verificando Node.js / pnpm e iniciando Frontend local...${NC}"
-        ensure_dependency "node" "Node.js" "node"
-        stop_local_pid "$PID_DIR/frontend.pid" "Frontend"
-        local pkg="pnpm"
-        if ! command -v pnpm >/dev/null 2>&1; then
-            if command -v npm >/dev/null 2>&1; then pkg="npm"; else ensure_dependency "pnpm" "pnpm" "pnpm"; fi
-        fi
+        stop_local_pid "$PID_DIR/frontend.pid" "Frontend" || return 1
         (
-            cd "$SCRIPT_DIR/frontend"
-            [ ! -d "node_modules" ] && $pkg install
-            if [ -d "$SCRIPT_DIR/tests/frontend" ] && [ ! -d "$SCRIPT_DIR/tests/frontend/node_modules" ]; then
-                (cd "$SCRIPT_DIR/tests/frontend" && $pkg install)
-            fi
-            if [ "$pkg" = "pnpm" ]; then
-                nohup pnpm dev > "$PID_DIR/frontend.log" 2>&1 &
-            else
-                nohup npm run dev > "$PID_DIR/frontend.log" 2>&1 &
-            fi
+            cd "$SCRIPT_DIR/frontend" || exit 1
+            nohup npm run dev > "$PID_DIR/frontend.log" 2>&1 &
             echo $! > "$PID_DIR/frontend.pid"
-        )
-        echo -e "   ${GREEN}✅ Frontend local iniciado (PID $(cat "$PID_DIR/frontend.pid"), log: .run/frontend.log).${NC}"
+        ) || return 1
+        echo -e "   ${GREEN}Frontend local solicitado (PID $(< "$PID_DIR/frontend.pid"), log: .run/frontend.log).${NC}"
     fi
 }
 
 apply_migrations_docker() {
     echo "Aplicando migraciones posteriores al esquema base..."
-    dc_cmd up -d --wait postgres || return 1
-    dc_cmd exec -T postgres bash /docker-entrypoint-initdb.d/04-migrations.sh || return 1
+    dc_cmd up -d --pull missing --no-recreate --wait --wait-timeout 180 postgres || return 1
+    server_migrate || return 1
+    server_provision_app postgres || return 1
     echo "Migraciones verificadas."
 }
 
 # ------------------------------------------------------------------------------
 # Acciones principales
 # ------------------------------------------------------------------------------
+start_proxy_in_docker() {
+    local db_mode="$1"
+    echo -e "\n${YELLOW}[Proxy]${NC} ${CYAN}Levantando Nginx Proxy inverso en Docker (puerto ${PROXY_PORT})...${NC}"
+    dc_cmd up -d --pull missing --no-deps --force-recreate --wait --wait-timeout 180 proxy || return 1
+    if [ "$db_mode" = "docker" ]; then
+        server_verify || return 1
+    fi
+}
+
 action_start() {
     local scope
-    scope="$(ask_target_scope "iniciar" false)"
-    [ "$scope" = "0" ] && return 0
+    scope="$(ask_target_scope "iniciar" false)" || return 1
+    case "$scope" in
+        0) return 0 ;;
+        1|2|3|4) ;;
+        *) printf '%s\n' 'Opción inválida.' >&2; return 1 ;;
+    esac
 
-    local db_mode="local"
-    local be_mode="docker"
-    local fe_mode="docker"
-
+    local db_mode="" be_mode="" fe_mode="" proxy_mode=""
     if [ "$scope" = "1" ] || [ "$scope" = "3" ] || [ "$scope" = "4" ]; then
-        db_mode="$(ask_service_mode "Base de Datos (PostgreSQL)" 2)"
-        start_db_in_mode "$db_mode"
-        be_mode="$(ask_service_mode "Backend (.NET 10)" 1)"
-        start_backend_in_mode "$be_mode" "$db_mode"
+        db_mode="$(ask_service_mode "Base de Datos (PostgreSQL)" 1)" || return 1
+        be_mode="$(ask_service_mode "Backend (.NET 10)" 1)" || return 1
     fi
-
     if [ "$scope" = "2" ] || [ "$scope" = "3" ] || [ "$scope" = "4" ]; then
-        fe_mode="$(ask_service_mode "Frontend (Vue 3)" 1)"
-        start_frontend_in_mode "$fe_mode"
+        fe_mode="$(ask_service_mode "Frontend (Vue 3)" 1)" || return 1
+    fi
+    if [[ "$scope" == 4 && "$be_mode" == docker && "$fe_mode" == docker ]]; then
+        proxy_mode=docker
     fi
 
-    if [ "$scope" = "4" ] && [ "$be_mode" = "docker" ] && [ "$fe_mode" = "docker" ]; then
-        echo -e "\n${YELLOW}[Proxy]${NC} ${CYAN}Levantando Nginx Proxy inverso en Docker (puerto ${PROXY_PORT})...${NC}"
-        dc_cmd up -d --no-deps proxy
+    control_prepare_dependencies "$db_mode" "$be_mode" "$fe_mode" "$proxy_mode" || return 1
+    local control_dependencies_prepared=true
+    if [[ -n "$db_mode" ]]; then
+        start_db_in_mode "$db_mode" || return 1
+        start_backend_in_mode "$be_mode" "$db_mode" || return 1
     fi
+    if [[ -n "$fe_mode" ]]; then start_frontend_in_mode "$fe_mode" || return 1; fi
+    if [[ -n "$proxy_mode" ]]; then start_proxy_in_docker "$db_mode" || return 1; fi
 
-    echo -e "\n${GREEN}✅ Operación de inicio completada (modo mixto soportado).${NC}"
+    echo -e "\n${GREEN}? Operaci?n de inicio completada.${NC}"
 }
 
 action_status() {
@@ -340,7 +529,7 @@ action_stop() {
     case "$scope" in
         1)
             stop_local_pid "$PID_DIR/backend.pid" "Backend"
-            is_container_running "$BACKEND_CONTAINER" && dc_cmd stop backend
+            (is_container_running "$BACKEND_CONTAINER" || is_container_running "$BACKEND_2_CONTAINER") && dc_cmd stop backend backend-2
             ;;
         2)
             stop_local_pid "$PID_DIR/frontend.pid" "Frontend"
@@ -349,10 +538,10 @@ action_stop() {
         3)
             stop_local_pid "$PID_DIR/backend.pid" "Backend"
             stop_local_pid "$PID_DIR/frontend.pid" "Frontend"
-            command -v docker >/dev/null 2>&1 && dc_cmd stop backend frontend 2>/dev/null || true
+            command -v docker >/dev/null 2>&1 && dc_cmd stop backend backend-2 frontend 2>/dev/null || true
             ;;
         4)
-            is_container_running "$DB_CONTAINER" && dc_cmd stop postgres
+            (is_container_running "$DB_CONTAINER" || is_container_running "$DB_REPLICA_CONTAINER") && dc_cmd stop postgres postgres_replica
             if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet postgresql 2>/dev/null; then
                 read -r -p "👉 ¿Detener también el servicio PostgreSQL nativo del SO? [s/N]: " stop_pg
                 [[ "$stop_pg" =~ ^[sS] ]] && run_privileged systemctl stop postgresql
@@ -369,8 +558,8 @@ action_stop() {
 }
 
 restart_backend_auto() {
-    if is_container_running "$BACKEND_CONTAINER"; then
-        dc_cmd restart backend
+    if is_container_running "$BACKEND_CONTAINER" || is_container_running "$BACKEND_2_CONTAINER"; then
+        dc_cmd restart backend backend-2
     else
         local active_db="local"
         is_container_running "$DB_CONTAINER" && active_db="docker"
@@ -397,6 +586,7 @@ action_restart() {
         3) restart_backend_auto; restart_frontend_auto ;;
         4)
             is_container_running "$DB_CONTAINER" && dc_cmd restart postgres
+            is_container_running "$DB_REPLICA_CONTAINER" && dc_cmd restart postgres_replica
             restart_backend_auto
             restart_frontend_auto
             is_container_running "$PROXY_CONTAINER" && dc_cmd restart proxy
@@ -408,26 +598,35 @@ action_restart() {
 
 action_recreate_services() {
     local scope
-    scope="$(ask_target_scope "recrear (rebuild sin perder datos)" false)"
+    scope="$(ask_target_scope "recrear (rebuild sin perder datos)" false)" || return 1
     [ "$scope" = "0" ] && return 0
 
-    ensure_dependency "docker" "Docker" "docker"
-    ensure_docker_compose
-
-    if is_container_running "$DB_CONTAINER"; then
-        sync_env_db_target "docker"
-    else
-        sync_env_db_target "local"
+    local -a start_services
+    local db_mode="" backend_mode="" frontend_mode="" proxy_mode=""
+    case "$scope" in
+        1) backend_mode=docker; start_services=(backend backend-2) ;;
+        2) frontend_mode=docker; start_services=(frontend) ;;
+        3|4) backend_mode=docker; frontend_mode=docker; start_services=(backend backend-2 frontend) ;;
+        *) printf '%s\n' 'Opci?n inv?lida.' >&2; return 1 ;;
+    esac
+    if [[ "$scope" == 4 ]]; then proxy_mode=docker; fi
+    if [[ -n "$backend_mode" && "${DB_HOST:-postgres}" != host.docker.internal ]]; then
+        db_mode=docker
     fi
 
-    echo -e "\n${CYAN}🔨 Reconstruyendo y recreando contenedores seleccionados (BD: ${DB_HOST}:${DB_PORT})...${NC}"
-    case "$scope" in
-        1) dc_cmd up -d --build --force-recreate --no-deps backend ;;
-        2) dc_cmd up -d --build --force-recreate --no-deps frontend ;;
-        3) dc_cmd up -d --build --force-recreate --no-deps backend frontend ;;
-        4) dc_cmd up -d --build --force-recreate --no-deps backend frontend proxy ;;
-        *) echo -e "${RED}❌ Opción inválida.${NC}"; return 1 ;;
-    esac
+    control_prepare_dependencies "$db_mode" "$backend_mode" "$frontend_mode" "$proxy_mode" || return 1
+    local control_dependencies_prepared=true
+    if [[ "$db_mode" == docker ]]; then
+        start_db_in_mode docker || return 1
+    elif [[ -n "$backend_mode" ]]; then
+        db_mode=local
+        local -x DB_REPLICA_HOST="$DB_HOST" DB_REPLICA_PORT="${DB_PORT:-$DB_EXTERNAL_PORT}"
+    fi
+
+    dc_cmd up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 "${start_services[@]}" || return 1
+    if [ "$scope" = "4" ]; then
+        start_proxy_in_docker "$db_mode" || return 1
+    fi
     echo -e "${GREEN}✅ Servicios recreados correctamente.${NC}"
 }
 
@@ -435,27 +634,22 @@ action_recreate_all_nocache() {
     echo -e "\n${MAGENTA}${BOLD}🧹 Recrear TODO el Stack sin caché (Pull + Build --no-cache + Force Recreate)${NC}"
     echo -e "   ${GRAY}• Descargará imágenes base actualizadas (ej. PostgreSQL 19, Nginx, .NET, Node)${NC}"
     echo -e "   ${GRAY}• Reconstruirá Backend, Backend-2 y Frontend sin usar caché de Docker${NC}"
-    echo -e "   ${GRAY}• Recreará todos los contenedores preservando los volúmenes de datos${NC}"
+    echo -e "   ${GRAY}• Recreará las aplicaciones y el proxy, conservando los contenedores y volúmenes de base de datos${NC}"
 
     if [ "$SKIP_PROMPT" != true ]; then
         read -r -p "👉 ¿Continuar con la reconstrucción total sin caché? [s/N]: " confirm
         [[ "$confirm" =~ ^[sS]$ ]] || { echo -e "   Operación cancelada."; return 0; }
     fi
 
-    ensure_dependency "docker" "Docker" "docker"
-    ensure_docker_compose
-    sync_env_db_target "docker"
+    control_prepare_dependencies docker docker docker docker refresh || return 1
+    local control_dependencies_prepared=true
 
-    echo -e "\n${CYAN}[1/3] Actualizando imágenes base remotas (PostgreSQL y Proxy)...${NC}"
-    dc_cmd pull postgres postgres_replica proxy
+    echo -e "\n${CYAN}Recreando las aplicaciones y conservando la base de datos...${NC}"
+    start_db_in_mode docker || return 1
+    dc_cmd up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 backend backend-2 frontend || return 1
+    start_proxy_in_docker docker || return 1
 
-    echo -e "\n${CYAN}[2/3] Reconstruyendo servicios sin caché (--no-cache --pull)...${NC}"
-    dc_cmd build --no-cache --pull
-
-    echo -e "\n${CYAN}[3/3] Recreando todo el stack (--force-recreate --remove-orphans)...${NC}"
-    dc_cmd up -d --force-recreate --remove-orphans
-
-    echo -e "${GREEN}✅ Todo el stack fue reconstruido y recreado sin caché.${NC}"
+    echo -e "${GREEN}✅ Imágenes actualizadas y aplicaciones reconstruidas sin caché.${NC}"
 }
 
 action_recreate_db() {
@@ -481,6 +675,12 @@ action_recreate_db() {
     fi
 
     if [ "$db_action" = "1" ]; then
+        control_prepare_dependencies "$target_db_mode" "" "" "" || return 1
+        local control_dependencies_prepared=true
+        control_ensure_dependency gzip gzip || return 1
+        if [ "$target_db_mode" = "local" ]; then
+            control_ensure_dependency pg_dump "PostgreSQL Client (pg_dump)" postgresql || return 1
+        fi
         if [ "$db_env" = "2" ] && command -v systemctl >/dev/null 2>&1; then
             if ! systemctl is-active --quiet postgresql 2>/dev/null; then
                 echo -e "\n${YELLOW}🔄 Iniciando servicio PostgreSQL nativo para respaldar los datos...${NC}"
@@ -497,8 +697,6 @@ action_recreate_db() {
         stop_conflicting_db "$target_db_mode"
 
         if [ "$db_env" = "1" ]; then
-            ensure_dependency "docker" "Docker" "docker"
-            ensure_docker_compose
             echo -e "\n${YELLOW}[Paso 2/4]${NC} ${CYAN}Recreando contenedor y volumen de PostgreSQL...${NC}"
             dc_cmd stop postgres || true
             dc_cmd rm -f postgres || true
@@ -535,11 +733,11 @@ action_recreate_db() {
             return 0
         fi
 
+        control_prepare_dependencies "$target_db_mode" "" "" "" || return 1
+        local control_dependencies_prepared=true
         stop_conflicting_db "$target_db_mode"
 
         if [ "$db_env" = "1" ]; then
-            ensure_dependency "docker" "Docker" "docker"
-            ensure_docker_compose
             echo -e "\n${YELLOW}[Paso 1/2]${NC} ${CYAN}Eliminando volumen y recreando contenedor PostgreSQL desde 0...${NC}"
             dc_cmd stop postgres || true
             dc_cmd rm -f postgres || true
@@ -548,7 +746,6 @@ action_recreate_db() {
             echo -e "\n${YELLOW}[Paso 2/2]${NC} ${CYAN}Aplicando migraciones iniciales...${NC}"
             apply_migrations_docker
         else
-            ensure_dependency "psql" "PostgreSQL Client (psql)" "postgresql"
             echo -e "\n${YELLOW}[Paso 1/2]${NC} ${CYAN}Eliminando y recreando BD local '${DB_NAME}' desde 0...${NC}"
             run_privileged su - postgres -c "psql -p ${DB_EXTERNAL_PORT} -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='${DB_NAME}' AND pid <> pg_backend_pid();\"" >/dev/null 2>&1 || true
             run_privileged su - postgres -c "psql -p ${DB_EXTERNAL_PORT} -c \"DROP DATABASE IF EXISTS ${DB_NAME};\""
@@ -581,6 +778,13 @@ action_switch_db() {
     read -r -p "👉 ¿Deseas copiar los datos actuales hacia la BD destino (${target_mode}) antes de cambiar? [s/N]: " copy_data
     local backup_file=""
     if [[ "$copy_data" =~ ^[sS] ]]; then
+        control_ensure_dependency gzip gzip || return 1
+        if [ "$current_mode" = "docker" ]; then
+            control_compose_ready || return 1
+        else
+            control_ensure_dependency pg_dump "PostgreSQL Client (pg_dump)" postgresql || return 1
+            control_ensure_dependency psql "Cliente PostgreSQL" postgresql || return 1
+        fi
         local src_flag="--local"
         [ "$current_mode" = "docker" ] && src_flag="--docker"
         echo -e "\n${YELLOW}[1/3]${NC} ${CYAN}Respaldando datos desde la BD actual (${current_mode})...${NC}"
@@ -635,10 +839,14 @@ main_menu() {
         echo -e "  ${MAGENTA}8)${NC} 🧹 Recrear TODO sin caché (Pull + Build --no-cache + Force Recreate)"
         echo -e "  ${GRAY}0)${NC} 👋 Salir"
         echo ""
-        read -r -p "👉 Opción: " opt
+        read -r -p "👉 Opción: " opt || return 0
 
         case "$opt" in
-            1) action_start ;;
+            1)
+                if ! action_start; then
+                    printf '%s\n' 'El arranque no se completó. Revisa el error y los logs del servicio.' >&2
+                fi
+                ;;
             2) action_status ;;
             3) action_stop ;;
             4) action_restart ;;

@@ -39,6 +39,19 @@ if [ -z "$DB_PASSWORD" ]; then
     exit 1
 fi
 
+export DB_APP_USER="${DB_APP_USER:-residency_app}"
+: "${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD}"
+if [[ ! "$DB_APP_USER" =~ ^[a-z_][a-z0-9_]*$ ||
+      ! "$DB_NAME" =~ ^[a-zA-Z0-9_-]+$ ||
+      ! "$DB_PORT" =~ ^[0-9]+$ ]]; then
+    echo "Identidad o puerto PostgreSQL inválidos." >&2
+    exit 1
+fi
+if [[ "$DB_APP_USER" == "$DB_USER" || "$DB_APP_PASSWORD" == "$DB_PASSWORD" || "$DB_APP_PASSWORD" == *'"'* ]]; then
+    echo "La cuenta de API y su contraseña deben ser distintas de las administrativas." >&2
+    exit 1
+fi
+
 echo -e "${CYAN}======================================================================${NC}"
 echo -e "${CYAN}  🐘 TecNM Residencias - Configuración de PostgreSQL Nativo (Local)${NC}"
 echo -e "${CYAN}======================================================================${NC}"
@@ -221,6 +234,19 @@ fi
 
 PGHOST="$DB_HOST" PGPORT="$DB_PORT" POSTGRES_USER="$DB_USER" POSTGRES_DB="$DB_NAME" \
     bash "$REPO_ROOT/docker/postgres/apply-migrations.sh" "$REPO_ROOT/docs/database/migrations"
+
+# Provision and restrict the API role as the native PostgreSQL administrator.
+{
+    printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=%q\nPGPORT=%q\nDB_APP_USER=%q\nDB_APP_PASSWORD=%q\n' \
+        "$DB_NAME" "$DB_PORT" "$DB_APP_USER" "$DB_APP_PASSWORD"
+    printf 'export POSTGRES_USER POSTGRES_DB PGPORT DB_APP_USER DB_APP_PASSWORD\n'
+    printf "APP_PROVISION_SQL=\$(awk 1 <<'RESIDENCIAS_SQL'\n"
+    while IFS= read -r line || [[ -n "$line" ]]; do printf '%s\n' "$line"; done \
+        < "$REPO_ROOT/docs/database/security/provision-app.sql"
+    printf '\nRESIDENCIAS_SQL\n)\n'
+    while IFS= read -r line || [[ -n "$line" ]]; do printf '%s\n' "$line"; done \
+        < "$REPO_ROOT/docker/postgres/provision-app.sh"
+} | run_privileged su - postgres -c 'bash -s'
 
 # 9. Datos demo opcionales (solo si se solicita explícitamente)
 if [ "$WITH_DEMO" = true ] && [ -f "$REPO_ROOT/docs/database/02_demo_data.sql" ]; then

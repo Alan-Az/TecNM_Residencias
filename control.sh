@@ -713,9 +713,9 @@ action_recreate_db() {
 
         if [ "$db_env" = "1" ]; then
             echo -e "\n${YELLOW}[Paso 2/4]${NC} ${CYAN}Recreando contenedor y volumen de PostgreSQL...${NC}"
-            dc_cmd stop postgres || true
-            dc_cmd rm -f postgres || true
-            docker volume rm residenciastecnm-v2_postgres_v2_data 2>/dev/null || true
+            dc_cmd stop postgres_replica postgres || true
+            dc_cmd rm -f postgres_replica postgres || true
+            docker volume rm residenciastecnm-v2_postgres_v2_replica_data residenciastecnm-v2_postgres_v2_data 2>/dev/null || true
             dc_cmd up -d postgres
             for _ in {1..20}; do
                 docker exec "$DB_CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1 && break
@@ -754,9 +754,9 @@ action_recreate_db() {
 
         if [ "$db_env" = "1" ]; then
             echo -e "\n${YELLOW}[Paso 1/2]${NC} ${CYAN}Eliminando volumen y recreando contenedor PostgreSQL desde 0...${NC}"
-            dc_cmd stop postgres || true
-            dc_cmd rm -f postgres || true
-            docker volume rm residenciastecnm-v2_postgres_v2_data 2>/dev/null || true
+            dc_cmd stop postgres_replica postgres || true
+            dc_cmd rm -f postgres_replica postgres || true
+            docker volume rm residenciastecnm-v2_postgres_v2_replica_data residenciastecnm-v2_postgres_v2_data 2>/dev/null || true
             dc_cmd up -d postgres
             echo -e "\n${YELLOW}[Paso 2/2]${NC} ${CYAN}Aplicando migraciones iniciales...${NC}"
             apply_migrations_docker

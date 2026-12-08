@@ -716,9 +716,9 @@ function Action-RecreateDb {
             docker exec $DbContainer pg_dump -U $DbUser -d $DbName --clean --if-exists | Out-File -Encoding utf8 $backupFile
             Stop-ConflictingDb $targetDbMode
             Write-Host "[Paso 2/4] Recreando contenedor y volumen..." -ForegroundColor Yellow
-            docker compose stop postgres
-            docker compose rm -f postgres
-            docker volume rm residenciastecnm-v2_postgres_v2_data 2>$null
+            docker compose stop postgres_replica postgres
+            docker compose rm -f postgres_replica postgres
+            docker volume rm residenciastecnm-v2_postgres_v2_replica_data residenciastecnm-v2_postgres_v2_data 2>$null
             docker compose up -d postgres
             for ($i = 0; $i -lt 20; $i++) {
                 docker exec $DbContainer pg_isready -U $DbUser -d $DbName 2>$null | Out-Null
@@ -755,9 +755,9 @@ function Action-RecreateDb {
         if ($dbEnv -eq "1") {
             Prepare-DockerDependencies -Images @("postgres", "postgres_replica")
             Stop-ConflictingDb $targetDbMode
-            docker compose stop postgres
-            docker compose rm -f postgres
-            docker volume rm residenciastecnm-v2_postgres_v2_data 2>$null
+            docker compose stop postgres_replica postgres
+            docker compose rm -f postgres_replica postgres
+            docker volume rm residenciastecnm-v2_postgres_v2_replica_data residenciastecnm-v2_postgres_v2_data 2>$null
             docker compose up -d postgres
             Apply-MigrationsDocker
         } else {

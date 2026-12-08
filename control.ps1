@@ -370,6 +370,18 @@ function Apply-MigrationsDocker {
     $previousEncoding = $OutputEncoding
     try {
         $OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $schemaPath = Join-Path $ScriptDir "docs/database/01_schema_and_essential_seeds.sql"
+        $viewsPath = Join-Path $ScriptDir "docs/database/02_views_and_triggers.sql"
+        if ((Test-Path -LiteralPath $schemaPath -PathType Leaf) -and (Test-Path -LiteralPath $viewsPath -PathType Leaf)) {
+            $hasRoles = ("SELECT to_regclass('public.roles') IS NOT NULL;" | docker compose exec -T -u postgres postgres sh -c 'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' 2>$null)
+            if ($LASTEXITCODE -eq 0 -and ($hasRoles -join "").Trim() -eq "f") {
+                Write-Host "Base de datos sin esquema inicial: aplicando 01_schema_and_essential_seeds.sql y 02_views_and_triggers.sql..." -ForegroundColor Cyan
+                ([IO.File]::ReadAllText($schemaPath)).Replace([string][char]13, '') | docker compose exec -T -u postgres postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+                if ($LASTEXITCODE -ne 0) { throw "Falló 01_schema_and_essential_seeds.sql." }
+                ([IO.File]::ReadAllText($viewsPath)).Replace([string][char]13, '') | docker compose exec -T -u postgres postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+                if ($LASTEXITCODE -ne 0) { throw "Falló 02_views_and_triggers.sql." }
+            }
+        }
         foreach ($migration in Get-Content -LiteralPath (Join-Path $directory "current.txt")) {
             $sql = [IO.File]::ReadAllText((Join-Path $directory $migration))
             $sql.Replace([string][char]13, '') | docker compose exec -T -u postgres postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'

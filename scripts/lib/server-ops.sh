@@ -83,6 +83,22 @@ server_start_primary() {
 
 server_migrate() {
     local directory="$SCRIPT_DIR/docs/database/migrations"
+    if [[ -f "$SCRIPT_DIR/docs/database/01_schema_and_essential_seeds.sql" ]]; then
+        local has_roles
+        has_roles="$(server_compose exec -T postgres sh -ec \
+            'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+            <<< "SELECT to_regclass('public.roles') IS NOT NULL;")" || return 1
+        has_roles="${has_roles%$'\r'}"
+        if [[ "$has_roles" != "t" ]]; then
+            printf 'Base de datos sin esquema inicial: aplicando 01_schema_and_essential_seeds.sql y 02_views_and_triggers.sql...\n'
+            server_compose exec -T postgres sh -ec \
+                'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+                < "$SCRIPT_DIR/docs/database/01_schema_and_essential_seeds.sql" || return 1
+            server_compose exec -T postgres sh -ec \
+                'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+                < "$SCRIPT_DIR/docs/database/02_views_and_triggers.sql" || return 1
+        fi
+    fi
     local migration
     while IFS= read -r migration || [[ -n "$migration" ]]; do
         migration="${migration%$'\r'}"

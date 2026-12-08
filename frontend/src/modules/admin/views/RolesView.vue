@@ -1,15 +1,24 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useAudit } from '@/composables/useAudit'
-import { useConfirm } from '@/composables/useConfirm'
+import { useAuthStore } from '@/modules/auth'
+import { useAudit } from '@/shared/composables/useAudit'
+import { useConfirm } from '@/shared/composables/useConfirm'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
-import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
-import apiClient from '@/shared/api'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmTableToolbar from '@/shared/components/TecnmTableToolbar.vue'
+import TecnmExportButton from '@/shared/components/TecnmExportButton.vue'
+import {
+  deleteRole,
+  fetchAllCareers,
+  fetchRoleById,
+  fetchRoleModulesPermissions,
+  fetchRoles,
+  fetchRoleUsers,
+  saveRole,
+  saveRoleUser,
+} from '../api/adminApi'
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -22,7 +31,7 @@ const alertMessage = ref('')
 const alertType = ref('info')
 
 // Tab 1: Roles
-const roles = ref([])
+const roles = ref<Array<Record<string, any>>>([])
 const rolesLoading = ref(false)
 const rolesError = ref('')
 const rolesPageNumber = ref(1)
@@ -35,7 +44,7 @@ const rolesSortDir = ref('asc')
 const rolesIncludeInactive = ref(false)
 
 // Tab 2: Usuarios
-const users = ref([])
+const users = ref<Array<Record<string, any>>>([])
 const usersLoading = ref(false)
 const usersError = ref('')
 const usersPageNumber = ref(1)
@@ -50,8 +59,8 @@ const usersSortDir = ref('asc')
 const usersIncludeInactive = ref(false)
 
 // Catálogos auxiliares
-const roleOptions = ref([])
-const allModules = ref([])
+const roleOptions = ref<Array<Record<string, any>>>([])
+const allModules = ref<Array<Record<string, any>>>([])
 
 // Modales
 const isRoleModalOpen = ref(false)
@@ -60,7 +69,13 @@ const isSubmitting = ref(false)
 const userFormError = ref('')
 
 // Formulario de Rol
-const roleForm = ref({
+const roleForm = ref<{
+  id: number | null
+  code: string
+  name: string
+  description: string
+  permissionIds: number[]
+}>({
   id: null,
   code: '',
   name: '',
@@ -69,7 +84,22 @@ const roleForm = ref({
 })
 
 // Formulario de Usuario
-const userForm = ref({
+const userForm = ref<{
+  userId: number | null
+  controlNumber: string
+  firstName: string
+  lastName: string
+  lastName2: string
+  email: string
+  roleId: string | number
+  careerId: number
+  careerIds: number[]
+  phone: string
+  title: string
+  curp: string
+  gender: string
+  academicPeriodId: number
+}>({
   userId: null,
   controlNumber: '',
   firstName: '',
@@ -88,7 +118,7 @@ const userForm = ref({
 
 const isCoordinatorRole = computed(() => {
   if (!userForm.value.roleId) return false
-  const role = roleOptions.value.find((r) => r.id === parseInt(userForm.value.roleId, 10))
+  const role = roleOptions.value.find((r) => r.id === parseInt(String(userForm.value.roleId), 10))
   if (!role) return false
   const code = (role.code || '').toLowerCase().replace('_', '')
   return code === 'coordinadora' || code === 'coordinator'
@@ -98,12 +128,12 @@ const ALLOWED_DOMAINS = ['@monclova.tecnm.mx', '@tecnm.mx']
 const INSTITUTIONAL_EMAIL_ERROR =
   'Debes ingresar un correo institucional válido (@monclova.tecnm.mx o @tecnm.mx).'
 
-function isInstitutionalEmail(email) {
+function isInstitutionalEmail(email?: string) {
   const clean = (email || '').replace(/\s+/g, '').toLowerCase()
   return ALLOWED_DOMAINS.some((d) => clean.endsWith(d) && clean.length > d.length)
 }
 
-function showAlert(message, type = 'info') {
+function showAlert(message: string, type = 'info') {
   alertMessage.value = message
   alertType.value = type
   setTimeout(() => {
@@ -113,7 +143,7 @@ function showAlert(message, type = 'info') {
   }, 5000)
 }
 
-function switchTab(tab) {
+function switchTab(tab: string) {
   activeTab.value = tab
   if (tab === 'roles') {
     loadRolesData()
@@ -143,9 +173,8 @@ async function loadRolesData() {
       sortDir: rolesSortDir.value,
       includeInactive: rolesIncludeInactive.value,
     }
-    const res = await apiClient.get('/v1/roles', { params })
-    const data = res.data || {}
-    let list = data.items || []
+    const data = (await fetchRoles(params)) || {}
+    let list: Array<Record<string, any>> = data.items || []
     if (matchedIds) {
       list = list.filter((r) => matchedIds.has(Number(r.id)))
       roles.value = list
@@ -156,7 +185,7 @@ async function loadRolesData() {
       rolesTotalCount.value = data.totalCount || 0
       rolesTotalPages.value = data.totalPages || 0
     }
-  } catch (err) {
+  } catch (err: any) {
     rolesError.value = err.response?.data?.message || 'Error al cargar roles del sistema.'
     roles.value = []
   } finally {
@@ -166,8 +195,7 @@ async function loadRolesData() {
 
 async function loadRoleOptions() {
   try {
-    const res = await apiClient.get('/v1/roles?pageNumber=1&pageSize=50')
-    const data = res.data || {}
+    const data = (await fetchRoles({ pageNumber: 1, pageSize: 50 })) || {}
     roleOptions.value = data.items || []
   } catch {
     roleOptions.value = []
@@ -176,14 +204,14 @@ async function loadRoleOptions() {
 
 async function loadModulesData() {
   try {
-    const res = await apiClient.get('/v1/roles/modules-permissions')
-    allModules.value = Array.isArray(res.data) ? res.data : []
+    const data = await fetchRoleModulesPermissions()
+    allModules.value = Array.isArray(data) ? data : []
   } catch {
     allModules.value = []
   }
 }
 
-function toggleRoleSort(field) {
+function toggleRoleSort(field: string) {
   if (rolesSortBy.value.toLowerCase() === field.toLowerCase()) {
     rolesSortDir.value = rolesSortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -194,7 +222,7 @@ function toggleRoleSort(field) {
   loadRolesData()
 }
 
-function changeRolesPage(page) {
+function changeRolesPage(page: number) {
   rolesPageNumber.value = page
   loadRolesData()
 }
@@ -210,16 +238,15 @@ function openCreateRoleModal() {
   isRoleModalOpen.value = true
 }
 
-async function openEditRoleModal(r) {
+async function openEditRoleModal(r: Record<string, any>) {
   try {
-    const res = await apiClient.get(`/v1/roles/${r.id}`)
-    const fullRole = res.data || r
+    const fullRole = (await fetchRoleById(r.id)) || r
     roleForm.value = {
       id: fullRole.id,
       code: fullRole.code,
       name: fullRole.name,
       description: fullRole.description || '',
-      permissionIds: (fullRole.permissions || []).map((p) => p.id),
+      permissionIds: (fullRole.permissions || []).map((p: { id: number }) => p.id),
     }
     isRoleModalOpen.value = true
   } catch {
@@ -228,7 +255,7 @@ async function openEditRoleModal(r) {
       code: r.code,
       name: r.name,
       description: r.description || '',
-      permissionIds: (r.permissions || []).map((p) => p.id),
+      permissionIds: (r.permissions || []).map((p: { id: number }) => p.id),
     }
     isRoleModalOpen.value = true
   }
@@ -250,7 +277,6 @@ const handleSaveRole = guardMutation(async () => {
 
   isSubmitting.value = true
   const isEdit = !!roleForm.value.id
-  const url = isEdit ? `/v1/roles/${roleForm.value.id}` : '/v1/roles'
   const payload = isEdit
     ? {
         name: roleForm.value.name.trim(),
@@ -265,11 +291,7 @@ const handleSaveRole = guardMutation(async () => {
       }
 
   try {
-    if (isEdit) {
-      await apiClient.put(url, payload)
-    } else {
-      await apiClient.post(url, payload)
-    }
+    await saveRole(roleForm.value.id, payload)
     showAlert(
       isEdit ? 'Rol actualizado correctamente.' : 'Rol registrado correctamente.',
       'success'
@@ -277,7 +299,7 @@ const handleSaveRole = guardMutation(async () => {
     closeRoleModal()
     await loadRolesData()
     await loadRoleOptions()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al guardar el rol.'
     showAlert(msg, 'danger')
   } finally {
@@ -285,7 +307,7 @@ const handleSaveRole = guardMutation(async () => {
   }
 })
 
-const handleDeleteRole = guardMutation(async (r) => {
+const handleDeleteRole = guardMutation(async (r: Record<string, any>) => {
   const ok = await confirm({
     title: 'Eliminar Rol',
     message: `¿Está seguro de que desea eliminar el rol "${r.name}" (${r.code})? Esta acción no se puede deshacer.`,
@@ -295,17 +317,17 @@ const handleDeleteRole = guardMutation(async (r) => {
   if (!ok) return
 
   try {
-    await apiClient.delete(`/v1/roles/${r.id}`)
+    await deleteRole(r.id)
     showAlert('Rol eliminado correctamente.', 'success')
     await loadRolesData()
     await loadRoleOptions()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al eliminar el rol.'
     showAlert(msg, 'danger')
   }
 })
 
-function handleOpenRoleAudit(r) {
+function handleOpenRoleAudit(r: Record<string, any>) {
   showAudit({
     title: `Auditoría — Rol "${r.name}"`,
     item: r,
@@ -335,9 +357,8 @@ async function loadUsersData() {
       includeInactive: usersIncludeInactive.value,
       careerId: userCareerFilter.value !== 'all' ? Number(userCareerFilter.value) : undefined,
     }
-    const res = await apiClient.get('/v1/roles/users', { params })
-    const data = res.data || {}
-    let list = data.items || []
+    const data = (await fetchRoleUsers(params)) || {}
+    let list: Array<Record<string, any>> = data.items || []
     if (matchedIds) {
       list = list.filter((u) => matchedIds.has(Number(u.userId ?? u.id)))
       users.value = list
@@ -348,7 +369,7 @@ async function loadUsersData() {
       usersTotalCount.value = data.totalCount || 0
       usersTotalPages.value = data.totalPages || 0
     }
-  } catch (err) {
+  } catch (err: any) {
     usersError.value = err.response?.data?.message || 'Error al cargar usuarios del sistema.'
     users.value = []
   } finally {
@@ -356,7 +377,7 @@ async function loadUsersData() {
   }
 }
 
-function toggleUserSort(field) {
+function toggleUserSort(field: string) {
   if (usersSortBy.value.toLowerCase() === field.toLowerCase()) {
     usersSortDir.value = usersSortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -367,7 +388,7 @@ function toggleUserSort(field) {
   loadUsersData()
 }
 
-function changeUsersPage(page) {
+function changeUsersPage(page: number) {
   usersPageNumber.value = page
   loadUsersData()
 }
@@ -381,7 +402,7 @@ function openCreateUserModal() {
     lastName: '',
     lastName2: '',
     email: '',
-      roleId: '',
+    roleId: '',
     careerId: 4,
     careerIds: [],
     phone: '',
@@ -393,7 +414,7 @@ function openCreateUserModal() {
   isUserModalOpen.value = true
 }
 
-function openEditUserModal(u) {
+function openEditUserModal(u: Record<string, any>) {
   userFormError.value = ''
   let firstName = u.firstName || ''
   let lastName = u.lastName || ''
@@ -412,7 +433,7 @@ function openEditUserModal(u) {
       ? u.assignedRoles[0].id
       : roleOptions.value.find((r) => r.code === u.role)?.id || ''
 
-  let initialCareerIds = []
+  let initialCareerIds: number[] = []
   if (Array.isArray(u.careerIds) && u.careerIds.length > 0) {
     initialCareerIds = u.careerIds.map(Number)
   } else if (u.careerId) {
@@ -428,7 +449,7 @@ function openEditUserModal(u) {
     lastName,
     lastName2,
     email: u.email,
-      roleId: currentRoleId,
+    roleId: currentRoleId,
     careerId: u.careerId || u.departmentId || 4,
     careerIds: initialCareerIds,
     phone: u.phone || '',
@@ -485,12 +506,12 @@ const handleSaveUser = guardMutation(async () => {
   const cleanEmail = email.replace(/\s+/g, '').toLowerCase()
 
   const primaryCareerId = isCoordinatorRole.value
-    ? (userForm.value.careerIds[0] ? parseInt(userForm.value.careerIds[0], 10) : 4)
-    : parseInt(userForm.value.careerId || 4, 10)
+    ? (userForm.value.careerIds[0] ? parseInt(String(userForm.value.careerIds[0]), 10) : 4)
+    : parseInt(String(userForm.value.careerId || 4), 10)
 
   const payload = {
     email: cleanEmail,
-    roleId: parseInt(userForm.value.roleId, 10),
+    roleId: parseInt(String(userForm.value.roleId), 10),
     firstName: cleanFirstName || null,
     lastName: cleanLastName || null,
     lastName2: cleanLastName2 || null,
@@ -499,26 +520,20 @@ const handleSaveUser = guardMutation(async () => {
     careerIds: isCoordinatorRole.value ? userForm.value.careerIds.map(Number) : null,
     fullName,
     title: userForm.value.title ? userForm.value.title.trim().replace(/\s+/g, ' ') : null,
-    academicPeriodId: userForm.value.academicPeriodId ? parseInt(userForm.value.academicPeriodId, 10) : 1,
+    academicPeriodId: userForm.value.academicPeriodId ? parseInt(String(userForm.value.academicPeriodId), 10) : 1,
     departmentId: primaryCareerId,
     advisorType: 1,
   }
 
-  const url = isEdit ? `/v1/roles/users/${userForm.value.userId}` : '/v1/roles/users'
-
   try {
-    if (isEdit) {
-      await apiClient.put(url, payload)
-    } else {
-      await apiClient.post(url, payload)
-    }
+    await saveRoleUser(userForm.value.userId, payload)
     showAlert(
       isEdit ? 'Usuario y rol actualizados correctamente.' : 'Usuario y rol registrados correctamente.',
       'success'
     )
     closeUserModal()
     await loadUsersData()
-  } catch (err) {
+  } catch (err: any) {
     const errData = err.response?.data
     let errMsg = errData?.message || errData?.detail || errData?.title
     if (!errMsg && errData?.errors) {
@@ -530,7 +545,7 @@ const handleSaveUser = guardMutation(async () => {
   }
 })
 
-function handleOpenUserAudit(u) {
+function handleOpenUserAudit(u: Record<string, any>) {
   showAudit({
     title: `Auditoría — Usuario ${u.email}`,
     item: {
@@ -541,7 +556,7 @@ function handleOpenUserAudit(u) {
   })
 }
 
-function getUserDisplayName(u) {
+function getUserDisplayName(u: Record<string, any>) {
   let displayName = `${u.firstName || ''} ${u.lastName || ''}`.trim()
   if (u.lastName2) displayName += ` ${u.lastName2}`
   return displayName || u.fullName || 'Usuario'
@@ -557,13 +572,13 @@ const defaultCareers = [
   { id: 7, code: 'IME', name: 'Ingeniería Mecánica' },
 ]
 
-const careersOptions = ref([])
+const careersOptions = ref<Array<{ id: number; code?: string; name: string }>>([])
 
 const availableCareers = computed(() => {
   return careersOptions.value.length > 0 ? careersOptions.value : defaultCareers
 })
 
-function getCareerName(id) {
+function getCareerName(id?: number) {
   if (!id) return ''
   const c = availableCareers.value.find(x => Number(x.id) === Number(id))
   return c ? c.name : ''
@@ -571,10 +586,9 @@ function getCareerName(id) {
 
 async function loadCareersOptions() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = res.data || []
+    const list = (await fetchAllCareers()) || []
     careersOptions.value = list.length > 0 ? list : defaultCareers
-  } catch (err) {
+  } catch {
     careersOptions.value = defaultCareers
   }
 }

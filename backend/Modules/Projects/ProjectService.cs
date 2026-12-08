@@ -13,28 +13,31 @@ public class ProjectService : IProjectService
 {
     private readonly IProjectRepository _repository;
     private readonly ICurrentUserService _currentUser;
-    private readonly IStudentRepository _studentRepository;
+    private readonly AppDbContext _context;
     private readonly IAdvisorRepository _advisorRepository;
     private readonly ICompanyRepository _companyRepository;
     private readonly IDocumentRepository _documentRepository;
-    private readonly IEvaluationRepository _evaluationRepository;
+    private readonly IProjectQueryService _queryService;
+    private readonly IProjectAccreditationService _accreditationService;
 
     public ProjectService(
         IProjectRepository repository,
         ICurrentUserService currentUser,
-        IStudentRepository studentRepository,
+        AppDbContext context,
         IAdvisorRepository advisorRepository,
         ICompanyRepository companyRepository,
         IDocumentRepository documentRepository,
-        IEvaluationRepository evaluationRepository)
+        IProjectQueryService? queryService = null,
+        IProjectAccreditationService? accreditationService = null)
     {
         _repository = repository;
         _currentUser = currentUser;
-        _studentRepository = studentRepository;
+        _context = context;
         _advisorRepository = advisorRepository;
         _companyRepository = companyRepository;
         _documentRepository = documentRepository;
-        _evaluationRepository = evaluationRepository;
+        _queryService = queryService ?? new ProjectQueryService(repository, currentUser, context, advisorRepository);
+        _accreditationService = accreditationService ?? new ProjectAccreditationService(repository, currentUser, context, advisorRepository, companyRepository, documentRepository);
     }
 
     private bool IsStaff() =>
@@ -56,7 +59,7 @@ public class ProjectService : IProjectService
     private async Task<Student?> GetSessionStudentAsync()
     {
         if (!_currentUser.IsInRole(UserRole.Student)) return null;
-        return await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+        return await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
     }
 
     private async Task<Advisor?> GetSessionAdvisorAsync()
@@ -96,7 +99,7 @@ public class ProjectService : IProjectService
 
         if (_currentUser.IsInRole(UserRole.Student))
         {
-            targetStudent = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+            targetStudent = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
             if (targetStudent is null)
                 return Result<ProjectResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 403);
 
@@ -107,7 +110,7 @@ public class ProjectService : IProjectService
             if (!dto.StudentId.HasValue || dto.StudentId.Value <= 0)
                 return Result<ProjectResponseDto>.Failure("Los administradores no pueden registrar anteproyectos a nombre propio. Debe seleccionar obligatoriamente al estudiante destinatario.");
 
-            targetStudent = await _studentRepository.GetByIdAsync(dto.StudentId.Value);
+            targetStudent = await _context.FindAccessibleStudentByIdAsync(_currentUser, dto.StudentId.Value);
             if (targetStudent is null)
                 return Result<ProjectResponseDto>.Failure("El estudiante especificado no existe o no está registrado en el sistema.", 404);
 
@@ -319,304 +322,38 @@ public class ProjectService : IProjectService
         return Result<ProjectResponseDto>.Success(MapToDto(project));
     }
 
-    public async Task<Result<ProjectResponseDto>> GetProjectByIdAsync(long id)
-    {
-        var access = await CanAccessProjectAsync(id);
-        if (!access.IsSuccess)
-            return Result<ProjectResponseDto>.Failure(access.ErrorMessage!, access.StatusCode ?? 403);
+    public Task<Result<ProjectResponseDto>> GetProjectByIdAsync(long id) =>
+        _queryService.GetProjectByIdAsync(id);
 
-        var project = await _repository.GetByIdAsync(id);
-        if (project == null)
-            return Result<ProjectResponseDto>.Failure("Anteproyecto no encontrado.", 404);
+    public Task<Result<ProjectResponseDto>> GetProjectByStudentIdAsync(long studentId) =>
+        _queryService.GetProjectByStudentIdAsync(studentId);
 
-        return Result<ProjectResponseDto>.Success(MapToDto(project));
-    }
+    public Task<Result<ProjectResponseDto>> GetMyCurrentProjectAsync() =>
+        _queryService.GetMyCurrentProjectAsync();
 
-    public async Task<Result<ProjectResponseDto>> GetProjectByStudentIdAsync(long studentId)
-    {
-        var project = await _repository.GetByStudentIdAsync(studentId);
-        if (project == null)
-            return Result<ProjectResponseDto>.Failure("No se encontró ningún anteproyecto para este estudiante.", 404);
+    public Task<Result<PaginatedResult<ProjectResponseDto>>> GetPagedAsync(PaginationQuery query, string? status, bool includeInactive = false, long? careerId = null, bool includeCancelled = false, long? advisorId = null) =>
+        _queryService.GetPagedAsync(query, status, includeInactive, careerId, includeCancelled, advisorId);
 
-        return Result<ProjectResponseDto>.Success(MapToDto(project));
-    }
+    public Task<Result<byte[]>> ExportPdfAsync(string? status, string? search, string? sortBy, string? sortDir, bool includeInactive = false, long? careerId = null, bool includeCancelled = false, long? advisorId = null) =>
+        _queryService.ExportPdfAsync(status, search, sortBy, sortDir, includeInactive, careerId, includeCancelled, advisorId);
 
-    public async Task<Result<ProjectResponseDto>> GetMyCurrentProjectAsync()
-    {
-        var student = await GetSessionStudentAsync();
-        if (student is null)
-            return Result<ProjectResponseDto>.Failure("Este recurso es exclusivo para estudiantes.", 403);
+    public Task<Result<byte[]>> GetProjectPdfAsync(long id) =>
+        _queryService.GetProjectPdfAsync(id);
 
-        var project = await _repository.GetPrimaryProjectByStudentIdAsync(student.Id);
-        if (project == null)
-            return Result<ProjectResponseDto>.Failure("No se encontró ningún anteproyecto o residencia registrada para tu cuenta.", 404);
+    public Task<Result<PaginatedResult<ProjectResponseDto>>> GetProjectsByStudentIdPagedAsync(long studentId, PaginationQuery query) =>
+        _queryService.GetProjectsByStudentIdPagedAsync(studentId, query);
 
-        return Result<ProjectResponseDto>.Success(MapToDto(project));
-    }
+    public Task<Result<PaginatedResult<ProjectResponseDto>>> GetMyProjectsPagedAsync(PaginationQuery query, bool includeInactive = false, bool includeCancelled = false) =>
+        _queryService.GetMyProjectsPagedAsync(query, includeInactive, includeCancelled);
 
-    public async Task<Result<PaginatedResult<ProjectResponseDto>>> GetPagedAsync(PaginationQuery query, string? status, bool includeInactive = false, long? careerId = null, bool includeCancelled = false, long? advisorId = null)
-    {
-        // Vista Estudiante: únicamente sus registros.
-        if (_currentUser.IsInRole(UserRole.Student))
-            return await GetMyProjectsPagedAsync(query, includeInactive, includeCancelled);
+    public Task<Result<PaginatedResult<ProjectResponseDto>>> GetAdvisorProjectsPagedAsync(PaginationQuery query) =>
+        _queryService.GetAdvisorProjectsPagedAsync(query);
 
-        // Vista Administradores / Jefes de División / Vinculación / Dirección: ven todos los anteproyectos.
-        if (_currentUser.IsInRole(UserRole.Admin) ||
-            _currentUser.IsInRole(UserRole.Vinculacion) ||
-            _currentUser.IsInRole(UserRole.DepartmentHead) ||
-            _currentUser.IsInRole(UserRole.Director))
-        {
-            var pagedAll = await _repository.GetPagedAsync(query, status, includeInactive, careerId, includeCancelled, advisorId);
-            return Result<PaginatedResult<ProjectResponseDto>>.Success(MapPaged(pagedAll));
-        }
+    public Task<Result<List<ProjectOptionDto>>> GetOptionsAsync() =>
+        _queryService.GetOptionsAsync();
 
-        // Vista Asesor exclusivo: únicamente los anteproyectos bajo su asesoría.
-        if (_currentUser.IsInRole(UserRole.Advisor))
-            return await GetAdvisorProjectsPagedAsync(query);
-
-        // Fallback general: todos los registros.
-        var paged = await _repository.GetPagedAsync(query, status, includeInactive, careerId, includeCancelled, advisorId);
-        return Result<PaginatedResult<ProjectResponseDto>>.Success(MapPaged(paged));
-    }
-
-    public async Task<Result<byte[]>> ExportPdfAsync(string? status, string? search, string? sortBy, string? sortDir, bool includeInactive = false, long? careerId = null, bool includeCancelled = false, long? advisorId = null)
-    {
-        if (!IsStaff())
-            return Result<byte[]>.Failure("No tiene permisos para exportar anteproyectos.", 403);
-
-        var projects = await _repository.GetAllForExportAsync(status, search, sortBy, sortDir, includeInactive, careerId, includeCancelled, advisorId);
-        var definition = new PdfTableDefinition
-        {
-            Title = "Anteproyectos de Residencia Profesional - TecNM Campus Monclova",
-            Headers = new List<string> { "ID", "Título", "Estudiante", "No. Control", "Asesor", "Estado", "Creado el" },
-            Rows = projects.Select(p => new List<string>
-            {
-                p.Id.ToString(),
-                p.Title,
-                p.Student is null ? $"#{p.StudentId}" : $"{p.Student.FirstName} {p.Student.LastName}".Trim(),
-                p.Student?.ControlNumber ?? string.Empty,
-                p.Advisor?.FullName ?? string.Empty,
-                p.Status.ToString(),
-                p.CreatedAt.ToString("dd/MM/yyyy")
-            }).ToList()
-        };
-
-        return Result<byte[]>.Success(PdfExportService.GenerateTablePdf(definition));
-    }
-
-    public async Task<Result<byte[]>> GetProjectPdfAsync(long id)
-    {
-        var access = await CanAccessProjectAsync(id);
-        if (!access.IsSuccess)
-            return Result<byte[]>.Failure(access.ErrorMessage!, access.StatusCode ?? 403);
-
-        var project = await _repository.GetByIdAsync(id);
-        if (project is null)
-            return Result<byte[]>.Failure("Anteproyecto no encontrado.", 404);
-
-        // Regla de negocio: solo se puede imprimir un anteproyecto aprobado o verificado para su realización.
-        if (project.Status is not (ProjectStatus.Approved or ProjectStatus.InProgress))
-            return Result<byte[]>.Failure("El anteproyecto no está aprobado o verificado para su realización; por lo tanto, aún no puede imprimirse.", 409);
-
-        var studentName = project.Student is null
-            ? string.Empty
-            : $"{project.Student.FirstName} {project.Student.LastName}".Trim();
-
-        var pdfData = new ProjectPdfData(
-            studentName,
-            project.Company?.Name ?? string.Empty,
-            project.Company?.Rfc ?? string.Empty,
-            project.Company?.Sector,
-            project.Company?.Address,
-            project.Company?.ContactName ?? string.Empty,
-            project.Company?.ContactEmail ?? string.Empty,
-            project.Company?.ContactPhone,
-            project.Advisor?.FullName ?? string.Empty,
-            project.Title,
-            project.ProjectType,
-            project.ProblemStatement,
-            project.Justification,
-            project.GeneralObjective,
-            project.Objectives
-                .Where(o => o.IsActive)
-                .OrderBy(o => o.ObjectiveNumber)
-                .Select(o => o.Description)
-                .ToList()
-        );
-
-        return Result<byte[]>.Success(ProjectPdfService.GenerateProjectPdf(pdfData));
-    }
-
-    public async Task<Result<PaginatedResult<ProjectResponseDto>>> GetProjectsByStudentIdPagedAsync(long studentId, PaginationQuery query)
-    {
-        var paged = await _repository.GetPagedByStudentIdAsync(studentId, query);
-        return Result<PaginatedResult<ProjectResponseDto>>.Success(MapPaged(paged));
-    }
-
-    public async Task<Result<PaginatedResult<ProjectResponseDto>>> GetMyProjectsPagedAsync(PaginationQuery query, bool includeInactive = false, bool includeCancelled = false)
-    {
-        // Vista Administrador/Jefatura: todos los registros (evita filtrar por usuario actual).
-        if (IsStaff())
-        {
-            var all = await _repository.GetPagedAsync(query, "all", includeInactive, null, includeCancelled);
-            return Result<PaginatedResult<ProjectResponseDto>>.Success(MapPaged(all));
-        }
-
-        var student = await GetSessionStudentAsync();
-        if (student is null)
-            return Result<PaginatedResult<ProjectResponseDto>>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
-
-        var paged = await _repository.GetPagedByStudentIdAsync(student.Id, query, includeInactive, includeCancelled);
-        return Result<PaginatedResult<ProjectResponseDto>>.Success(MapPaged(paged));
-    }
-
-    public async Task<Result<PaginatedResult<ProjectResponseDto>>> GetAdvisorProjectsPagedAsync(PaginationQuery query)
-    {
-        var advisor = await GetSessionAdvisorAsync();
-        if (advisor is not null)
-        {
-            var paged = await _repository.GetPagedByAdvisorIdAsync(advisor.Id, query);
-            return Result<PaginatedResult<ProjectResponseDto>>.Success(MapPaged(paged));
-        }
-
-        if (IsStaff())
-        {
-            var all = await _repository.GetPagedAsync(query, "all");
-            return Result<PaginatedResult<ProjectResponseDto>>.Success(MapPaged(all));
-        }
-
-        return Result<PaginatedResult<ProjectResponseDto>>.Failure("No se encontró un perfil de asesor asociado a tu cuenta.", 404);
-    }
-
-    public async Task<Result<List<ProjectOptionDto>>> GetOptionsAsync()
-    {
-        long? studentId = null;
-        long? advisorId = null;
-
-        if (_currentUser.IsInRole(UserRole.Student))
-        {
-            var student = await GetSessionStudentAsync();
-            if (student is null)
-                return Result<List<ProjectOptionDto>>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
-            studentId = student.Id;
-        }
-        else if (_currentUser.IsInRole(UserRole.Advisor))
-        {
-            var advisor = await GetSessionAdvisorAsync();
-            if (advisor is null)
-                return Result<List<ProjectOptionDto>>.Failure("No se encontró un perfil de asesor asociado a tu cuenta.", 404);
-            advisorId = advisor.Id;
-        }
-
-        var projects = await _repository.GetOptionsAsync(studentId, advisorId);
-        var dtos = projects.Select(p => new ProjectOptionDto
-        {
-            Id = p.Id,
-            Title = p.Title
-        }).ToList();
-
-        return Result<List<ProjectOptionDto>>.Success(dtos);
-    }
-
-    public async Task<Result<bool>> CanAccessProjectAsync(long projectId)
-    {
-        var project = await _repository.GetByIdAsync(projectId);
-        if (project is null)
-            return Result<bool>.Failure("Anteproyecto no encontrado.", 404);
-
-        if (IsGlobalStaff())
-            return Result<bool>.Success(true);
-
-        if (_currentUser.IsInRole(UserRole.Student))
-        {
-            var student = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
-            if ((student is not null && project.StudentId == student.Id) || (project.Student is not null && string.Equals(project.Student.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
-                return Result<bool>.Success(true);
-
-            return Result<bool>.Failure("No tiene acceso a este anteproyecto.", 403);
-        }
-
-        if (_currentUser.IsInRole(UserRole.Advisor))
-        {
-            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
-            if (advisor is not null)
-            {
-                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && string.Equals(project.Advisor.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
-                    return Result<bool>.Success(true);
-
-                // Validar por asignación a nivel de estudiante
-                var studentAdvisorId = project.Student?.AdvisorId;
-                if (!studentAdvisorId.HasValue && project.StudentId > 0)
-                {
-                    var st = await _studentRepository.GetByIdAsync(project.StudentId);
-                    studentAdvisorId = st?.AdvisorId;
-                }
-
-                if (studentAdvisorId.HasValue && studentAdvisorId.Value == advisor.Id)
-                {
-                    // Auto-sincronización defensiva del campo project.AdvisorId si quedó null
-                    if (!project.AdvisorId.HasValue)
-                    {
-                        project.AdvisorId = advisor.Id;
-                        project.UpdatedAt = DateTime.UtcNow;
-                        await _repository.UpdateAsync(project);
-                    }
-                    return Result<bool>.Success(true);
-                }
-            }
-
-            return Result<bool>.Failure("No tiene acceso a este anteproyecto.", 403);
-        }
-
-        if (_currentUser.IsInRole(UserRole.CareerHead))
-        {
-            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
-            if (advisor is not null)
-            {
-                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && string.Equals(project.Advisor.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
-                    return Result<bool>.Success(true);
-
-                var studentAdvisorId = project.Student?.AdvisorId;
-                if (!studentAdvisorId.HasValue && project.StudentId > 0)
-                {
-                    var st = await _studentRepository.GetByIdAsync(project.StudentId);
-                    studentAdvisorId = st?.AdvisorId;
-                }
-
-                if (studentAdvisorId.HasValue && studentAdvisorId.Value == advisor.Id)
-                    return Result<bool>.Success(true);
-            }
-
-            var careerId = project.Student?.CareerId;
-            if (careerId == null)
-            {
-                var st = await _studentRepository.GetByIdAsync(project.StudentId);
-                careerId = st?.CareerId;
-            }
-
-            if (_currentUser.CareerId.HasValue && careerId.HasValue && careerId.Value == _currentUser.CareerId.Value)
-                return Result<bool>.Success(true);
-
-            return Result<bool>.Failure("No tiene acceso a este anteproyecto de otra carrera.", 403);
-        }
-
-        if (_currentUser.IsInRole(UserRole.Coordinator))
-        {
-            var careerId = project.Student?.CareerId;
-            if (careerId == null)
-            {
-                var st = await _studentRepository.GetByIdAsync(project.StudentId);
-                careerId = st?.CareerId;
-            }
-
-            if (careerId.HasValue && _currentUser.CareerIds.Contains(careerId.Value))
-                return Result<bool>.Success(true);
-
-            return Result<bool>.Failure("No tiene acceso a este anteproyecto de otra carrera.", 403);
-        }
-
-        return Result<bool>.Failure("No autorizado.", 403);
-    }
+    public Task<Result<bool>> CanAccessProjectAsync(long projectId) =>
+        _queryService.CanAccessProjectAsync(projectId);
 
     public async Task<Result<ProjectResponseDto>> UpdateStatusAsync(long id, UpdateProjectStatusDto dto)
     {
@@ -762,7 +499,7 @@ public class ProjectService : IProjectService
                 );
             }
 
-            var student = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+            var student = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
             if (student is null)
                 return Result<ProjectResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
         }
@@ -808,12 +545,13 @@ public class ProjectService : IProjectService
         await _repository.UpdateAsync(project);
 
         // Reiniciar el proceso del alumno: desvincular asesor si coincide y soft-delete de documentos del proyecto
-        var student = await _studentRepository.GetByIdAsync(project.StudentId);
+        var student = await _context.FindAccessibleStudentByIdAsync(_currentUser, project.StudentId);
         if (student != null && student.AdvisorId == project.AdvisorId)
         {
             student.AdvisorId = null;
             student.AdvisorAssignedAt = null;
-            await _studentRepository.UpdateAsync(student);
+            _context.Students.Update(student);
+            await _context.SaveChangesAsync();
         }
 
         try
@@ -878,14 +616,14 @@ public class ProjectService : IProjectService
         return Result<ProjectResponseDto>.Success(MapToDto(project));
     }
 
-    private static PaginatedResult<ProjectResponseDto> MapPaged(PaginatedResult<Project> paged)
+    internal static PaginatedResult<ProjectResponseDto> MapPaged(PaginatedResult<Project> paged)
     {
         var dtos = paged.Items.Select(MapToDto);
         return PaginatedResult<ProjectResponseDto>.Create(
             dtos, paged.TotalCount, paged.PageNumber, paged.PageSize);
     }
 
-    private static ProjectResponseDto MapToDto(Project p)
+    internal static ProjectResponseDto MapToDto(Project p)
     {
         var objectives = p.Objectives
             .Where(o => o.IsActive)
@@ -969,356 +707,12 @@ public class ProjectService : IProjectService
         );
     }
 
-    public async Task<Result<ProjectResponseDto>> CreateAccreditationProjectAsync(CreateAccreditationDto dto, string uploadsRootPath)
-    {
-        if (dto == null)
-            return Result<ProjectResponseDto>.Failure("Los datos de la solicitud no pueden ser nulos.");
+    public Task<Result<ProjectResponseDto>> CreateAccreditationProjectAsync(CreateAccreditationDto dto, string uploadsRootPath) =>
+        _accreditationService.CreateAccreditationProjectAsync(dto, uploadsRootPath);
 
-        if (!_currentUser.IsInRole(UserRole.Student))
-            return Result<ProjectResponseDto>.Failure("Solo los estudiantes pueden solicitar la acreditación de residencia.", 403);
+    public Task<Result<ProjectResponseDto>> ReviewAccreditationAsync(long id, ReviewAccreditationDto dto) =>
+        _accreditationService.ReviewAccreditationAsync(id, dto);
 
-        var student = await _studentRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
-        if (student == null)
-            return Result<ProjectResponseDto>.Failure("No se encontró un expediente de estudiante asociado a tu cuenta.", 404);
-
-        var activeProject = await _repository.GetActiveByStudentIdAsync(student.Id);
-        if (activeProject != null)
-            return Result<ProjectResponseDto>.Failure($"Ya cuentas con un proyecto o trámite de residencia vigente (#{activeProject.Id} — {activeProject.Title}).", 409);
-
-        if (dto.File == null || dto.File.Length == 0)
-            return Result<ProjectResponseDto>.Failure("La constancia o formato de acreditación es obligatorio.");
-
-        if (dto.File.Length > 5 * 1024 * 1024)
-            return Result<ProjectResponseDto>.Failure("El archivo excede el límite máximo permitido de 5MB.");
-
-        var extension = Path.GetExtension(dto.File.FileName).ToLowerInvariant();
-        var allowedExts = new[] { ".pdf", ".jpg", ".jpeg", ".png" };
-        if (!allowedExts.Contains(extension))
-            return Result<ProjectResponseDto>.Failure("Solo se admiten constancias en formato PDF o imagen (JPG, PNG).");
-
-        var eventType = "acreditacion_innovatec";
-        var eventDisplayName = "InnovaTecNM Nacional";
-        var projectTitle = string.IsNullOrWhiteSpace(dto.ProjectTitle)
-            ? $"Acreditación de Residencia por {eventDisplayName}"
-            : dto.ProjectTitle.Trim();
-
-        // Resolver empresa vinculada institucional: INSTITUTO TECNOLOGICO SUPERIOR DE MONCLOVA
-        long companyId = 0;
-        var allCompanies = await _companyRepository.GetAllAsync();
-        var itmCompany = allCompanies.FirstOrDefault(c =>
-            c.Name.Equals("INSTITUTO TECNOLOGICO SUPERIOR DE MONCLOVA", StringComparison.OrdinalIgnoreCase) ||
-            (c.LegalName != null && c.LegalName.Equals("INSTITUTO TECNOLOGICO SUPERIOR DE MONCLOVA", StringComparison.OrdinalIgnoreCase)) ||
-            c.Name.Contains("SUPERIOR DE MONCLOVA", StringComparison.OrdinalIgnoreCase));
-
-        if (itmCompany != null)
-        {
-            companyId = itmCompany.Id;
-        }
-        else
-        {
-            var institutional = new Company
-            {
-                Name = "INSTITUTO TECNOLOGICO SUPERIOR DE MONCLOVA",
-                LegalName = "Instituto Tecnológico Superior de Monclova",
-                Rfc = "ITM980101AA1",
-                Sector = "Educación Superior / Público",
-                Address = "Av. Tecnológico s/n, Col. Tecnológico, Monclova, Coahuila",
-                ContactName = "Jefatura de Vinculación y Residencias",
-                ContactEmail = "vinculacion@monclova.tecnm.mx",
-                ContactPhone = "866-639-1400",
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
-            await _companyRepository.AddAsync(institutional);
-            companyId = institutional.Id;
-        }
-
-        var project = new Project
-        {
-            StudentId = student.Id,
-            AdvisorId = null,
-            CompanyId = companyId,
-            Title = projectTitle,
-            ProjectType = eventType,
-            ProblemStatement = $"Acreditación de Residencia Profesional por participación y acreditación en la Cumbre Nacional InnovaTecNM a nivel nacional.",
-            Justification = "Lineamientos institucionales del TecNM para la acreditación directa de Residencia Profesional mediante el certamen InnovaTecNM Nacional.",
-            GeneralObjective = $"Acreditar y liberar la Residencia Profesional mediante constancia oficial de {eventDisplayName}.",
-            Status = ProjectStatus.UnderReview,
-            StartDate = DateTime.UtcNow,
-            EndDate = DateTime.UtcNow,
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.Email
-        };
-
-        var createdProject = await _repository.CreateAsync(project);
-
-        // Guardar archivo físico y registro en documents
-        var docsDir = Path.Combine(uploadsRootPath, "documents");
-        if (!Directory.Exists(docsDir))
-        {
-            Directory.CreateDirectory(docsDir);
-        }
-
-        var uniqueFileName = $"{createdProject.Id}_constancia_acreditacion_{Guid.NewGuid()}{extension}";
-        var relativePath = Path.Combine("documents", uniqueFileName).Replace('\\', '/');
-        var fullPath = Path.Combine(docsDir, uniqueFileName);
-
-        using (var stream = new FileStream(fullPath, FileMode.Create))
-        {
-            await dto.File.CopyToAsync(stream);
-        }
-
-        var contentType = !string.IsNullOrEmpty(dto.File.ContentType)
-            ? dto.File.ContentType
-            : extension switch
-            {
-                ".jpg" or ".jpeg" => "image/jpeg",
-                ".png" => "image/png",
-                _ => "application/pdf"
-            };
-
-        var document = new Document
-        {
-            ProjectId = createdProject.Id,
-            DocumentType = DocumentType.ConstanciaAcreditacion,
-            FileName = dto.File.FileName,
-            FilePath = relativePath,
-            FileSize = dto.File.Length,
-            ContentType = contentType,
-            Status = DocumentStatus.Uploaded,
-            UploadedAt = DateTime.UtcNow,
-            IsActive = true,
-            IsVisible = true,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow,
-            CreatedBy = _currentUser.Email
-        };
-
-        await _documentRepository.AddAsync(document);
-        await _documentRepository.SaveChangesAsync();
-
-        var fullProject = await _repository.GetByIdAsync(createdProject.Id);
-        return Result<ProjectResponseDto>.Success(MapToDto(fullProject ?? createdProject));
-    }
-
-    public async Task<Result<ProjectResponseDto>> ReviewAccreditationAsync(long id, ReviewAccreditationDto dto)
-    {
-        if (dto == null)
-            return Result<ProjectResponseDto>.Failure("Los datos de revisión son obligatorios.");
-
-        var isAuthorizedReviewer = _currentUser.IsInRole(UserRole.Admin)
-            || _currentUser.IsInRole(UserRole.CareerHead)
-            || _currentUser.IsInRole(UserRole.DepartmentHead);
-
-        if (!isAuthorizedReviewer)
-            return Result<ProjectResponseDto>.Failure("Solo el Jefe de Carrera y el Administrador pueden dictaminar acreditaciones de residencia.", 403);
-
-        var project = await _repository.GetByIdAsync(id);
-        if (project == null)
-            return Result<ProjectResponseDto>.Failure("Proyecto no encontrado.", 404);
-
-        if (project.ProjectType is not ("acreditacion_hackatec" or "acreditacion_innovatec"))
-            return Result<ProjectResponseDto>.Failure("Este proyecto no corresponde a un trámite de acreditación por InnovaTecNM Nacional.", 400);
-
-        // Aislamiento por carrera para el Jefe de Carrera
-        if (_currentUser.IsInRole(UserRole.CareerHead) && !_currentUser.IsInRole(UserRole.Admin))
-        {
-            if (_currentUser.CareerId.HasValue && project.Student?.CareerId != _currentUser.CareerId.Value)
-            {
-                return Result<ProjectResponseDto>.Failure("No tienes permisos para dictaminar estudiantes de otra carrera.", 403);
-            }
-        }
-
-        // Obtener el documento de constancia
-        var pagedDocs = await _documentRepository.GetPagedByProjectIdAsync(project.Id, new PaginationQuery { PageNumber = 1, PageSize = 10 });
-        var constanciaDoc = pagedDocs.Items.FirstOrDefault(d => d.DocumentType == DocumentType.ConstanciaAcreditacion && d.IsActive);
-
-        if (dto.Approved)
-        {
-            project.Status = ProjectStatus.Approved;
-            project.ReviewComments = !string.IsNullOrWhiteSpace(dto.Observations)
-                ? dto.Observations.Trim()
-                : "Constancia y acreditación validada con éxito. Anteproyecto aprobado para inicio de residencia.";
-            project.UpdatedAt = DateTime.UtcNow;
-            project.UpdatedBy = _currentUser.Email;
-
-            if (dto.AdvisorId.HasValue && dto.AdvisorId.Value > 0)
-            {
-                var advisor = await _advisorRepository.GetByIdAsync(dto.AdvisorId.Value);
-                if (advisor != null)
-                {
-                    project.AdvisorId = advisor.Id;
-                    if (project.StudentId > 0)
-                    {
-                        var student = await _studentRepository.GetByIdAsync(project.StudentId);
-                        if (student != null)
-                        {
-                            student.AdvisorId = advisor.Id;
-                            student.AdvisorAssignedAt = DateTime.UtcNow;
-                            student.UpdatedAt = DateTime.UtcNow;
-                            student.UpdatedBy = _currentUser.Email;
-                            await _studentRepository.UpdateAsync(student);
-                        }
-                    }
-                }
-            }
-
-            if (constanciaDoc != null)
-            {
-                constanciaDoc.Status = DocumentStatus.Approved;
-                constanciaDoc.RejectionReason = null;
-                constanciaDoc.UpdatedAt = DateTime.UtcNow;
-                constanciaDoc.UpdatedBy = _currentUser.Email;
-                await _documentRepository.UpdateAsync(constanciaDoc);
-                await _documentRepository.SaveChangesAsync();
-            }
-        }
-        else if (dto.Denied)
-        {
-            // Rechazo / Denegación definitiva de la acreditación por InnovaTecNM Nacional
-            project.Status = ProjectStatus.Rejected;
-            project.ReviewComments = !string.IsNullOrWhiteSpace(dto.Observations)
-                ? dto.Observations.Trim()
-                : "Acreditación por InnovaTecNM Nacional no aprobada por la Jefatura de Carrera.";
-            project.UpdatedAt = DateTime.UtcNow;
-            project.UpdatedBy = _currentUser.Email;
-
-            if (constanciaDoc != null)
-            {
-                constanciaDoc.Status = DocumentStatus.Rejected;
-                constanciaDoc.RejectionReason = project.ReviewComments;
-                constanciaDoc.UpdatedAt = DateTime.UtcNow;
-                constanciaDoc.UpdatedBy = _currentUser.Email;
-                await _documentRepository.UpdateAsync(constanciaDoc);
-                await _documentRepository.SaveChangesAsync();
-            }
-        }
-        else
-        {
-            // Regresar con observaciones de formato/calidad (el alumno podrá sustituir la constancia)
-            project.Status = ProjectStatus.Draft;
-            project.ReviewComments = !string.IsNullOrWhiteSpace(dto.Observations)
-                ? dto.Observations.Trim()
-                : "Se requieren correcciones en el formato o legibilidad de la constancia adjunta.";
-            project.UpdatedAt = DateTime.UtcNow;
-            project.UpdatedBy = _currentUser.Email;
-
-            if (constanciaDoc != null)
-            {
-                constanciaDoc.Status = DocumentStatus.Rejected;
-                constanciaDoc.RejectionReason = dto.Observations?.Trim();
-                constanciaDoc.UpdatedAt = DateTime.UtcNow;
-                constanciaDoc.UpdatedBy = _currentUser.Email;
-                await _documentRepository.UpdateAsync(constanciaDoc);
-                await _documentRepository.SaveChangesAsync();
-            }
-        }
-
-        await _repository.UpdateAsync(project);
-        var updated = await _repository.GetByIdAsync(project.Id);
-        return Result<ProjectResponseDto>.Success(MapToDto(updated ?? project));
-    }
-
-    public async Task<Result<ProjectResponseDto>> ResubmitAccreditationAsync(long id, ResubmitAccreditationDto dto, string uploadsRootPath)
-    {
-        if (dto == null || dto.File == null || dto.File.Length == 0)
-            return Result<ProjectResponseDto>.Failure("Debe adjuntar la nueva constancia en archivo digital.");
-
-        var student = await GetSessionStudentAsync();
-        var project = await _repository.GetByIdAsync(id);
-        if (project == null)
-            return Result<ProjectResponseDto>.Failure("Proyecto no encontrado.", 404);
-
-        if (!_currentUser.IsInRole(UserRole.Admin) && (student == null || project.StudentId != student.Id))
-            return Result<ProjectResponseDto>.Failure("No tienes permiso para actualizar este expediente.", 403);
-
-        if (project.ProjectType is not ("acreditacion_hackatec" or "acreditacion_innovatec"))
-            return Result<ProjectResponseDto>.Failure("El proyecto indicado no es una acreditación de InnovaTecNM Nacional.", 400);
-
-        if (project.Status == ProjectStatus.Completed)
-            return Result<ProjectResponseDto>.Failure("El trámite de acreditación ya fue concluido y liberado.", 400);
-
-        if (dto.File.Length > 5 * 1024 * 1024)
-            return Result<ProjectResponseDto>.Failure("El archivo excede el tamaño máximo permitido de 5MB.");
-
-        var extension = Path.GetExtension(dto.File.FileName).ToLowerInvariant();
-        var allowedExts = new[] { ".pdf", ".jpg", ".jpeg", ".png" };
-        if (!allowedExts.Contains(extension))
-            return Result<ProjectResponseDto>.Failure("Solo se permiten archivos en formato PDF o imágenes (JPG, PNG).");
-
-        var docsDir = Path.Combine(uploadsRootPath, "documents");
-        if (!Directory.Exists(docsDir))
-        {
-            Directory.CreateDirectory(docsDir);
-        }
-
-        var uniqueFileName = $"{project.Id}_constancia_acreditacion_{Guid.NewGuid()}{extension}";
-        var relativePath = Path.Combine("documents", uniqueFileName).Replace('\\', '/');
-        var fullPath = Path.Combine(docsDir, uniqueFileName);
-
-        using (var stream = new FileStream(fullPath, FileMode.Create))
-        {
-            await dto.File.CopyToAsync(stream);
-        }
-
-        var contentType = !string.IsNullOrEmpty(dto.File.ContentType)
-            ? dto.File.ContentType
-            : extension switch
-            {
-                ".jpg" or ".jpeg" => "image/jpeg",
-                ".png" => "image/png",
-                _ => "application/pdf"
-            };
-
-        var pagedDocs = await _documentRepository.GetPagedByProjectIdAsync(project.Id, new PaginationQuery { PageNumber = 1, PageSize = 10 });
-        var constanciaDoc = pagedDocs.Items.FirstOrDefault(d => d.DocumentType == DocumentType.ConstanciaAcreditacion && d.IsActive);
-
-        if (constanciaDoc != null)
-        {
-            constanciaDoc.FileName = dto.File.FileName;
-            constanciaDoc.FilePath = relativePath;
-            constanciaDoc.FileSize = dto.File.Length;
-            constanciaDoc.ContentType = contentType;
-            constanciaDoc.Status = DocumentStatus.Uploaded;
-            constanciaDoc.RejectionReason = null;
-            constanciaDoc.UploadedAt = DateTime.UtcNow;
-            constanciaDoc.UpdatedAt = DateTime.UtcNow;
-            constanciaDoc.UpdatedBy = _currentUser.Email;
-            await _documentRepository.UpdateAsync(constanciaDoc);
-            await _documentRepository.SaveChangesAsync();
-        }
-        else
-        {
-            var newDoc = new Document
-            {
-                ProjectId = project.Id,
-                DocumentType = DocumentType.ConstanciaAcreditacion,
-                FileName = dto.File.FileName,
-                FilePath = relativePath,
-                FileSize = dto.File.Length,
-                ContentType = contentType,
-                Status = DocumentStatus.Uploaded,
-                UploadedAt = DateTime.UtcNow,
-                IsActive = true,
-                IsVisible = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-                CreatedBy = _currentUser.Email
-            };
-            await _documentRepository.AddAsync(newDoc);
-            await _documentRepository.SaveChangesAsync();
-        }
-
-        project.Status = ProjectStatus.UnderReview;
-        project.ReviewComments = "Nueva constancia adjuntada por el estudiante. Pendiente de dictamen por Jefatura de Carrera.";
-        project.UpdatedAt = DateTime.UtcNow;
-        project.UpdatedBy = _currentUser.Email;
-
-        await _repository.UpdateAsync(project);
-        var updated = await _repository.GetByIdAsync(project.Id);
-        return Result<ProjectResponseDto>.Success(MapToDto(updated ?? project));
-    }
+    public Task<Result<ProjectResponseDto>> ResubmitAccreditationAsync(long id, ResubmitAccreditationDto dto, string uploadsRootPath) =>
+        _accreditationService.ResubmitAccreditationAsync(id, dto, uploadsRootPath);
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { useAudit } from '@/composables/useAudit'
+import { useAudit } from '@/shared/composables/useAudit'
 
 describe('useAudit.js', () => {
   it('formats audit dates correctly in Spanish', () => {

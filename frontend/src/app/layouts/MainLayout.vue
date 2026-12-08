@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
-import { UiHeader, UiShell, UiSidebar, UiToggle } from '@/shared/components'
+import { useAuthStore } from '@/modules/auth'
+import { AuditModal, ConfirmModal, GlobalSearchModal, UiHeader, UiShell, UiSidebar, UiToggle } from '@/shared/components'
 import { useTheme } from '@/shared/composables/useTheme'
-import NotificationBell from '@/components/layout/NotificationBell.vue'
-import ConfirmModal from '@/components/common/ConfirmModal.vue'
-import AuditModal from '@/components/common/AuditModal.vue'
-import GlobalSearchModal from '@/components/search/GlobalSearchModal.vue'
+import { NotificationBell } from '@/modules/notifications'
 import { buildSidebarNavigation, mainLayoutConfig } from './mainLayout.config'
 
 const route = useRoute()

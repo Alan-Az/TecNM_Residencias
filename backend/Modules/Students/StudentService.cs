@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Advisors;
 using TecNM.Residency.Auth;
 using TecNM.Residency.Common;
@@ -12,44 +13,57 @@ namespace TecNM.Residency.Students;
 
 public class StudentService : IStudentService
 {
-    private readonly IStudentRepository _studentRepository;
+    private readonly AppDbContext _context;
     private readonly IAdvisorRepository _advisorRepository;
     private readonly IProjectRepository _projectRepository;
     private readonly IAuthRepository _authRepository;
-    private readonly IRoleRepository _roleRepository;
+    private readonly IRoleService _roleService;
     private readonly ICurrentUserService _currentUser;
     private readonly IEmailQueue _emailQueue;
     private readonly IEmailTemplateService _emailTemplateService;
     private readonly ISystemSettingService _settingService;
     private readonly IEmailVerificationService _emailVerificationService;
+    private readonly IStudentBlockService _blockService;
+    private readonly IStudentPresentationLetterService _presentationLetterService;
+    private readonly IStudentDocumentDeadlineService _deadlineService;
+    private readonly IStudentImportService _importService;
 
     private readonly string _portalOrigin;
 
     public StudentService(
-        IStudentRepository studentRepository,
+        AppDbContext context,
         IAdvisorRepository advisorRepository,
         IProjectRepository projectRepository,
         IAuthRepository authRepository,
-        IRoleRepository roleRepository,
+        IRoleService roleService,
         ICurrentUserService currentUser,
         IEmailQueue emailQueue,
         IEmailTemplateService emailTemplateService,
         ISystemSettingService settingService,
         IEmailVerificationService emailVerificationService,
-        IConfiguration? configuration = null)
+        IConfiguration? configuration = null,
+        Microsoft.AspNetCore.Hosting.IWebHostEnvironment? env = null,
+        Microsoft.Extensions.Logging.ILogger<StudentImportService>? importLogger = null,
+        IStudentBlockService? blockService = null,
+        IStudentPresentationLetterService? presentationLetterService = null,
+        IStudentDocumentDeadlineService? deadlineService = null,
+        IStudentImportService? importService = null)
     {
-
         _portalOrigin = (configuration?["Portal:Origin"] ?? "http://localhost:5085").TrimEnd('/');
-        _studentRepository = studentRepository;
+        _context = context;
         _advisorRepository = advisorRepository;
         _projectRepository = projectRepository;
         _authRepository = authRepository;
-        _roleRepository = roleRepository;
+        _roleService = roleService;
         _currentUser = currentUser;
         _emailQueue = emailQueue;
         _emailTemplateService = emailTemplateService;
         _settingService = settingService;
         _emailVerificationService = emailVerificationService;
+        _blockService = blockService ?? new StudentBlockService(context, currentUser);
+        _presentationLetterService = presentationLetterService ?? new StudentPresentationLetterService(context, currentUser, emailQueue, emailTemplateService, settingService);
+        _deadlineService = deadlineService ?? new StudentDocumentDeadlineService(context, currentUser, settingService);
+        _importService = importService ?? new StudentImportService(context, roleService, currentUser, emailQueue, emailTemplateService, emailVerificationService, configuration, env, importLogger);
     }
 
     public async Task<Result<PaginatedResult<StudentResponseDto>>> GetPagedAsync(
@@ -64,13 +78,13 @@ public class StudentService : IStudentService
         string? residencyStage = null,
         long? advisorId = null)
     {
-        var paged = await _studentRepository.GetPagedAsync(query, status, includeInactive, onlyApprovedProject, careerId, excludeEvaluated, assignmentStatus, acceptanceLetterStatus, residencyStage, advisorId);
+        var paged = await QueryStudentsPagedAsync(query, status, includeInactive, onlyApprovedProject, careerId, excludeEvaluated, assignmentStatus, acceptanceLetterStatus, residencyStage, advisorId);
         var studentIds = paged.Items.Select(s => s.Id).ToList();
 
-        var projects = await _studentRepository.GetActiveProjectsByStudentIdsAsync(studentIds);
+        var projects = await _context.Projects.AsNoTracking().Where(p => studentIds.Contains(p.StudentId) && p.IsActive).ToListAsync();
 
         var projectIds = projects.Select(p => p.Id).ToList();
-        var projectDocuments = await _studentRepository.GetActiveDocumentsByProjectIdsAsync(
+        var projectDocuments = await GetActiveDocumentsByProjectIdsAsync(
             projectIds,
             DocumentType.CartaAceptacion,
             DocumentType.CartaAprobacion,
@@ -88,7 +102,7 @@ public class StudentService : IStudentService
             .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.Id).First());
 
         var careerIds = paged.Items.Select(s => s.CareerId).Distinct().ToList();
-        var careers = await _studentRepository.GetCareerNamesByIdsAsync(careerIds);
+        var careers = await _context.Careers.Where(c => careerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name);
 
         var dtos = paged.Items.Select(s =>
         {
@@ -247,7 +261,7 @@ public class StudentService : IStudentService
         string? residencyStage = null,
         long? advisorId = null)
     {
-        var students = await _studentRepository.GetAllForExportAsync(search, sortBy, sortDir, includeInactive, onlyApprovedProject, careerId, excludeEvaluated, assignmentStatus, acceptanceLetterStatus, residencyStage, advisorId);
+        var students = await GetAllStudentsForExportAsync(search, sortBy, sortDir, includeInactive, onlyApprovedProject, careerId, excludeEvaluated, assignmentStatus, acceptanceLetterStatus, residencyStage, advisorId);
         var definition = new PdfTableDefinition
         {
             Title = "Directorio de Estudiantes Residentes - TecNM Campus Monclova",
@@ -270,7 +284,7 @@ public class StudentService : IStudentService
 
     public async Task<Result<List<StudentOptionDto>>> GetOptionsAsync()
     {
-        var students = await _studentRepository.GetOptionsAsync();
+        var students = await GetStudentOptionsAsync();
         var dtos = students.Select(s => new StudentOptionDto
         {
             Id = s.Id,
@@ -283,12 +297,12 @@ public class StudentService : IStudentService
 
     public async Task<Result<StudentResponseDto>> GetByIdAsync(long id)
     {
-        var student = await _studentRepository.GetByIdAsync(id);
+        var student = await _context.FindAccessibleStudentByIdAsync(_currentUser,id);
         if (student is null)
             return Result<StudentResponseDto>.Failure("Estudiante no encontrado", 404);
 
         var dto = MapToResponseDto(student);
-        dto.CareerName = await _studentRepository.GetCareerNameByIdAsync(student.CareerId);
+        dto.CareerName = await _context.Careers.Where(c => c.Id == student.CareerId).Select(c => c.Name).FirstOrDefaultAsync();
         var project = await _projectRepository.GetByStudentIdAsync(id);
         await EnrichWithProjectDetailsAsync(dto, student, project);
 
@@ -302,8 +316,8 @@ public class StudentService : IStudentService
             return Result<StudentResponseDto>.Failure("Sesión no autenticada.", 401);
 
         var student = !string.IsNullOrWhiteSpace(email)
-            ? await _studentRepository.GetByEmailAsync(email)
-            : await _studentRepository.GetByIdAsync(userId);
+            ? await _context.FindAccessibleStudentByEmailAsync(_currentUser, email)
+            : await _context.FindAccessibleStudentByIdAsync(_currentUser,userId);
         if (student is null)
             return Result<StudentResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
 
@@ -332,7 +346,7 @@ public class StudentService : IStudentService
             else if (isHackatec) dto.ExemptionReason = "Omisión HackaTec";
             else if (isAccreditation) dto.ExemptionReason = "Omisión por Acreditación";
 
-            var doc = await _studentRepository.GetFirstActiveDocumentByProjectAndTypesAsync(
+            var doc = await GetFirstActiveDocumentByProjectAndTypesAsync(
                 project.Id,
                 DocumentType.CartaAceptacion,
                 DocumentType.CartaAprobacion,
@@ -408,15 +422,15 @@ public class StudentService : IStudentService
         var cleanLastName = StringSanitizer.SanitizeText(dto.LastName);
         var cleanLastName2 = string.IsNullOrWhiteSpace(dto.LastName2) ? null : StringSanitizer.SanitizeText(dto.LastName2);
 
-        var existingStudent = await _studentRepository.GetByControlNumberAsync(cleanControlNum);
+        var existingStudent = await GetStudentByControlNumberAsync(cleanControlNum);
         if (existingStudent is not null)
             return Result<StudentResponseDto>.Failure("El número de control ya se encuentra registrado", 400);
 
-        var emailInUse = await _roleRepository.IsEmailInUseAsync(cleanEmail);
+        var emailInUse = await IsEmailInUseAsync(_context, cleanEmail);
         if (emailInUse)
             return Result<StudentResponseDto>.Failure("El correo electrónico ya está registrado", 400);
 
-        await _roleRepository.EnsureUserRoleAsync(cleanEmail, "student", _currentUser.UserId);
+        await _roleService.EnsureUserRoleAsync(cleanEmail, "student", _currentUser.UserId);
 
         var newStudent = new Student
         {
@@ -432,9 +446,11 @@ public class StudentService : IStudentService
             CreatedBy = _currentUser.Email
         };
 
-        var createdStudent = await _studentRepository.AddAsync(newStudent);
+        var createdStudent = await AddStudentAsync(newStudent);
 
         await UpsertStudentRequirementsAsync(
+            _context,
+            _currentUser,
             createdStudent,
             dto.HasComplementaryActivities,
             dto.HasSocialService,
@@ -443,7 +459,7 @@ public class StudentService : IStudentService
             "manual");
 
         // Check requirements and auto-block if any is false
-        await CheckAndApplyAutoBlockAsync(createdStudent);
+        await CheckAndApplyAutoBlockAsync(_context, _currentUser, createdStudent);
 
         // Enqueue Welcome Email
         var loginUrl = $"{_portalOrigin}/auth/login";
@@ -458,7 +474,7 @@ public class StudentService : IStudentService
         return Result<StudentResponseDto>.Success(MapToResponseDto(createdStudent));
     }
 
-    private async Task CheckAndApplyAutoBlockAsync(Student student)
+    internal static async Task CheckAndApplyAutoBlockAsync(AppDbContext context, ICurrentUserService currentUser, Student student)
     {
         var failedRequirements = new List<string>();
 
@@ -471,46 +487,48 @@ public class StudentService : IStudentService
         if (!student.HasRequiredSemester)
             failedRequirements.Add("Semestre requerido");
 
-        var activeBlock = await _studentRepository.GetActiveBlockAsync(student.Id);
+        var activeBlock = await context.StudentBlocks
+            .Where(b => b.StudentId == student.Id && b.IsActive)
+            .OrderByDescending(b => b.BlockedAt)
+            .FirstOrDefaultAsync();
 
         if (failedRequirements.Count > 0)
         {
             var reason = $"El estudiante no cumple con los siguientes requisitos obligatorios: {string.Join(", ", failedRequirements)}. No podrá acceder al sistema hasta regularizar su situación.";
             if (activeBlock == null)
             {
-                var block = new StudentBlock
+                await context.StudentBlocks.AddAsync(new StudentBlock
                 {
                     StudentId = student.Id,
                     Reason = reason,
-                    BlockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx",
+                    BlockedByEmail = currentUser.Email ?? "sistema@monclova.tecnm.mx",
                     BlockedAt = DateTime.UtcNow,
                     IsActive = true
-                };
-                await _studentRepository.AddBlockAsync(block);
+                });
+                await context.SaveChangesAsync();
             }
             else if (!activeBlock.Reason.StartsWith("[Bloqueo manual]"))
             {
                 activeBlock.Reason = reason;
                 activeBlock.BlockedAt = DateTime.UtcNow;
-                activeBlock.BlockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx";
-                await _studentRepository.UpdateBlockAsync(activeBlock);
+                activeBlock.BlockedByEmail = currentUser.Email ?? "sistema@monclova.tecnm.mx";
+                context.StudentBlocks.Update(activeBlock);
+                await context.SaveChangesAsync();
             }
         }
-        else
+        else if (activeBlock != null && !activeBlock.Reason.StartsWith("[Bloqueo manual]"))
         {
-            if (activeBlock != null && !activeBlock.Reason.StartsWith("[Bloqueo manual]"))
-            {
-                activeBlock.IsActive = false;
-                activeBlock.UnblockedAt = DateTime.UtcNow;
-                activeBlock.UnblockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx";
-                await _studentRepository.UpdateBlockAsync(activeBlock);
-            }
+            activeBlock.IsActive = false;
+            activeBlock.UnblockedAt = DateTime.UtcNow;
+            activeBlock.UnblockedByEmail = currentUser.Email ?? "sistema@monclova.tecnm.mx";
+            context.StudentBlocks.Update(activeBlock);
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task<Result<StudentResponseDto>> UpdateAsync(long id, UpdateStudentDto dto)
     {
-        var student = await _studentRepository.GetByIdAsync(id);
+        var student = await _context.FindAccessibleStudentByIdAsync(_currentUser,id);
         if (student is null)
             return Result<StudentResponseDto>.Failure("Estudiante no encontrado", 404);
 
@@ -530,9 +548,11 @@ public class StudentService : IStudentService
         student.UpdatedAt = DateTime.UtcNow;
         student.UpdatedBy = _currentUser.Email;
 
-        await _studentRepository.UpdateAsync(student);
+        await UpdateStudentAsync(student);
 
         await UpsertStudentRequirementsAsync(
+            _context,
+            _currentUser,
             student,
             dto.HasComplementaryActivities,
             dto.HasSocialService,
@@ -541,14 +561,14 @@ public class StudentService : IStudentService
             "manual");
 
         // Re-check requirements on update
-        await CheckAndApplyAutoBlockAsync(student);
+        await CheckAndApplyAutoBlockAsync(_context, _currentUser, student);
 
         return Result<StudentResponseDto>.Success(MapToResponseDto(student));
     }
 
     public async Task<Result<bool>> SoftDeleteAsync(long id, long deletedByUserId)
     {
-        var student = await _studentRepository.GetByIdAsync(id);
+        var student = await _context.FindAccessibleStudentByIdAsync(_currentUser,id);
         if (student is null)
             return Result<bool>.Failure("Estudiante no encontrado", 404);
 
@@ -556,13 +576,13 @@ public class StudentService : IStudentService
         student.DeletedAt = DateTime.UtcNow;
         student.DeletedBy = _currentUser.Email;
 
-        await _studentRepository.UpdateAsync(student);
+        await UpdateStudentAsync(student);
         return Result<bool>.Success(true);
     }
 
     public async Task<Result<bool>> ReactivateAsync(long id)
     {
-        var student = await _studentRepository.GetByIdAsync(id);
+        var student = await _context.FindAccessibleStudentByIdAsync(_currentUser,id);
         if (student is null)
             return Result<bool>.Failure("Estudiante no encontrado", 404);
 
@@ -570,13 +590,13 @@ public class StudentService : IStudentService
         student.DeletedAt = null;
         student.DeletedBy = null;
 
-        await _studentRepository.UpdateAsync(student);
+        await UpdateStudentAsync(student);
         return Result<bool>.Success(true);
     }
 
     public async Task<Result<StudentResponseDto>> AssignAdvisorAsync(long studentId, long advisorId)
     {
-        var student = await _studentRepository.GetByIdAsync(studentId);
+        var student = await _context.FindAccessibleStudentByIdAsync(_currentUser,studentId);
         if (student is null)
             return Result<StudentResponseDto>.Failure("Estudiante no encontrado o fuera del alcance de tu carrera.", 404);
 
@@ -618,7 +638,7 @@ public class StudentService : IStudentService
         }
         else
         {
-            hasValidDoc = await _studentRepository.HasActiveDocumentByProjectAndTypesAsync(
+            hasValidDoc = await HasActiveDocumentByProjectAndTypesAsync(
                 project.Id,
                 DocumentType.CartaAceptacion,
                 DocumentType.CartaAprobacion);
@@ -635,7 +655,7 @@ public class StudentService : IStudentService
         student.UpdatedAt = DateTime.UtcNow;
         student.UpdatedBy = _currentUser.Email;
 
-        await _studentRepository.UpdateAsync(student);
+        await UpdateStudentAsync(student);
 
         project.AdvisorId = advisor.Id;
         project.UpdatedAt = DateTime.UtcNow;
@@ -647,7 +667,7 @@ public class StudentService : IStudentService
 
     public async Task<Result<StudentResponseDto>> UnassignAdvisorAsync(long studentId)
     {
-        var student = await _studentRepository.GetByIdAsync(studentId);
+        var student = await _context.FindAccessibleStudentByIdAsync(_currentUser,studentId);
         if (student is null)
             return Result<StudentResponseDto>.Failure("Estudiante no encontrado o fuera del alcance de tu carrera.", 404);
 
@@ -675,7 +695,7 @@ public class StudentService : IStudentService
         student.AdvisorAssignedAt = null;
         student.UpdatedAt = DateTime.UtcNow;
         student.UpdatedBy = _currentUser.Email;
-        await _studentRepository.UpdateAsync(student);
+        await UpdateStudentAsync(student);
 
         var project = await _projectRepository.GetByStudentIdAsync(studentId);
         if (project is not null)
@@ -701,7 +721,7 @@ public class StudentService : IStudentService
         int updatedCount = 0;
         foreach (var sid in studentIds)
         {
-            var student = await _studentRepository.GetByIdAsync(sid);
+            var student = await _context.FindAccessibleStudentByIdAsync(_currentUser,sid);
             if (student is not null)
             {
                 if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue && student.CareerId != _currentUser.CareerId.Value)
@@ -725,7 +745,7 @@ public class StudentService : IStudentService
                 }
                 else
                 {
-                    hasDoc = await _studentRepository.HasActiveDocumentByProjectAndTypesAsync(
+                    hasDoc = await HasActiveDocumentByProjectAndTypesAsync(
                         project.Id,
                         DocumentType.CartaAceptacion,
                         DocumentType.CartaAprobacion);
@@ -753,7 +773,7 @@ public class StudentService : IStudentService
                 student.AdvisorAssignedAt = DateTime.UtcNow;
                 student.UpdatedAt = DateTime.UtcNow;
                 student.UpdatedBy = _currentUser.Email;
-                await _studentRepository.UpdateAsync(student);
+                await UpdateStudentAsync(student);
 
                 project.AdvisorId = advisor.Id;
                 project.UpdatedAt = DateTime.UtcNow;
@@ -772,759 +792,47 @@ public class StudentService : IStudentService
         return Result<int>.Success(updatedCount);
     }
 
-    public async Task<Result<BatchImportResultDto>> ImportExcelAsync(Microsoft.AspNetCore.Http.IFormFile file)
-    {
-        if (file == null || file.Length == 0)
-        {
-            return Result<BatchImportResultDto>.Failure("Debe seleccionar un archivo Excel válido.");
-        }
+    public Task<Result<BatchImportResultDto>> ImportExcelAsync(Microsoft.AspNetCore.Http.IFormFile file) =>
+        _importService.ImportExcelAsync(file);
 
-        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-        if (ext != ".xlsx" && ext != ".xls")
-        {
-            return Result<BatchImportResultDto>.Failure("El archivo debe ser un documento Excel con extensión .xlsx o .xls.");
-        }
+    public Task<byte[]> GetExcelTemplateAsync() =>
+        _importService.GetExcelTemplateAsync();
 
-        var requiredColumns = new List<string>
-        {
-            "Matricula", "Apellidos", "Nombre", "Sexo", "Carrera", "Semestre", "Email"
-        };
-        var optionalColumns = new List<string>
-        {
-            "Actividades Complementarias", "Servicio Social", "Especiales"
-        };
+    public Task<Result<int>> SendMassPresentationLettersAsync() =>
+        _presentationLetterService.SendMassPresentationLettersAsync();
 
-        using var stream = file.OpenReadStream();
-        var (isValid, errorMessage, rows) = ExcelHelper.ParseExcelFile(stream, requiredColumns, optionalColumns);
+    public Task<Result<bool>> SendPresentationLetterAsync(long studentId) =>
+        _presentationLetterService.SendPresentationLetterAsync(studentId);
 
-        if (!isValid)
-        {
-            return Result<BatchImportResultDto>.Failure(errorMessage ?? "Error de validación de encabezados en el archivo Excel.", 400);
-        }
+    public Task<Result<byte[]>> GetPresentationLetterPdfAsync(long studentId) =>
+        _presentationLetterService.GetPresentationLetterPdfAsync(studentId);
 
-        var result = new BatchImportResultDto
-        {
-            TotalRows = rows.Count
-        };
+    public Task<Result<bool>> BlockStudentAsync(long studentId, string reason) =>
+        _blockService.BlockStudentAsync(studentId, reason);
 
-        int rowNum = 1;
-        foreach (var row in rows)
-        {
-            rowNum++;
-            var controlNum = row.GetValueOrDefault("Matricula");
-            var apellidosStr = row.GetValueOrDefault("Apellidos");
-            var firstName = row.GetValueOrDefault("Nombre");
-            var sexoStr = row.GetValueOrDefault("Sexo");
-            var carreraStr = row.GetValueOrDefault("Carrera");
-            var semestreStr = row.GetValueOrDefault("Semestre");
-            var emailStr = row.GetValueOrDefault("Email");
+    public Task<Result<bool>> UnblockStudentAsync(long studentId) =>
+        _blockService.UnblockStudentAsync(studentId);
 
-            if (string.IsNullOrWhiteSpace(controlNum))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: La matrícula (N° de Control) es obligatoria.");
-                continue;
-            }
+    public Task<Result<List<StudentBlock>>> GetBlockHistoryAsync(long studentId) =>
+        _blockService.GetBlockHistoryAsync(studentId);
 
-            if (string.IsNullOrWhiteSpace(firstName))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El nombre del estudiante es obligatorio.");
-                continue;
-            }
+    public Task<Result<StudentDeadlineInfoDto>> GetStudentDocumentDeadlinesAsync(long id) =>
+        _deadlineService.GetStudentDocumentDeadlinesAsync(id);
 
-            if (string.IsNullOrWhiteSpace(apellidosStr))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: Los apellidos del estudiante son obligatorios.");
-                continue;
-            }
+    public Task<Result<StudentDeadlineInfoDto>> GetMyDocumentDeadlinesAsync(long userId) =>
+        _deadlineService.GetMyDocumentDeadlinesAsync(userId);
 
-            if (string.IsNullOrWhiteSpace(sexoStr))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El sexo/género del estudiante es obligatorio.");
-                continue;
-            }
+    public Task<Result<bool>> UpdateStudentDocumentDeadlinesAsync(long id, UpdateStudentDocumentDeadlinesDto dto) =>
+        _deadlineService.UpdateStudentDocumentDeadlinesAsync(id, dto);
 
-            if (string.IsNullOrWhiteSpace(carreraStr) || !long.TryParse(carreraStr.Trim(), out var careerId) || careerId < 1 || careerId > 7)
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: La columna Carrera debe contener únicamente un ID de carrera válido del 1 al 7 (1=INF, 2=IND, 3=MEC, 4=IER, 5=ELE, 6=IGE, 7=IME).");
-                continue;
-            }
+    public Task<Result<StudentFormatDocumentsDto>> GetStudentFormatDocumentsAsync(long id) =>
+        _deadlineService.GetStudentFormatDocumentsAsync(id);
 
-            if (string.IsNullOrWhiteSpace(semestreStr) || !int.TryParse(semestreStr.Trim(), out var parsedSem) || parsedSem < 1)
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El semestre es obligatorio y debe ser un número entero mayor o igual a 1.");
-                continue;
-            }
+    public Task<Result<GlobalDocumentDeadlinesDto>> GetGlobalDocumentDeadlinesAsync() =>
+        _deadlineService.GetGlobalDocumentDeadlinesAsync();
 
-            if (string.IsNullOrWhiteSpace(emailStr))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El correo institucional del estudiante es obligatorio.");
-                continue;
-            }
-
-            var cleanControlNum = StringSanitizer.SanitizeControlNumber(controlNum);
-            if (string.IsNullOrWhiteSpace(cleanControlNum))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: La matrícula (N° de Control) es obligatoria.");
-                continue;
-            }
-
-            var cleanFirstName = StringSanitizer.SanitizeText(firstName);
-            if (string.IsNullOrWhiteSpace(cleanFirstName))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El nombre del estudiante es obligatorio.");
-                continue;
-            }
-
-            var cleanApellidos = StringSanitizer.SanitizeText(apellidosStr);
-            if (string.IsNullOrWhiteSpace(cleanApellidos))
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: Los apellidos del estudiante son obligatorios.");
-                continue;
-            }
-
-            // Split surnames
-            string lastName1 = "SN";
-            string? lastName2 = null;
-            var parts = cleanApellidos.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 1)
-            {
-                lastName1 = parts[0];
-            }
-            else if (parts.Length == 2)
-            {
-                lastName1 = parts[0];
-                lastName2 = parts[1];
-            }
-            else if (parts.Length > 2)
-            {
-                lastName1 = string.Join(" ", parts.Take(parts.Length - 1));
-                lastName2 = parts.Last();
-            }
-
-            // Resolve and verify email (ensure valid institutional domain & DNS MX)
-            var emailVerification = await _emailVerificationService.ValidateAndVerifyEmailAsync(emailStr);
-            if (!emailVerification.IsSuccess)
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: {emailVerification.ErrorMessage}");
-                continue;
-            }
-            string cleanEmail = emailVerification.Data!;
-            int? periodId = parsedSem;
-
-            // Extraer y procesar las 3 columnas de requisitos para bloqueo
-            var compColPresent = HasRequirementColumnInFile(row, "Actividades Complementarias", "ActividadesComplementarias", "Complementarias", "ActComplementarias", "HasComplementaryActivities");
-            var socColPresent = HasRequirementColumnInFile(row, "Servicio Social", "ServicioSocial", "HasSocialService");
-            var specColPresent = HasRequirementColumnInFile(row, "Especiales", "Requisitos Especiales", "RequisitosEspeciales", "Cursos Especiales", "HasSpecialRequirements");
-
-            var semesterColPresent = HasRequirementColumnInFile(row, "Semestre Requerido", "Semestre Verificado", "HasRequiredSemester");
-            var semesterRaw = GetRequirementColumnValue(row, "Semestre Requerido", "Semestre Verificado", "HasRequiredSemester");
-            var (isSemesterValid, reqSemester) = TryParseRequirement(semesterRaw, false);
-            if (!isSemesterValid)
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: Semestre Requerido debe ser 1 (Sí) o 0 (No).");
-                continue;
-            }
-
-            var compRaw = GetRequirementColumnValue(row, "Actividades Complementarias", "ActividadesComplementarias", "Complementarias", "ActComplementarias", "HasComplementaryActivities");
-            var socRaw = GetRequirementColumnValue(row, "Servicio Social", "ServicioSocial", "HasSocialService");
-            var specRaw = GetRequirementColumnValue(row, "Especiales", "Requisitos Especiales", "RequisitosEspeciales", "Cursos Especiales", "HasSpecialRequirements");
-
-            // Validar y parsear las 3 columnas de requisitos (1=Sí, 0=No)
-            var (isCompValid, reqComp) = TryParseRequirement(compRaw, false);
-            if (!isCompValid)
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El valor '{compRaw}' en Actividades Complementarias no es válido. Debe ser 1 (Sí) o 0 (No).");
-                continue;
-            }
-
-            var (isSocValid, reqSoc) = TryParseRequirement(socRaw, false);
-            if (!isSocValid)
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El valor '{socRaw}' en Servicio Social no es válido. Debe ser 1 (Sí) o 0 (No).");
-                continue;
-            }
-
-            var (isSpecValid, reqSpec) = TryParseRequirement(specRaw, false);
-            if (!isSpecValid)
-            {
-                result.ErrorCount++;
-                result.Errors.Add($"Fila {rowNum}: El valor '{specRaw}' en Especiales no es válido. Debe ser 1 (Sí) o 0 (No).");
-                continue;
-            }
-
-            var existingStudent = await _studentRepository.GetByControlNumberWithRequirementsAsync(cleanControlNum);
-
-            if (existingStudent != null)
-            {
-                // Actualizar datos del estudiante existente con la información corregida del archivo
-                existingStudent.FirstName = cleanFirstName;
-                existingStudent.LastName = lastName1;
-                existingStudent.LastName2 = lastName2;
-                existingStudent.CareerId = careerId;
-                existingStudent.AcademicPeriodId = periodId;
-                existingStudent.IsActive = true;
-                existingStudent.UpdatedAt = DateTime.UtcNow;
-                existingStudent.UpdatedBy = _currentUser.Email;
-
-                if (!string.Equals(existingStudent.Email, cleanEmail, StringComparison.OrdinalIgnoreCase))
-                {
-                    var emailOwner = await _studentRepository.ExistsByEmailExcludingStudentAsync(cleanEmail, existingStudent.Id);
-                    if (!emailOwner)
-                    {
-                        existingStudent.Email = cleanEmail;
-                    }
-                }
-
-                await _studentRepository.UpdateAsync(existingStudent);
-                await UpsertStudentRequirementsAsync(
-                    existingStudent,
-                    reqComp,
-                    reqSoc,
-                    reqSpec,
-                    reqSemester,
-                    "excel",
-                    updateComp: compColPresent,
-                    updateSoc: socColPresent,
-                    updateSpec: specColPresent,
-                    updateSem: semesterColPresent);
-                await CheckAndApplyAutoBlockAsync(existingStudent);
-
-                result.UpdatedCount++;
-                result.SuccessCount++;
-                continue;
-            }
-
-            var emailInUse = await _roleRepository.IsEmailInUseAsync(cleanEmail);
-            if (emailInUse)
-            {
-                result.SkippedCount++;
-                result.Skipped.Add($"Fila {rowNum}: Omitida. Ya existe una cuenta asociada al correo '{cleanEmail}'.");
-                continue;
-            }
-
-            await _roleRepository.EnsureUserRoleAsync(cleanEmail, "student", _currentUser.UserId);
-
-            var newStudent = new Student
-            {
-                Email = cleanEmail,
-                ControlNumber = cleanControlNum,
-                FirstName = cleanFirstName,
-                LastName = lastName1,
-                LastName2 = lastName2,
-                CareerId = careerId,
-                AcademicPeriodId = periodId,
-                Gpa = 0.0m,
-                IsActive = true,
-                CreatedBy = _currentUser.Email
-            };
-
-            await _studentRepository.AddAsync(newStudent);
-            await UpsertStudentRequirementsAsync(
-                newStudent,
-                compColPresent ? reqComp : false,
-                socColPresent ? reqSoc : false,
-                specColPresent ? reqSpec : false,
-                semesterColPresent ? reqSemester : false,
-                "excel");
-            await CheckAndApplyAutoBlockAsync(newStudent);
-
-            result.CreatedCount++;
-            result.SuccessCount++;
-
-            // Enqueue Welcome Email
-            var loginUrl = $"{_portalOrigin}/auth/login";
-            var welcomeEmail = _emailTemplateService.BuildWelcomeEmail(
-                $"{newStudent.FirstName} {lastName1}".Trim(),
-                newStudent.ControlNumber,
-                cleanEmail,
-                loginUrl
-            );
-            _emailQueue.Enqueue(welcomeEmail);
-        }
-
-        return Result<BatchImportResultDto>.Success(result);
-    }
-
-    private static (bool IsValid, bool Value) TryParseRequirement(string? rawValue, bool defaultValue = false)
-    {
-        if (string.IsNullOrWhiteSpace(rawValue)) return (true, defaultValue);
-        var clean = rawValue.Trim().ToLowerInvariant();
-        clean = clean.Replace("í", "i").Replace("á", "a").Replace("é", "e").Replace("ó", "o").Replace("ú", "u");
-        return clean switch
-        {
-            "1" or "1.0" or "si" or "s" or "true" or "verdadero" or "x" or "ok" or "cumple" or "liberado" or "aprobado" or "acreditado" => (true, true),
-            "0" or "0.0" or "no" or "n" or "false" or "falso" => (true, false),
-            _ => (false, false)
-        };
-    }
-
-    private static string? GetRequirementColumnValue(Dictionary<string, string> row, params string[] possibleKeys)
-    {
-        foreach (var key in possibleKeys)
-        {
-            var normKey = ExcelHelper.NormalizeColumnName(key);
-            foreach (var kvp in row)
-            {
-                if (ExcelHelper.NormalizeColumnName(kvp.Key) == normKey && !string.IsNullOrWhiteSpace(kvp.Value))
-                {
-                    return kvp.Value;
-                }
-            }
-        }
-        return null;
-    }
-
-    private static bool HasRequirementColumnInFile(Dictionary<string, string> row, params string[] possibleKeys)
-    {
-        foreach (var key in possibleKeys)
-        {
-            var normKey = ExcelHelper.NormalizeColumnName(key);
-            foreach (var kvp in row)
-            {
-                if (ExcelHelper.NormalizeColumnName(kvp.Key) == normKey)
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static long MapCareerNameToId(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return 1;
-        var clean = name.Trim().ToUpperInvariant();
-        if (long.TryParse(clean, out var id) && id >= 1 && id <= 20) return id;
-        if (clean.Contains("ENERGIA") || clean.Contains("ENERGÍA") || clean.Contains("RENOVABLE") || clean == "IER" || clean.StartsWith("IER ") || clean.Contains("SISTEMA") || clean == "ISC" || clean.StartsWith("ISC ")) return 4;
-        if (clean.Contains("INDUSTRIAL") || clean == "IND" || clean.StartsWith("IND ")) return 2;
-        if (clean.Contains("MECATRONICA") || clean.Contains("MECATRÓNICA") || clean == "MEC" || clean.StartsWith("MEC ")) return 3;
-        if (clean.Contains("MECANICA") || clean.Contains("MECÁNICA") || clean == "IME" || clean.StartsWith("IME ")) return 7;
-        if (clean.Contains("INFORMATICA") || clean.Contains("INFORMÁTICA") || clean == "INF" || clean.StartsWith("INF ")) return 1;
-        if (clean.Contains("ELECTRONICA") || clean.Contains("ELECTRÓNICA") || clean == "ELE" || clean.StartsWith("ELE ")) return 5;
-        if (clean.Contains("GESTION") || clean.Contains("GESTIÓN") || clean.Contains("EMPRESARIAL") || clean == "IGE" || clean.StartsWith("IGE ")) return 6;
-        return 1;
-    }
-
-    public async Task<Result<int>> SendMassPresentationLettersAsync()
-    {
-        var unsentStudents = await _studentRepository.GetActiveStudentsPendingPresentationLetterAsync();
-
-        if (unsentStudents.Count == 0)
-        {
-            return Result<int>.Success(0);
-        }
-
-        var activeTemplateHtml = await _settingService.GetPresentationLetterTemplateAsync();
-
-        int sentCount = 0;
-        foreach (var student in unsentStudents)
-        {
-            var email = student.Email;
-            if (string.IsNullOrWhiteSpace(email)) continue;
-
-            var careerName = GetCareerNameById(student.CareerId);
-            var studentName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim();
-
-            var project = await _studentRepository.GetActiveProjectWithCompanyByStudentIdAsync(student.Id);
-
-            var companyName = project?.Company?.Name ?? "A QUIEN CORRESPONDA";
-
-            var letterData = new PresentationLetterData
-            {
-                StudentFullName = studentName,
-                ControlNumber = student.ControlNumber,
-                CareerName = careerName,
-                CompanyName = companyName,
-                FolioNumber = $"TecNM-MON-VP-{DateTime.UtcNow.Year}-{student.ControlNumber}",
-                IssueDate = DateTime.UtcNow
-            };
-
-            var pdfBytes = PresentationLetterPdfService.GeneratePresentationLetterPdf(letterData, activeTemplateHtml);
-            var emailMsg = _emailTemplateService.BuildPresentationLetterEmail(
-                studentName,
-                student.ControlNumber,
-                email,
-                careerName,
-                companyName,
-                pdfBytes
-            );
-
-            _emailQueue.Enqueue(emailMsg);
-
-            student.IsPresentationLetterSent = true;
-            student.PresentationLetterSentAt = DateTime.UtcNow;
-            student.UpdatedAt = DateTime.UtcNow;
-            student.UpdatedBy = _currentUser.Email;
-
-            sentCount++;
-        }
-
-        await _studentRepository.SaveChangesAsync();
-        return Result<int>.Success(sentCount);
-    }
-
-    public async Task<Result<bool>> SendPresentationLetterAsync(long studentId)
-    {
-        var student = await _studentRepository.GetActiveByIdAsync(studentId);
-
-        if (student is null)
-            return Result<bool>.Failure("Estudiante no encontrado.", 404);
-
-        var email = student.Email;
-        if (string.IsNullOrWhiteSpace(email))
-            return Result<bool>.Failure("El estudiante no tiene un correo electrónico configurado.", 400);
-
-        var careerName = GetCareerNameById(student.CareerId);
-        var studentName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim();
-
-        var project = await _studentRepository.GetActiveProjectWithCompanyByStudentIdAsync(student.Id);
-
-        var companyName = project?.Company?.Name ?? "A QUIEN CORRESPONDA";
-
-        var letterData = new PresentationLetterData
-        {
-            StudentFullName = studentName,
-            ControlNumber = student.ControlNumber,
-            CareerName = careerName,
-            CompanyName = companyName,
-            FolioNumber = $"TecNM-MON-VP-{DateTime.UtcNow.Year}-{student.ControlNumber}",
-            IssueDate = DateTime.UtcNow
-        };
-
-        var activeTemplateHtml = await _settingService.GetPresentationLetterTemplateAsync();
-        var pdfBytes = PresentationLetterPdfService.GeneratePresentationLetterPdf(letterData, activeTemplateHtml);
-        var emailMsg = _emailTemplateService.BuildPresentationLetterEmail(
-            studentName,
-            student.ControlNumber,
-            email,
-            careerName,
-            companyName,
-            pdfBytes
-        );
-
-        _emailQueue.Enqueue(emailMsg);
-
-        student.IsPresentationLetterSent = true;
-        student.PresentationLetterSentAt = DateTime.UtcNow;
-        student.UpdatedAt = DateTime.UtcNow;
-        student.UpdatedBy = _currentUser.Email;
-
-        await _studentRepository.SaveChangesAsync();
-        return Result<bool>.Success(true);
-    }
-
-    public async Task<Result<byte[]>> GetPresentationLetterPdfAsync(long studentId)
-    {
-        var student = await _studentRepository.GetActiveByIdAsync(studentId);
-
-        if (student is null)
-            return Result<byte[]>.Failure("Estudiante no encontrado.", 404);
-
-        var careerName = GetCareerNameById(student.CareerId);
-        var studentName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim();
-
-        var project = await _studentRepository.GetActiveProjectWithCompanyByStudentIdAsync(student.Id);
-
-        var companyName = project?.Company?.Name ?? "A QUIEN CORRESPONDA";
-
-        var letterData = new PresentationLetterData
-        {
-            StudentFullName = studentName,
-            ControlNumber = student.ControlNumber,
-            CareerName = careerName,
-            CompanyName = companyName,
-            FolioNumber = $"TecNM-MON-VP-{DateTime.UtcNow.Year}-{student.ControlNumber}",
-            IssueDate = DateTime.UtcNow
-        };
-
-        var activeTemplateHtml = await _settingService.GetPresentationLetterTemplateAsync();
-        var pdfBytes = PresentationLetterPdfService.GeneratePresentationLetterPdf(letterData, activeTemplateHtml);
-        return Result<byte[]>.Success(pdfBytes);
-    }
-
-    private static string GetCareerNameById(long careerId)
-    {
-        return careerId switch
-        {
-            1 => "Ingeniería Informática",
-            2 => "Ingeniería Industrial",
-            3 => "Ingeniería Mecatrónica",
-            4 => "Ingeniería en Energías Renovables",
-            5 => "Ingeniería Electrónica",
-            6 => "Ingeniería en Gestión Empresarial",
-            7 => "Ingeniería Mecánica",
-            _ => "Ingeniería"
-        };
-    }
-
-    public async Task<Result<bool>> BlockStudentAsync(long studentId, string reason)
-    {
-        if (string.IsNullOrWhiteSpace(reason))
-            return Result<bool>.Failure("La razón del bloqueo es obligatoria.", 400);
-
-        var student = await _studentRepository.GetByIdAsync(studentId);
-        if (student is null)
-            return Result<bool>.Failure("Estudiante no encontrado", 404);
-
-        if (!_currentUser.IsInRole(UserRole.Admin))
-            return Result<bool>.Failure("Solo administradores pueden bloquear manualmente.", 403);
-
-        var existingBlock = await _studentRepository.GetActiveBlockAsync(studentId);
-        if (existingBlock != null)
-            return Result<bool>.Failure("El estudiante ya tiene un bloqueo activo.", 400);
-
-        var block = new StudentBlock
-        {
-            StudentId = studentId,
-            Reason = $"[Bloqueo manual] {reason}",
-            BlockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx",
-            BlockedAt = DateTime.UtcNow,
-            IsActive = true
-        };
-
-        await _studentRepository.AddBlockAsync(block);
-        return Result<bool>.Success(true);
-    }
-
-    public async Task<Result<bool>> UnblockStudentAsync(long studentId)
-    {
-        var student = await _studentRepository.GetByIdAsync(studentId);
-        if (student is null)
-            return Result<bool>.Failure("Estudiante no encontrado", 404);
-
-        if (!_currentUser.IsInRole(UserRole.Admin))
-            return Result<bool>.Failure("Solo administradores pueden desbloquear.", 403);
-
-        var activeBlock = await _studentRepository.GetActiveBlockAsync(studentId);
-        if (activeBlock == null)
-            return Result<bool>.Failure("El estudiante no tiene un bloqueo activo.", 400);
-
-        activeBlock.IsActive = false;
-        activeBlock.UnblockedAt = DateTime.UtcNow;
-        activeBlock.UnblockedByEmail = _currentUser.Email ?? "sistema@monclova.tecnm.mx";
-
-        await _studentRepository.UpdateBlockAsync(activeBlock);
-        return Result<bool>.Success(true);
-    }
-
-    public async Task<Result<List<StudentBlock>>> GetBlockHistoryAsync(long studentId)
-    {
-        var student = await _studentRepository.GetByIdAsync(studentId);
-        if (student is null)
-            return Result<List<StudentBlock>>.Failure("Estudiante no encontrado", 404);
-
-        var history = await _studentRepository.GetBlockHistoryAsync(studentId);
-        return Result<List<StudentBlock>>.Success(history);
-    }
-
-    public async Task<Result<StudentDeadlineInfoDto>> GetStudentDocumentDeadlinesAsync(long id)
-    {
-        var student = await _studentRepository.GetByIdAsync(id);
-        if (student is null)
-            return Result<StudentDeadlineInfoDto>.Failure("Estudiante no encontrado", 404);
-
-        return await BuildStudentDeadlineInfoAsync(student);
-    }
-
-    public async Task<Result<StudentDeadlineInfoDto>> GetMyDocumentDeadlinesAsync(long userId)
-    {
-        var email = (_currentUser.Email ?? string.Empty).Trim().ToLowerInvariant();
-        var student = !string.IsNullOrWhiteSpace(email)
-            ? await _studentRepository.GetActiveByEmailAsync(email)
-            : await _studentRepository.GetActiveByIdAsync(userId);
-
-        if (student is null)
-            return Result<StudentDeadlineInfoDto>.Failure("Perfil de estudiante no encontrado", 404);
-
-        return await BuildStudentDeadlineInfoAsync(student);
-    }
-
-    private async Task<Result<StudentDeadlineInfoDto>> BuildStudentDeadlineInfoAsync(Student student)
-    {
-        var project = await _studentRepository.GetLatestActiveProjectByStudentIdAsync(student.Id);
-
-        var docs = project != null
-            ? await _studentRepository.GetActiveDocumentsByProjectIdAsync(project.Id)
-            : new List<Document>();
-
-        var f29 = docs.FirstOrDefault(d => d.DocumentType.Equals(DocumentType.Formato29, StringComparison.OrdinalIgnoreCase));
-        var f29v2 = docs.FirstOrDefault(d => d.DocumentType.Equals(DocumentType.Formato29V2, StringComparison.OrdinalIgnoreCase));
-        var f30 = docs.FirstOrDefault(d => d.DocumentType.Equals(DocumentType.Formato30, StringComparison.OrdinalIgnoreCase));
-
-        bool isAccreditation = project != null &&
-            (project.ProjectType is "acreditacion_innovatec" or "acreditacion_hackatec"
-             || (!string.IsNullOrWhiteSpace(project.ProjectType) && 
-                (project.ProjectType.Contains("innovatec", StringComparison.OrdinalIgnoreCase) || project.ProjectType.Contains("hackatec", StringComparison.OrdinalIgnoreCase))));
-
-        bool hasApprovedProject = project != null &&
-            (project.Status == ProjectStatus.Approved || project.Status == ProjectStatus.InProgress || project.Status == ProjectStatus.Completed);
-
-        var acceptanceDoc = docs.FirstOrDefault(d =>
-            (d.DocumentType.Equals(DocumentType.CartaAceptacion, StringComparison.OrdinalIgnoreCase) ||
-             d.DocumentType.Equals(DocumentType.CartaAprobacion, StringComparison.OrdinalIgnoreCase) ||
-             d.DocumentType.Equals(DocumentType.ConstanciaAcreditacion, StringComparison.OrdinalIgnoreCase)) &&
-            d.IsActive);
-
-        bool hasApprovedAcceptanceLetter = acceptanceDoc != null &&
-            string.Equals(acceptanceDoc.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase);
-
-        // Estudiantes de acreditación (InnovaTecNM / HackaTec) también llevan formatos 29 y 30 tras aprobación de constancia
-        bool isEligibleForDeadlines = hasApprovedProject && hasApprovedAcceptanceLetter;
-
-        bool canUploadSecondPhase = f29 != null && string.Equals(f29.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase);
-
-        bool isBlocked = false;
-        string? blockedReason = null;
-
-        var f29Deadline = student.Formato29Deadline;
-        var f30Deadline = student.Formato30Deadline;
-        if (!f29Deadline.HasValue || !f30Deadline.HasValue)
-        {
-            var global = await _settingService.GetGlobalDocumentDeadlinesAsync();
-            if (!f29Deadline.HasValue) f29Deadline = global.Formato29Deadline;
-            if (!f30Deadline.HasValue) f30Deadline = global.Formato30Deadline;
-        }
-
-        if (isEligibleForDeadlines)
-        {
-            if (f29Deadline.HasValue && DateTime.UtcNow > f29Deadline.Value)
-            {
-                if (f29 == null || !string.Equals(f29.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase))
-                {
-                    isBlocked = true;
-                    blockedReason = "La fecha límite del Formato 29 ha vencido y requiere validación de la coordinación.";
-                }
-            }
-
-            if (f30Deadline.HasValue && DateTime.UtcNow > f30Deadline.Value)
-            {
-                bool f29v2Ok = f29v2 != null && string.Equals(f29v2.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase);
-                bool f30Ok = f30 != null && string.Equals(f30.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase);
-                if (!f29v2Ok || !f30Ok)
-                {
-                    isBlocked = true;
-                    blockedReason = "La fecha límite de entrega de los Formatos 29 (segunda entrega) y 30 ha vencido.";
-                }
-            }
-        }
-
-        return Result<StudentDeadlineInfoDto>.Success(new StudentDeadlineInfoDto
-        {
-            StudentId = student.Id,
-            ControlNumber = student.ControlNumber,
-            FirstName = student.FirstName,
-            LastName = student.LastName,
-            LastName2 = student.LastName2 ?? string.Empty,
-            FullName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim().Replace("  ", " "),
-            Formato29Deadline = f29Deadline,
-            Formato30Deadline = f30Deadline,
-            Formato29Status = f29?.Status ?? "not_uploaded",
-            Formato29RejectionReason = f29?.RejectionReason,
-            Formato29V2Status = f29v2?.Status ?? "not_uploaded",
-            Formato29V2RejectionReason = f29v2?.RejectionReason,
-            Formato30Status = f30?.Status ?? "not_uploaded",
-            Formato30RejectionReason = f30?.RejectionReason,
-            CanUploadSecondPhase = canUploadSecondPhase,
-            HasApprovedProject = hasApprovedProject,
-            HasApprovedAcceptanceLetter = hasApprovedAcceptanceLetter,
-            IsAccreditation = isAccreditation,
-            IsEligibleForFormatDeadlines = isEligibleForDeadlines,
-            IsDocumentBlocked = isBlocked,
-            BlockedReason = blockedReason
-        });
-    }
-
-    public async Task<Result<bool>> UpdateStudentDocumentDeadlinesAsync(long id, UpdateStudentDocumentDeadlinesDto dto)
-    {
-        var student = await _studentRepository.GetByIdAsync(id);
-        if (student is null)
-            return Result<bool>.Failure("Estudiante no encontrado", 404);
-
-        if (dto.Formato29Deadline.HasValue)
-        {
-            student.Formato29Deadline = dto.Formato29Deadline.Value;
-        }
-
-        if (dto.Formato30Deadline.HasValue)
-        {
-            student.Formato30Deadline = dto.Formato30Deadline.Value;
-        }
-
-        await _studentRepository.UpdateAsync(student);
-        return Result<bool>.Success(true);
-    }
-
-    public async Task<Result<StudentFormatDocumentsDto>> GetStudentFormatDocumentsAsync(long id)
-    {
-        var student = await _studentRepository.GetActiveByIdAsync(id);
-
-        if (student == null)
-            return Result<StudentFormatDocumentsDto>.Failure("Estudiante no encontrado.", 404);
-
-        var project = await _studentRepository.GetLatestActiveProjectByStudentIdAsync(student.Id);
-
-        var docs = project != null
-            ? await _studentRepository.GetActiveDocumentsByProjectIdAsync(project.Id)
-            : new List<Document>();
-
-        var docDtos = docs.Select(d => new DocumentResponseDto
-        {
-            Id = d.Id,
-            ProjectId = d.ProjectId,
-            DocumentType = d.DocumentType,
-            FileName = d.FileName,
-            FilePath = d.FilePath,
-            FileSize = d.FileSize,
-            ContentType = d.ContentType,
-            Status = d.Status,
-            RejectionReason = d.RejectionReason,
-            UploadedAt = d.UploadedAt,
-            IsActive = d.IsActive,
-            IsVisible = d.IsVisible,
-            DisplayOrder = d.DisplayOrder,
-            CreatedAt = d.CreatedAt,
-            UpdatedAt = d.UpdatedAt,
-            CreatedBy = d.CreatedBy,
-            UpdatedBy = d.UpdatedBy,
-            DeletedBy = d.DeletedBy,
-            DeletedAt = d.DeletedAt
-        }).ToList();
-
-        return Result<StudentFormatDocumentsDto>.Success(new StudentFormatDocumentsDto
-        {
-            StudentId = student.Id,
-            ControlNumber = student.ControlNumber,
-            FullName = $"{student.FirstName} {student.LastName} {student.LastName2}".Trim().Replace("  ", " "),
-            ProjectId = project?.Id,
-            ProjectTitle = project?.Title,
-            Documents = docDtos
-        });
-    }
-
-    public async Task<Result<GlobalDocumentDeadlinesDto>> GetGlobalDocumentDeadlinesAsync()
-    {
-        var global = await _settingService.GetGlobalDocumentDeadlinesAsync();
-        return Result<GlobalDocumentDeadlinesDto>.Success(global);
-    }
-
-    public async Task<Result<bool>> UpdateGlobalDocumentDeadlinesAsync(GlobalDocumentDeadlinesDto dto, long userId)
-    {
-        return await _settingService.UpdateGlobalDocumentDeadlinesAsync(dto, userId);
-    }
+    public Task<Result<bool>> UpdateGlobalDocumentDeadlinesAsync(GlobalDocumentDeadlinesDto dto, long userId) =>
+        _deadlineService.UpdateGlobalDocumentDeadlinesAsync(dto, userId);
 
     private static StudentResponseDto MapToResponseDto(Student student)
     {
@@ -1570,7 +878,9 @@ public class StudentService : IStudentService
         };
     }
 
-    private async Task UpsertStudentRequirementsAsync(
+    internal static async Task UpsertStudentRequirementsAsync(
+        AppDbContext context,
+        ICurrentUserService currentUser,
         Student student,
         bool hasComp,
         bool hasSoc,
@@ -1582,9 +892,9 @@ public class StudentService : IStudentService
         bool updateSpec = true,
         bool updateSem = true)
     {
-        var reqs = await _studentRepository.EnsureDefaultEligibilityRequirementsAsync();
+        var reqs = await EnsureDefaultEligibilityRequirementsAsync(context);
 
-        var existing = await _studentRepository.GetRequirementStatusesByStudentIdAsync(student.Id);
+        var existing = await context.StudentRequirementStatuses.Include(s => s.Requirement).Where(s => s.StudentId == student.Id).ToListAsync();
 
         var updates = new List<(string Code, bool Value, bool ShouldUpdate)>
         {
@@ -1595,7 +905,7 @@ public class StudentService : IStudentService
         };
 
         var now = DateTime.UtcNow;
-        var verifier = _currentUser.Email;
+        var verifier = currentUser.Email;
 
         foreach (var (code, value, shouldUpdate) in updates)
         {
@@ -1619,7 +929,7 @@ public class StudentService : IStudentService
                     UpdatedAt = now,
                     Requirement = req
                 };
-                _studentRepository.AddRequirementStatus(status);
+                context.StudentRequirementStatuses.Add(status);
                 existing.Add(status);
             }
             else
@@ -1632,7 +942,282 @@ public class StudentService : IStudentService
             }
         }
 
-        await _studentRepository.SaveChangesAsync();
+        await context.SaveChangesAsync();
         student.RequirementStatuses = existing;
+    }
+
+    internal static async Task<bool> IsEmailInUseAsync(AppDbContext context, string email)
+    {
+        var cleanEmail = (email ?? "").Trim().ToLowerInvariant();
+        return await context.UserRoles.AnyAsync(ur => ur.Email.ToLower() == cleanEmail && ur.IsActive)
+            || await context.Students.AnyAsync(s => s.Email.ToLower() == cleanEmail && s.IsActive)
+            || await context.Advisors.AnyAsync(a => a.Email.ToLower() == cleanEmail && a.IsActive)
+            || await context.CareerHeads.AnyAsync(c => c.Email.ToLower() == cleanEmail && c.IsActive);
+    }
+
+    private async Task<Student?> GetStudentByControlNumberAsync(string controlNumber)
+    {
+        var clean = (controlNumber ?? "").Trim().ToUpperInvariant();
+        var student = await _context.Students
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .FirstOrDefaultAsync(s => s.ControlNumber.ToUpper() == clean);
+
+        return await _context.IsAccessibleToAsync(_currentUser, student) ? student : null;
+    }
+
+    private async Task<Student> AddStudentAsync(Student student)
+    {
+        await _context.Students.AddAsync(student);
+        await _context.SaveChangesAsync();
+        return student;
+    }
+
+    private async Task UpdateStudentAsync(Student student)
+    {
+        _context.Students.Update(student);
+        await _context.SaveChangesAsync();
+    }
+
+    private async Task<StudentBlock?> GetActiveBlockAsync(long studentId) =>
+        await _context.StudentBlocks
+            .Where(b => b.StudentId == studentId && b.IsActive)
+            .OrderByDescending(b => b.BlockedAt)
+            .FirstOrDefaultAsync();
+
+    private async Task<StudentBlock> AddBlockAsync(StudentBlock block)
+    {
+        await _context.StudentBlocks.AddAsync(block);
+        await _context.SaveChangesAsync();
+        return block;
+    }
+
+    private async Task UpdateBlockAsync(StudentBlock block)
+    {
+        _context.StudentBlocks.Update(block);
+        await _context.SaveChangesAsync();
+    }
+
+    private async Task<List<Document>> GetActiveDocumentsByProjectIdsAsync(List<long> projectIds, params string[] documentTypes) =>
+        await _context.Documents
+            .AsNoTracking()
+            .Where(d => projectIds.Contains(d.ProjectId) && d.IsActive && documentTypes.Contains(d.DocumentType))
+            .OrderByDescending(d => d.Id)
+            .ToListAsync();
+
+    private async Task<Document?> GetFirstActiveDocumentByProjectAndTypesAsync(long projectId, params string[] documentTypes) =>
+        await _context.Documents
+            .FirstOrDefaultAsync(d => d.ProjectId == projectId && d.IsActive && documentTypes.Contains(d.DocumentType));
+
+    private async Task<bool> HasActiveDocumentByProjectAndTypesAsync(long projectId, params string[] documentTypes) =>
+        await _context.Documents
+            .AnyAsync(d => d.ProjectId == projectId && d.IsActive && documentTypes.Contains(d.DocumentType));
+
+    internal static async Task<List<EligibilityRequirement>> EnsureDefaultEligibilityRequirementsAsync(AppDbContext context)
+    {
+        var reqs = await context.EligibilityRequirements.Where(r => r.IsActive).ToListAsync();
+        if (reqs.Count == 0)
+        {
+            var seeds = new[]
+            {
+                new EligibilityRequirement { Code = "SOCIAL_SERVICE", Name = "Servicio Social", IsActive = true, DisplayOrder = 1 },
+                new EligibilityRequirement { Code = "COMPLEMENTARY_ACTIVITIES", Name = "Actividades Complementarias", IsActive = true, DisplayOrder = 2 },
+                new EligibilityRequirement { Code = "NO_SPECIAL_COURSES", Name = "Sin Cursos Especiales", IsActive = true, DisplayOrder = 3 },
+                new EligibilityRequirement { Code = "REQUIRED_SEMESTER", Name = "Semestre / Créditos Requeridos", IsActive = true, DisplayOrder = 4 }
+            };
+            context.EligibilityRequirements.AddRange(seeds);
+            await context.SaveChangesAsync();
+            reqs = seeds.ToList();
+        }
+        return reqs;
+    }
+
+    private IQueryable<Student> BuildStudentFilterQuery(
+        IQueryable<Student> q,
+        long? careerId,
+        long? advisorId,
+        bool onlyApprovedProject,
+        bool excludeEvaluated,
+        string? assignmentStatus,
+        string? acceptanceLetterStatus,
+        string? residencyStage,
+        string? search)
+    {
+        if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
+        {
+            var myAdvisorId = _context.Advisors.Where(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower()).Select(a => (long?)a.Id).FirstOrDefault();
+            if (careerId.HasValue && careerId.Value > 0)
+                q = q.Where(s => s.CareerId == careerId.Value);
+            else if (!advisorId.HasValue || advisorId.Value <= 0)
+                q = myAdvisorId.HasValue
+                    ? q.Where(s => s.CareerId == _currentUser.CareerId.Value || s.AdvisorId == myAdvisorId.Value)
+                    : q.Where(s => s.CareerId == _currentUser.CareerId.Value);
+        }
+        else if (_currentUser.Role == UserRole.Coordinator)
+        {
+            var allowedCareerIds = _currentUser.CareerIds;
+            q = careerId.HasValue && careerId.Value > 0
+                ? (allowedCareerIds.Contains(careerId.Value) ? q.Where(s => s.CareerId == careerId.Value) : q.Where(s => false))
+                : q.Where(s => allowedCareerIds.Contains(s.CareerId));
+        }
+        else if (careerId.HasValue && careerId.Value > 0)
+        {
+            q = q.Where(s => s.CareerId == careerId.Value);
+        }
+
+        if (advisorId.HasValue && advisorId.Value > 0)
+            q = q.Where(s => s.AdvisorId == advisorId.Value || _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.AdvisorId == advisorId.Value));
+
+        if (onlyApprovedProject)
+        {
+            var approvedStatuses = new[] { ProjectStatus.Approved, ProjectStatus.InProgress, ProjectStatus.Completed };
+            var approvedStudentIds = _context.Projects.Where(p => p.IsActive && approvedStatuses.Contains(p.Status)).Select(p => p.StudentId);
+            q = q.Where(s => approvedStudentIds.Contains(s.Id));
+        }
+
+        if (excludeEvaluated)
+        {
+            var completedStudentIds = _context.Projects.Where(p => p.IsActive && p.Status == ProjectStatus.Completed).Select(p => p.StudentId);
+            q = q.Where(s => !completedStudentIds.Contains(s.Id));
+        }
+
+        if (!string.IsNullOrWhiteSpace(assignmentStatus) && !assignmentStatus.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (assignmentStatus.Equals("unassigned", StringComparison.OrdinalIgnoreCase)) q = q.Where(s => !s.AdvisorId.HasValue);
+            else if (assignmentStatus.Equals("assigned", StringComparison.OrdinalIgnoreCase)) q = q.Where(s => s.AdvisorId.HasValue);
+        }
+
+        if (!string.IsNullOrWhiteSpace(acceptanceLetterStatus) && !acceptanceLetterStatus.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (acceptanceLetterStatus.Equals("uploaded", StringComparison.OrdinalIgnoreCase))
+            {
+                q = q.Where(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive)
+                    .Any(p => _context.Documents.Any(d => d.ProjectId == p.Id && d.IsActive &&
+                        (d.DocumentType == "CartaAceptacion" || d.DocumentType == "carta_aceptacion" ||
+                         d.DocumentType == "CartaAprobacion" || d.DocumentType == "carta_aprobacion" ||
+                         d.DocumentType == "ConstanciaAcreditacion" || d.DocumentType == "constancia_acreditacion"))));
+            }
+            else if (acceptanceLetterStatus.Equals("exempt", StringComparison.OrdinalIgnoreCase))
+            {
+                q = q.Where(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive)
+                    .Any(p => (p.ProjectType != null && (p.ProjectType.ToLower().Contains("innovatec") || p.ProjectType.ToLower().Contains("hackatec") || p.ProjectType.ToLower().StartsWith("acreditacion"))) ||
+                              (p.Title != null && (p.Title.ToLower().Contains("innovatec") || p.Title.ToLower().Contains("hackatec")))));
+            }
+            else if (acceptanceLetterStatus.Equals("pending", StringComparison.OrdinalIgnoreCase))
+            {
+                q = q.Where(s => !_context.Projects.Where(p => p.StudentId == s.Id && p.IsActive)
+                    .Any(p => _context.Documents.Any(d => d.ProjectId == p.Id && d.IsActive &&
+                        (d.DocumentType == "CartaAceptacion" || d.DocumentType == "carta_aceptacion" ||
+                         d.DocumentType == "CartaAprobacion" || d.DocumentType == "carta_aprobacion" ||
+                         d.DocumentType == "ConstanciaAcreditacion" || d.DocumentType == "constancia_acreditacion"))) &&
+                    !_context.Projects.Where(p => p.StudentId == s.Id && p.IsActive)
+                    .Any(p => (p.ProjectType != null && (p.ProjectType.ToLower().Contains("innovatec") || p.ProjectType.ToLower().Contains("hackatec") || p.ProjectType.ToLower().StartsWith("acreditacion"))) ||
+                              (p.Title != null && (p.Title.ToLower().Contains("innovatec") || p.Title.ToLower().Contains("hackatec")))));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(residencyStage) && !residencyStage.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            var stage = residencyStage.Trim();
+            if (stage.Equals("Sin Anteproyecto", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => !_context.Projects.Any(p => p.StudentId == s.Id && p.IsActive));
+            else if (stage.Equals("Borrador", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.Status == ProjectStatus.Draft));
+            else if (stage.Equals("Anteproyecto Registrado", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive &&
+                    (p.Status == ProjectStatus.Pending || p.Status == ProjectStatus.Proposed || p.Status == ProjectStatus.UnderReview)));
+            else if (stage.Equals("Dictamen Aprobado", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => !s.AdvisorId.HasValue && _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.Status == ProjectStatus.Approved));
+            else if (stage.Equals("Asesor Asignado", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => s.AdvisorId.HasValue);
+            else if (stage.Equals("En Residencia", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => s.AdvisorId.HasValue && _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive &&
+                    (p.Status == ProjectStatus.Approved || p.Status == ProjectStatus.InProgress)));
+            else if (stage.Equals("Con Observaciones", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.Status == ProjectStatus.Rejected));
+            else if (stage.Equals("Concluido / Evaluado", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(s => _context.Projects.Any(p => p.StudentId == s.Id && p.IsActive && p.Status == ProjectStatus.Completed));
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            q = q.Where(s => s.ControlNumber.ToLower().Contains(term)
+                             || s.FirstName.ToLower().Contains(term)
+                             || s.LastName.ToLower().Contains(term)
+                             || s.Email.ToLower().Contains(term));
+        }
+
+        return q;
+    }
+
+    private async Task<PaginatedResult<Student>> QueryStudentsPagedAsync(
+        PaginationQuery query, string? status, bool includeInactive, bool onlyApprovedProject,
+        long? careerId, bool excludeEvaluated, string? assignmentStatus, string? acceptanceLetterStatus,
+        string? residencyStage, long? advisorId)
+    {
+        IQueryable<Student> q = _context.Students
+            .Include(s => s.Advisor)
+            .Include(s => s.RequirementStatuses).ThenInclude(rs => rs.Requirement);
+
+        q = BuildStudentFilterQuery(q, careerId, advisorId, onlyApprovedProject, excludeEvaluated, assignmentStatus, acceptanceLetterStatus, residencyStage, query.Search);
+
+        if (status == "active") q = q.Where(s => s.IsActive);
+        else if (status == "inactive") q = q.Where(s => !s.IsActive);
+        else if (!includeInactive && status != "all") q = q.Where(s => s.IsActive);
+
+        var sortBy = query.SortBy;
+        var isDesc = (query.SortDir ?? "").Equals("desc", StringComparison.OrdinalIgnoreCase);
+
+        if (string.Equals(sortBy, "FullName", StringComparison.OrdinalIgnoreCase))
+            q = isDesc ? q.OrderByDescending(s => s.FirstName).ThenByDescending(s => s.LastName) : q.OrderBy(s => s.FirstName).ThenBy(s => s.LastName);
+        else if (string.Equals(sortBy, "Email", StringComparison.OrdinalIgnoreCase))
+            q = isDesc ? q.OrderByDescending(s => s.Email) : q.OrderBy(s => s.Email);
+        else if (string.Equals(sortBy, "AdvisorName", StringComparison.OrdinalIgnoreCase))
+            q = isDesc ? q.OrderByDescending(s => s.Advisor != null ? s.Advisor.FullName : "") : q.OrderBy(s => s.Advisor != null ? s.Advisor.FullName : "");
+        else if (string.Equals(sortBy, "AssignmentStatus", StringComparison.OrdinalIgnoreCase) || string.Equals(sortBy, "AdvisorStatus", StringComparison.OrdinalIgnoreCase) || string.Equals(sortBy, "AdvisorId", StringComparison.OrdinalIgnoreCase))
+            q = isDesc ? q.OrderByDescending(s => s.AdvisorId.HasValue).ThenByDescending(s => s.Advisor != null ? s.Advisor.FullName : "") : q.OrderBy(s => s.AdvisorId.HasValue).ThenBy(s => s.Advisor != null ? s.Advisor.FullName : "");
+        else if (string.Equals(sortBy, "ProjectTitle", StringComparison.OrdinalIgnoreCase) || string.Equals(sortBy, "Project", StringComparison.OrdinalIgnoreCase))
+            q = isDesc ? q.OrderByDescending(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive).Select(p => p.Title).FirstOrDefault() ?? "").ThenBy(s => s.FirstName) : q.OrderBy(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive).Select(p => p.Title).FirstOrDefault() ?? "").ThenBy(s => s.FirstName);
+        else if (string.Equals(sortBy, "HasAcceptanceLetter", StringComparison.OrdinalIgnoreCase) || string.Equals(sortBy, "AcceptanceLetter", StringComparison.OrdinalIgnoreCase))
+            q = isDesc ? q.OrderByDescending(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive).Any(p => _context.Documents.Any(d => d.ProjectId == p.Id && d.IsActive && (d.DocumentType == "CartaAceptacion" || d.DocumentType == "carta_aceptacion" || d.DocumentType == "CartaAprobacion" || d.DocumentType == "carta_aprobacion" || d.DocumentType == "ConstanciaAcreditacion" || d.DocumentType == "constancia_acreditacion")))).ThenBy(s => s.FirstName) : q.OrderBy(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive).Any(p => _context.Documents.Any(d => d.ProjectId == p.Id && d.IsActive && (d.DocumentType == "CartaAceptacion" || d.DocumentType == "carta_aceptacion" || d.DocumentType == "CartaAprobacion" || d.DocumentType == "carta_aprobacion" || d.DocumentType == "ConstanciaAcreditacion" || d.DocumentType == "constancia_acreditacion")))).ThenBy(s => s.FirstName);
+        else if (string.Equals(sortBy, "ResidencyStage", StringComparison.OrdinalIgnoreCase))
+            q = isDesc ? q.OrderByDescending(s => s.AdvisorId.HasValue).ThenByDescending(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive).Select(p => (int)p.Status).FirstOrDefault()) : q.OrderBy(s => s.AdvisorId.HasValue).ThenBy(s => _context.Projects.Where(p => p.StudentId == s.Id && p.IsActive).Select(p => (int)p.Status).FirstOrDefault());
+        else
+            q = q.ApplySort(sortBy, query.SortDir, new[] { "ControlNumber", "FirstName", "LastName", "Gpa", "CreatedAt", "CareerId", "IsActive", "IsPresentationLetterSent", "AdvisorId" }, "CreatedAt", defaultDescending: true);
+
+        return await q.ToPaginatedAsync(query.PageNumber, query.PageSize);
+    }
+
+    private async Task<List<Student>> GetAllStudentsForExportAsync(
+        string? search, string? sortBy, string? sortDir, bool includeInactive, bool onlyApprovedProject,
+        long? careerId, bool excludeEvaluated, string? assignmentStatus, string? acceptanceLetterStatus,
+        string? residencyStage, long? advisorId)
+    {
+        IQueryable<Student> q = _context.Students
+            .Include(s => s.RequirementStatuses).ThenInclude(rs => rs.Requirement)
+            .AsNoTracking();
+
+        q = BuildStudentFilterQuery(q, careerId, advisorId, onlyApprovedProject, excludeEvaluated, assignmentStatus, acceptanceLetterStatus, residencyStage, search);
+
+        if (!includeInactive) q = q.Where(s => s.IsActive);
+
+        q = q.ApplySort(sortBy, sortDir, new[] { "ControlNumber", "FirstName", "LastName", "Gpa", "CreatedAt" }, "CreatedAt", defaultDescending: true);
+        return await q.Take(1000).ToListAsync();
+    }
+
+    private async Task<List<Student>> GetStudentOptionsAsync()
+    {
+        IQueryable<Student> q = _context.Students.AsNoTracking();
+
+        if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
+            q = q.Where(s => s.CareerId == _currentUser.CareerId.Value);
+        else if (_currentUser.Role == UserRole.Coordinator)
+        {
+            var allowedCareerIds = _currentUser.CareerIds;
+            q = q.Where(s => allowedCareerIds.Contains(s.CareerId));
+        }
+
+        return await q.OrderBy(s => s.LastName).ThenBy(s => s.FirstName).ToListAsync();
     }
 }

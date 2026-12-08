@@ -232,6 +232,9 @@ control_prepare_native_frontend() {
             ! npm ls --depth=0 --include=dev >/dev/null 2>&1; then
             npm ci --include=dev --engine-strict
         fi
+        if [[ -d node_modules/vite ]]; then
+            node scripts/check-layout.mjs
+        fi
     )
 }
 

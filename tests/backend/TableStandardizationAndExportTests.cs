@@ -71,7 +71,9 @@ public class TableStandardizationAndExportTests
     [Fact]
     public async Task ReportGeneratorService_GetReleasableProjectsAsync_FiltersBySearch_AndSortsCorrectly()
     {
-        using var db = CreateInMemoryDbContext();
+        var dbName = Guid.NewGuid().ToString();
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(dbName).Options);
 
         var student1 = new Student
         {
@@ -132,7 +134,9 @@ public class TableStandardizationAndExportTests
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.Role).Returns(UserRole.Admin);
 
-        var reportService = new ReportGeneratorService(db, mockUser.Object);
+        using var readDb = new AppReadDbContext(new DbContextOptionsBuilder<AppReadDbContext>()
+            .UseInMemoryDatabase(dbName).Options);
+        var reportService = new ReportGeneratorService(readDb, mockUser.Object);
 
         // Prueba de búsqueda por título
         var querySearch = new PaginationQuery

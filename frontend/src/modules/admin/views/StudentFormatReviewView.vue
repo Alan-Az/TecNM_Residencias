@@ -1,11 +1,27 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage } from '@/shared/components'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
-import apiClient from '@/shared/api'
-import TecnmBadge from '@/components/common/TecnmBadge.vue'
+import { useAuthStore } from '@/modules/auth'
+import {
+  downloadFormatDocument,
+  fetchStudentFormatReviewBundle,
+  updateFormatDocumentStatus,
+} from '../api/adminApi'
+import TecnmBadge from '@/shared/components/TecnmBadge.vue'
+
+interface FormatDocItem {
+  id: number
+  documentType?: string
+  fileName?: string
+  isActive?: boolean
+  status?: string
+  uploadedAt?: string
+  updatedAt?: string
+  rejectionReason?: string
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -13,19 +29,19 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const studentId = computed(() => route.params.id)
+const studentId = computed(() => String(route.params.id || ''))
 
-const student = ref(null)
-const formatData = ref(null)
-const deadlineInfo = ref(null)
+const student = ref<Record<string, any> | null>(null)
+const formatData = ref<Record<string, any> | null>(null)
+const deadlineInfo = ref<Record<string, any> | null>(null)
 const isLoading = ref(true)
 const isActionSubmitting = ref(false)
 
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -51,25 +67,25 @@ const MONTH_NAMES_ES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
 
-function formatTecNMDate(iso) {
+function formatTecNMDate(iso?: string | null) {
   if (!iso) return '—'
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return '—'
   const day = String(d.getDate()).padStart(2, '0')
   const month = MONTH_NAMES_ES[d.getMonth()]
   const year = d.getFullYear()
   return `${day}/${month}/${year}`
 }
 
-function isDeadlinePassed(iso) {
+function isDeadlinePassed(iso?: string | null) {
   if (!iso) return false
   return new Date() > new Date(iso)
 }
 
-function getDeadlineRemaining(iso) {
+function getDeadlineRemaining(iso?: string | null) {
   if (!iso) return 'Sin fecha límite'
   if (isDeadlinePassed(iso)) return 'Vencida'
-  const days = Math.ceil((new Date(iso) - new Date()) / (1000 * 60 * 60 * 24))
+  const days = Math.ceil((new Date(iso).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
   return days <= 3 ? `Vence en ${days} día(s)` : `Vence en ${days} días`
 }
 
@@ -77,15 +93,10 @@ async function loadData() {
   if (!studentId.value) return
   isLoading.value = true
   try {
-    const [studentRes, formatsRes, deadlinesRes] = await Promise.all([
-      apiClient.get(`/v1/students/${studentId.value}`).catch(() => ({ data: null })),
-      apiClient.get(`/v1/students/${studentId.value}/format-documents`).catch(() => ({ data: null })),
-      apiClient.get(`/v1/students/${studentId.value}/document-deadlines`).catch(() => ({ data: null }))
-    ])
-
-    student.value = studentRes.data
-    formatData.value = formatsRes.data
-    deadlineInfo.value = deadlinesRes.data
+    const bundle = await fetchStudentFormatReviewBundle(studentId.value)
+    student.value = bundle.student
+    formatData.value = bundle.documents
+    deadlineInfo.value = bundle.deadlines
   } catch (err) {
     console.error('Error al cargar datos del estudiante:', err)
     showAlert('Error al cargar los datos y formatos del residente.', 'danger')
@@ -94,20 +105,21 @@ async function loadData() {
   }
 }
 
-function getFormatDoc(type) {
+function getFormatDoc(type: string): FormatDocItem | null {
   if (!formatData.value?.documents) return null
   return (
     formatData.value.documents.find(
-      (d) => (d.documentType || '').toLowerCase() === type.toLowerCase() && d.isActive
+      (d: FormatDocItem) => (d.documentType || '').toLowerCase() === type.toLowerCase() && d.isActive
     ) || null
   )
 }
 
 // Acciones de Aprobación y Rechazo
-const rejectingDocId = ref(null)
+const rejectingDocId = ref<number | null>(null)
 const rejectionReason = ref('')
 
-function startReject(doc) {
+function startReject(doc: FormatDocItem | null) {
+  if (!doc) return
   rejectingDocId.value = doc.id
   rejectionReason.value = ''
 }
@@ -117,18 +129,18 @@ function cancelReject() {
   rejectionReason.value = ''
 }
 
-const approveDoc = guardMutation(async (doc) => {
+const approveDoc = guardMutation(async (doc: FormatDocItem | null) => {
   if (!doc?.id) return
   if (!confirm(`¿Confirmas la validación y aprobación de ${doc.fileName}?`)) return
   isActionSubmitting.value = true
   try {
-    await apiClient.patch(`/v1/documents/${doc.id}/status`, {
+    await updateFormatDocumentStatus(doc.id, {
       status: 'approved',
       rejectionReason: null
     })
     showAlert(`Formato "${doc.fileName}" aprobado correctamente.`, 'success')
     await loadData()
-  } catch (err) {
+  } catch (err: any) {
     console.error('Error al aprobar formato:', err)
     showAlert(err.response?.data?.message || 'Error al aprobar formato.', 'danger')
   } finally {
@@ -136,21 +148,22 @@ const approveDoc = guardMutation(async (doc) => {
   }
 })
 
-const submitReject = guardMutation(async (doc) => {
+const submitReject = guardMutation(async (doc: FormatDocItem | null) => {
+  if (!doc?.id) return
   if (!rejectionReason.value.trim()) {
     showAlert('Debe ingresar las observaciones de rechazo.', 'warning')
     return
   }
   isActionSubmitting.value = true
   try {
-    await apiClient.patch(`/v1/documents/${doc.id}/status`, {
+    await updateFormatDocumentStatus(doc.id, {
       status: 'rejected',
       rejectionReason: rejectionReason.value.trim()
     })
     showAlert(`Formato "${doc.fileName}" devuelto con observaciones.`, 'warning')
     cancelReject()
     await loadData()
-  } catch (err) {
+  } catch (err: any) {
     console.error('Error al rechazar formato:', err)
     showAlert(err.response?.data?.message || 'Error al registrar observaciones.', 'danger')
   } finally {
@@ -160,10 +173,10 @@ const submitReject = guardMutation(async (doc) => {
 
 // Visor Modal de Documento (PDF/Imagen)
 const isPreviewModalOpen = ref(false)
-const previewDoc = ref(null)
-const previewObjectUrl = ref(null)
+const previewDoc = ref<FormatDocItem | null>(null)
+const previewObjectUrl = ref<string | null>(null)
 
-async function previewDocModal(doc) {
+async function previewDocModal(doc: FormatDocItem | null) {
   if (!doc?.id) return
   previewDoc.value = doc
   isPreviewModalOpen.value = true
@@ -172,8 +185,8 @@ async function previewDocModal(doc) {
     previewObjectUrl.value = null
   }
   try {
-    const res = await apiClient.get(`/v1/documents/${doc.id}/download`, { responseType: 'blob' })
-    const file = new Blob([res.data], { type: res.headers['content-type'] || 'application/pdf' })
+    const res = await downloadFormatDocument(doc.id)
+    const file = new Blob([res.data], { type: String(res.headers['content-type'] || 'application/pdf') })
     previewObjectUrl.value = window.URL.createObjectURL(file)
   } catch (err) {
     console.error('Error al generar vista previa:', err)
@@ -191,10 +204,10 @@ function closePreviewModal() {
   previewDoc.value = null
 }
 
-async function downloadDoc(doc, fallbackName = 'documento.pdf') {
+async function downloadDoc(doc: FormatDocItem | null, fallbackName = 'documento.pdf') {
   if (!doc?.id) return
   try {
-    const res = await apiClient.get(`/v1/documents/${doc.id}/download`, { responseType: 'blob' })
+    const res = await downloadFormatDocument(doc.id)
     const url = window.URL.createObjectURL(new Blob([res.data]))
     const link = document.createElement('a')
     link.href = url
@@ -370,20 +383,20 @@ onUnmounted(() => {
           <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary);">
             1. Formato 29 — Primer Reporte de Seguimiento
           </h3>
-          <TecnmBadge v-if="getFormatDoc('formato_29')" :status="getFormatDoc('formato_29').status" />
+          <TecnmBadge v-if="getFormatDoc('formato_29')" :status="getFormatDoc('formato_29')?.status" />
           <span v-else class="tecnm-badge tecnm-badge-secondary">No Cargado</span>
         </div>
 
         <div class="tecnm-card-body" style="padding: 1.25rem;">
           <div v-if="getFormatDoc('formato_29')" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
             <div>
-              <h4 style="margin: 0 0 0.25rem 0; font-size: 1rem;">{{ getFormatDoc('formato_29').fileName }}</h4>
+              <h4 style="margin: 0 0 0.25rem 0; font-size: 1rem;">{{ getFormatDoc('formato_29')?.fileName }}</h4>
               <p class="tecnm-text-sub" style="margin: 0; font-size: 0.85rem;">
-                Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_29').uploadedAt) }}</strong>
-                <span v-if="getFormatDoc('formato_29').updatedAt"> &bull; Última modificación: {{ formatTecNMDate(getFormatDoc('formato_29').updatedAt) }}</span>
+                Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_29')?.uploadedAt) }}</strong>
+                <span v-if="getFormatDoc('formato_29')?.updatedAt"> &bull; Última modificación: {{ formatTecNMDate(getFormatDoc('formato_29')?.updatedAt) }}</span>
               </p>
-              <div v-if="getFormatDoc('formato_29').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
-                <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_29').rejectionReason }}
+              <div v-if="getFormatDoc('formato_29')?.rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
+                <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_29')?.rejectionReason }}
               </div>
             </div>
 
@@ -404,7 +417,7 @@ onUnmounted(() => {
               </button>
               <template v-if="canEditDeadlines">
                 <button
-                  v-if="getFormatDoc('formato_29').status !== 'approved'"
+                  v-if="getFormatDoc('formato_29')?.status !== 'approved'"
                   type="button"
                   class="tecnm-btn tecnm-btn-success"
                   :disabled="mutationPending || (isActionSubmitting)"
@@ -413,7 +426,7 @@ onUnmounted(() => {
                   Validar y Aprobar
                 </button>
                 <button
-                  v-if="rejectingDocId !== getFormatDoc('formato_29').id && getFormatDoc('formato_29').status !== 'rejected'"
+                  v-if="rejectingDocId !== getFormatDoc('formato_29')?.id && getFormatDoc('formato_29')?.status !== 'rejected'"
                   type="button"
                   class="tecnm-btn tecnm-btn-warning"
                   :disabled="isActionSubmitting"
@@ -454,19 +467,19 @@ onUnmounted(() => {
           <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary);">
             2. Formato 29 — Segundo Reporte de Seguimiento
           </h3>
-          <TecnmBadge v-if="getFormatDoc('formato_29v2')" :status="getFormatDoc('formato_29v2').status" />
+          <TecnmBadge v-if="getFormatDoc('formato_29v2')" :status="getFormatDoc('formato_29v2')?.status" />
           <span v-else class="tecnm-badge tecnm-badge-secondary">No Cargado</span>
         </div>
 
         <div class="tecnm-card-body" style="padding: 1.25rem;">
           <div v-if="getFormatDoc('formato_29v2')" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
             <div>
-              <h4 style="margin: 0 0 0.25rem 0; font-size: 1rem;">{{ getFormatDoc('formato_29v2').fileName }}</h4>
+              <h4 style="margin: 0 0 0.25rem 0; font-size: 1rem;">{{ getFormatDoc('formato_29v2')?.fileName }}</h4>
               <p class="tecnm-text-sub" style="margin: 0; font-size: 0.85rem;">
-                Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_29v2').uploadedAt) }}</strong>
+                Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_29v2')?.uploadedAt) }}</strong>
               </p>
-              <div v-if="getFormatDoc('formato_29v2').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
-                <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_29v2').rejectionReason }}
+              <div v-if="getFormatDoc('formato_29v2')?.rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
+                <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_29v2')?.rejectionReason }}
               </div>
             </div>
 
@@ -487,7 +500,7 @@ onUnmounted(() => {
               </button>
               <template v-if="canEditDeadlines">
                 <button
-                  v-if="getFormatDoc('formato_29v2').status !== 'approved'"
+                  v-if="getFormatDoc('formato_29v2')?.status !== 'approved'"
                   type="button"
                   class="tecnm-btn tecnm-btn-success"
                   :disabled="mutationPending || (isActionSubmitting)"
@@ -496,7 +509,7 @@ onUnmounted(() => {
                   Validar y Aprobar
                 </button>
                 <button
-                  v-if="rejectingDocId !== getFormatDoc('formato_29v2').id && getFormatDoc('formato_29v2').status !== 'rejected'"
+                  v-if="rejectingDocId !== getFormatDoc('formato_29v2')?.id && getFormatDoc('formato_29v2')?.status !== 'rejected'"
                   type="button"
                   class="tecnm-btn tecnm-btn-warning"
                   :disabled="isActionSubmitting"
@@ -542,19 +555,19 @@ onUnmounted(() => {
           <h3 class="tecnm-card-title" style="font-size: 1.05rem; margin: 0; color: var(--tecnm-blue-primary);">
             3. Formato 30 — Evaluación de Residencia Profesional
           </h3>
-          <TecnmBadge v-if="getFormatDoc('formato_30')" :status="getFormatDoc('formato_30').status" />
+          <TecnmBadge v-if="getFormatDoc('formato_30')" :status="getFormatDoc('formato_30')?.status" />
           <span v-else class="tecnm-badge tecnm-badge-secondary">No Cargado</span>
         </div>
 
         <div class="tecnm-card-body" style="padding: 1.25rem;">
           <div v-if="getFormatDoc('formato_30')" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
             <div>
-              <h4 style="margin: 0 0 0.25rem 0; font-size: 1rem;">{{ getFormatDoc('formato_30').fileName }}</h4>
+              <h4 style="margin: 0 0 0.25rem 0; font-size: 1rem;">{{ getFormatDoc('formato_30')?.fileName }}</h4>
               <p class="tecnm-text-sub" style="margin: 0; font-size: 0.85rem;">
-                Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_30').uploadedAt) }}</strong>
+                Subido el <strong>{{ formatTecNMDate(getFormatDoc('formato_30')?.uploadedAt) }}</strong>
               </p>
-              <div v-if="getFormatDoc('formato_30').rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
-                <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_30').rejectionReason }}
+              <div v-if="getFormatDoc('formato_30')?.rejectionReason" style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger-text); color: var(--color-danger-text); font-size: 0.85rem;">
+                <strong>Observaciones registradas:</strong> {{ getFormatDoc('formato_30')?.rejectionReason }}
               </div>
             </div>
 
@@ -575,7 +588,7 @@ onUnmounted(() => {
               </button>
               <template v-if="canEditDeadlines">
                 <button
-                  v-if="getFormatDoc('formato_30').status !== 'approved'"
+                  v-if="getFormatDoc('formato_30')?.status !== 'approved'"
                   type="button"
                   class="tecnm-btn tecnm-btn-success"
                   :disabled="mutationPending || (isActionSubmitting)"
@@ -584,7 +597,7 @@ onUnmounted(() => {
                   Validar y Aprobar
                 </button>
                 <button
-                  v-if="rejectingDocId !== getFormatDoc('formato_30').id && getFormatDoc('formato_30').status !== 'rejected'"
+                  v-if="rejectingDocId !== getFormatDoc('formato_30')?.id && getFormatDoc('formato_30')?.status !== 'rejected'"
                   type="button"
                   class="tecnm-btn tecnm-btn-warning"
                   :disabled="isActionSubmitting"

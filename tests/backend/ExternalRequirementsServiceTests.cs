@@ -79,8 +79,7 @@ public class ExternalRequirementsServiceTests
         var factoryMock = new Mock<IHttpClientFactory>();
         factoryMock.Setup(f => f.CreateClient("ExternalModules")).Returns(new HttpClient(handler));
 
-        var repository = new StudentRepository(db, Mock.Of<ICurrentUserService>());
-        var service = new ExternalRequirementsService(repository, config, factoryMock.Object, Mock.Of<ILogger<ExternalRequirementsService>>());
+        var service = new ExternalRequirementsService(db, config, factoryMock.Object, Mock.Of<ILogger<ExternalRequirementsService>>());
         var result = await service.SyncStudentRequirementsAsync(student.Id);
 
         Assert.True(result.IsSuccess);

@@ -39,7 +39,7 @@ export const adminRoutes: RouteRecordRaw[] = [
   },
   {
     path: '/admin/careers',
-    name: 'Careers',
+    name: 'AdminCareers',
     component: () => import('./views/CareersView.vue'),
     meta: {
       requiresAuth: true,

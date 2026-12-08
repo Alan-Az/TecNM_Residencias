@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { UiBasePage } from '@/shared/components'
 import { computed } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import AdvisorTrackingTimeline from '@/components/evaluations/AdvisorTrackingTimeline.vue'
+import { useAuthStore } from '@/modules/auth'
+import AdvisorTrackingTimeline from '@/modules/evaluations/components/AdvisorTrackingTimeline.vue'
 
 const authStore = useAuthStore()
 

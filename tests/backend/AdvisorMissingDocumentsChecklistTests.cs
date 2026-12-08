@@ -26,20 +26,16 @@ public class AdvisorMissingDocumentsChecklistTests
     {
         var docRepo = new DocumentRepository(db);
         var projRepoMock = new Mock<IProjectRepository>();
-        var studentRepoMock = new Mock<IStudentRepository>();
         var emailQueueMock = new Mock<IEmailQueue>();
         var emailTemplateServiceMock = new Mock<IEmailTemplateService>();
 
         projRepoMock.Setup(r => r.GetByIdAsync(It.IsAny<long>()))
             .ReturnsAsync((long id) => db.Projects.Find(id));
 
-        studentRepoMock.Setup(r => r.GetByIdAsync(It.IsAny<long>()))
-            .ReturnsAsync((long id) => db.Students.Find(id));
-
         return new DocumentService(
             docRepo,
             projRepoMock.Object,
-            studentRepoMock.Object,
+            db,
             currentUserMock.Object,
             emailQueueMock.Object,
             emailTemplateServiceMock.Object

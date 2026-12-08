@@ -1,14 +1,40 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, reactive, computed, onMounted } from 'vue'
-import apiClient from '@/shared/api'
-import { useAuthStore } from '@/stores/auth'
-import { useConfirm } from '@/composables/useConfirm'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import {
+  broadcastNotification,
+  deleteNotification as deleteNotificationApi,
+  fetchAllCareers,
+  fetchNotificationsHistory,
+  fetchNotificationUserOptions,
+} from '../api/notificationsApi'
+import { useAuthStore } from '@/modules/auth'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmTableToolbar from '@/shared/components/TecnmTableToolbar.vue'
+
+interface TargetUserOption {
+  id: number
+  fullName?: string
+  email?: string
+  role?: string
+  controlNumber?: string | null
+}
+
+interface NotificationHistoryItem {
+  id: number
+  title?: string
+  description?: string
+  expiresAt?: string
+  targetRoles?: string[]
+  careerName?: string
+  residencyModality?: string
+  isActive?: boolean
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -19,19 +45,19 @@ const globalSearch = useGlobalSearch()
 // Estados reactivos
 const isLoadingHistory = ref(false)
 const isSubmitting = ref(false)
-const historyList = ref([])
+const historyList = ref<NotificationHistoryItem[]>([])
 const totalCount = ref(0)
 const totalPages = ref(1)
 const currentPage = ref(1)
 const pageSize = ref(10)
-const careers = ref([])
+const careers = ref<Array<{ id: number; name?: string; code?: string; isActive?: boolean }>>([])
 
 // Feedback institucional
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -62,9 +88,9 @@ const form = reactive({
 const sendMode = ref('broadcast')
 const userSearchQuery = ref('')
 const isSearchingUsers = ref(false)
-const userSearchResults = ref([])
-const selectedUser = ref(null)
-let searchDebounceTimer = null
+const userSearchResults = ref<TargetUserOption[]>([])
+const selectedUser = ref<TargetUserOption | null>(null)
+let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined
 
 const isDirectorOnly = computed(() => {
   return form.targetRoles.length === 1 && form.targetRoles[0] === 'director'
@@ -80,10 +106,8 @@ function onSearchUsers() {
   searchDebounceTimer = setTimeout(async () => {
     isSearchingUsers.value = true
     try {
-      const res = await apiClient.get('/v1/notifications/user-options', {
-        params: { search: q }
-      })
-      userSearchResults.value = res.data || []
+      const data = await fetchNotificationUserOptions({ search: q })
+      userSearchResults.value = data || []
     } catch (err) {
       console.error('Error buscando usuarios:', err)
     } finally {
@@ -92,7 +116,7 @@ function onSearchUsers() {
   }, 300)
 }
 
-function selectTargetUser(u) {
+function selectTargetUser(u: TargetUserOption) {
   selectedUser.value = u
   userSearchResults.value = []
   userSearchQuery.value = ''
@@ -107,8 +131,8 @@ function clearTargetUser() {
 function openGlobalSearchModal() {
   globalSearch.open({
     initialSource: 'USERS',
-    onSelect: (row) => {
-      const getVal = (r, k) => {
+    onSelect: (row: any) => {
+      const getVal = (r: Record<string, any> | null, k: string) => {
         if (!r) return null
         if (r[k] !== undefined) return r[k]
         const match = Object.keys(r).find((x) => x.toLowerCase() === k.toLowerCase())
@@ -143,7 +167,7 @@ const availableRoles = [
   { code: 'director', label: 'Dirección' }
 ]
 
-function handleRoleToggle(code) {
+function handleRoleToggle(code: string) {
   if (code === 'all') {
     form.targetRoles = ['all']
     return
@@ -164,8 +188,8 @@ function handleRoleToggle(code) {
 
 async function loadCareers() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = Array.isArray(res.data) ? res.data : (res.data?.items || [])
+    const data = await fetchAllCareers()
+    const list: Array<{ id: number; name?: string; isActive?: boolean }> = Array.isArray(data) ? data : (data?.items || [])
     careers.value = list.filter((c) => c.isActive !== false)
   } catch (err) {
     console.error('Error cargando carreras:', err)
@@ -190,9 +214,8 @@ async function loadHistory() {
       activeOnly: filters.activeOnly ? true : undefined
     }
 
-    const res = await apiClient.get('/v1/notifications/history', { params })
-    const data = res.data
-    let list = data.items || []
+    const data = await fetchNotificationsHistory(params)
+    let list: NotificationHistoryItem[] = data.items || []
     if (matchedIds) {
       list = list.filter((n) => matchedIds.has(Number(n.id)))
       historyList.value = list
@@ -203,7 +226,7 @@ async function loadHistory() {
       totalCount.value = data.totalCount || 0
       totalPages.value = data.totalPages || 1
     }
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error cargando historial de notificaciones.', 'danger')
   } finally {
     isLoadingHistory.value = false
@@ -236,15 +259,15 @@ const submitNotification = guardMutation(async () => {
       description: form.description.trim(),
       expiresAt: new Date(form.expiresAt).toISOString(),
       targetRoles: sendMode.value === 'individual' ? ['individual'] : form.targetRoles,
-      targetUserId: sendMode.value === 'individual' ? selectedUser.value.id : null,
+      targetUserId: sendMode.value === 'individual' ? selectedUser.value?.id : null,
       careerId: sendMode.value === 'individual' || isDirectorOnly.value ? null : (form.careerId ? Number(form.careerId) : null),
       residencyModality: sendMode.value === 'individual' ? null : (form.residencyModality || null)
     }
 
-    await apiClient.post('/v1/notifications', payload)
+    await broadcastNotification(payload)
     showAlert(
       sendMode.value === 'individual'
-        ? `Aviso y correo de prueba enviados exitosamente a ${selectedUser.value.fullName || selectedUser.value.email}.`
+        ? `Aviso y correo de prueba enviados exitosamente a ${selectedUser.value?.fullName || selectedUser.value?.email}.`
         : 'Aviso emitido y asignado correctamente.',
       'success'
     )
@@ -261,14 +284,14 @@ const submitNotification = guardMutation(async () => {
 
     currentPage.value = 1
     await loadHistory()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al emitir la notificación.', 'danger')
   } finally {
     isSubmitting.value = false
   }
 })
 
-const deleteNotification = guardMutation(async (item) => {
+const deleteNotification = guardMutation(async (item: NotificationHistoryItem) => {
   const ok = await confirm({
     title: 'Eliminar Aviso',
     message: `¿Está seguro de eliminar el aviso "${item.title}"? Dejará de mostrarse a los destinatarios.`,
@@ -278,15 +301,15 @@ const deleteNotification = guardMutation(async (item) => {
   if (!ok) return
 
   try {
-    await apiClient.delete(`/v1/notifications/${item.id}`)
+    await deleteNotificationApi(item.id)
     showAlert('Aviso eliminado correctamente.', 'success')
     await loadHistory()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al eliminar el aviso.', 'danger')
   }
 })
 
-function formatDate(dateStr) {
+function formatDate(dateStr?: string) {
   if (!dateStr) return '-'
   try {
     const d = new Date(dateStr)
@@ -303,12 +326,12 @@ function formatDate(dateStr) {
   }
 }
 
-function getRoleLabel(code) {
+function getRoleLabel(code: string) {
   const match = availableRoles.find((r) => r.code === code)
   return match ? match.label : code
 }
 
-function getModalityLabel(mod) {
+function getModalityLabel(mod?: string) {
   if (!mod) return ''
   const m = mod.toLowerCase()
   if (m === 'acreditacion' || m === 'innovatec' || m === 'hackatec') {

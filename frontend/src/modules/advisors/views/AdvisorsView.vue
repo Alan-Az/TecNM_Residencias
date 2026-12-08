@@ -1,20 +1,48 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useConfirm } from '@/composables/useConfirm'
-import { useAudit } from '@/composables/useAudit'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { useAuthStore } from '@/modules/auth'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import { useAudit } from '@/shared/composables/useAudit'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/shared/api'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmBadge from '@/components/common/TecnmBadge.vue'
-import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
-import AdvisorWorkloadModal from '@/components/advisors/AdvisorWorkloadModal.vue'
-import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
-import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
-import { useTableSort } from '@/composables/useTableSort'
+import {
+  activateAdvisor,
+  createAdvisor,
+  deactivateAdvisor,
+  downloadAdvisorImportTemplate,
+  exportAdvisors,
+  fetchAdvisorById,
+  fetchAdvisors,
+  fetchAllCareers,
+  importAdvisorsExcel,
+  updateAdvisor,
+} from '../api/advisorsApi'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmBadge from '@/shared/components/TecnmBadge.vue'
+import TecnmAutocomplete from '@/shared/components/TecnmAutocomplete.vue'
+import AdvisorWorkloadModal from '@/modules/advisors/components/AdvisorWorkloadModal.vue'
+import TecnmTableToolbar from '@/shared/components/TecnmTableToolbar.vue'
+import TecnmExportButton from '@/shared/components/TecnmExportButton.vue'
+import { useTableSort } from '@/shared/composables/useTableSort'
+
+interface AdvisorItem {
+  id: number
+  fullName?: string
+  name?: string
+  advisorType?: number
+  title?: string
+  departmentId?: number
+  departmentName?: string
+  phone?: string
+  isActive?: boolean
+  assignedStudentsCount?: number
+  userId?: number
+  userEmail?: string
+  email?: string
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -24,7 +52,7 @@ const { showAudit } = useAudit()
 const { open: openSearch } = useGlobalSearch()
 
 // Estado
-const advisors = ref([])
+const advisors = ref<AdvisorItem[]>([])
 const includeInactive = ref(false)
 const selectedDepartmentFilter = ref('all')
 const { sortBy, sortDir, toggleSort, getSortIcon, isSortActive } = useTableSort(
@@ -45,10 +73,10 @@ const totalCount = ref(0)
 const totalPages = ref(0)
 
 // Modal de Expediente de Carga Docente
-const selectedAdvisorForModal = ref(null)
+const selectedAdvisorForModal = ref<number | string | null>(null)
 const isWorkloadModalOpen = ref(false)
 
-function openAdvisorWorkloadModal(advId) {
+function openAdvisorWorkloadModal(advId: number | string) {
   selectedAdvisorForModal.value = advId
   isWorkloadModalOpen.value = true
 }
@@ -56,9 +84,9 @@ function openAdvisorWorkloadModal(advId) {
 // Notificaciones
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -70,23 +98,32 @@ function showAlert(msg, type = 'success') {
 // Modal Formulario
 const isModalOpen = ref(false)
 const isEditMode = ref(false)
-const editingAdvisorId = ref(null)
+const editingAdvisorId = ref<number | null>(null)
 const isSubmitting = ref(false)
 const formError = ref('')
 
-const DEPARTMENTS = ref({})
+const DEPARTMENTS = ref<Record<number, string>>({})
 
 async function loadDepartmentsCatalog() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = res.data || []
+    const list: Array<{ id: number; name?: string }> = (await fetchAllCareers()) || []
     list.forEach(c => {
-      DEPARTMENTS.value[c.id] = c.name
+      DEPARTMENTS.value[c.id] = c.name || ''
     })
   } catch {}
 }
 
-const form = ref({
+const form = ref<{
+  userId?: string
+  email?: string
+  firstName?: string
+  lastName?: string
+  fullName?: string
+  title: string
+  departmentId: number
+  advisorType: number
+  phone: string
+}>({
   userId: '',
   fullName: '',
   title: '',
@@ -95,7 +132,7 @@ const form = ref({
   phone: '',
 })
 
-const selectedUserInitial = ref(null)
+const selectedUserInitial = ref<Record<string, any> | null>(null)
 
 const canCreate = computed(() => {
   if (authStore.hasRole('vinculacion')) return false
@@ -109,9 +146,9 @@ const canCreate = computed(() => {
 
 // Modal Carga Masiva Excel
 const isImportModalOpen = ref(false)
-const importFile = ref(null)
+const importFile = ref<File | null>(null)
 const importError = ref('')
-const importResult = ref(null)
+const importResult = ref<Record<string, any> | null>(null)
 const isImporting = ref(false)
 
 function openImportModal() {
@@ -121,15 +158,16 @@ function openImportModal() {
   isImportModalOpen.value = true
 }
 
-function handleImportFileChange(e) {
-  const file = e.target.files?.[0]
+function handleImportFileChange(e: Event) {
+  const target = e.target as HTMLInputElement | null
+  const file = target?.files?.[0]
   importFile.value = file || null
   importError.value = ''
 }
 
 async function handleDownloadAdvisorTemplate() {
   try {
-    const res = await apiClient.get('/v1/advisors/import/template', { responseType: 'blob' })
+    const res = await downloadAdvisorImportTemplate()
     const url = window.URL.createObjectURL(new Blob([res.data]))
     const link = document.createElement('a')
     link.href = url
@@ -138,7 +176,7 @@ async function handleDownloadAdvisorTemplate() {
     link.click()
     link.remove()
     window.URL.revokeObjectURL(url)
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al descargar la plantilla de asesores.', 'danger')
   }
 }
@@ -157,14 +195,12 @@ const handleImportSubmit = guardMutation(async () => {
     const formData = new FormData()
     formData.append('file', importFile.value)
 
-    const res = await apiClient.post('/v1/advisors/import/excel', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
+    const data = await importAdvisorsExcel(formData)
 
-    importResult.value = res.data
-    showAlert(`Importación finalizada: ${res.data.successCount} asesor(es) registrado(s).`, 'success')
+    importResult.value = data
+    showAlert(`Importación finalizada: ${data.successCount} asesor(es) registrado(s).`, 'success')
     loadAdvisors()
-  } catch (err) {
+  } catch (err: any) {
     importError.value = err.response?.data?.message || 'Error al procesar el archivo Excel.'
   } finally {
     isImporting.value = false
@@ -177,8 +213,8 @@ const sortedAdvisors = computed(() => {
   const dir = sortDir.value === 'asc' ? 1 : -1
 
   return list.sort((a, b) => {
-    let valA = ''
-    let valB = ''
+    let valA: string | number = ''
+    let valB: string | number = ''
 
     if (field === 'FullName') {
       valA = a.fullName || a.name || ''
@@ -233,9 +269,8 @@ async function loadAdvisors({ silent = false } = {}) {
       includeInactive: includeInactive.value,
       departmentId: selectedDepartmentFilter.value !== 'all' ? Number(selectedDepartmentFilter.value) : undefined,
     }
-    const res = await apiClient.get('/v1/advisors', { params })
-    const data = res.data
-    let list = Array.isArray(data) ? data : (data.items || [])
+    const data = await fetchAdvisors(params)
+    let list: AdvisorItem[] = Array.isArray(data) ? data : (data.items || [])
     if (matchedIds) {
       list = list.filter((a) => matchedIds.has(Number(a.id)))
       advisors.value = list
@@ -246,7 +281,7 @@ async function loadAdvisors({ silent = false } = {}) {
       totalCount.value = data.totalCount || advisors.value.length
       totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
     }
-  } catch (err) {
+  } catch (err: any) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar directorio de asesores.', 'danger')
       advisors.value = []
@@ -264,7 +299,7 @@ function onSearchSubmit() {
 function handleOpenSearch() {
   openSearch({
     initialSource: 'ADVISORS',
-    onSelect: (item) => {
+    onSelect: (item: any) => {
       if (!item) return
       if (item.is_active === false || item.isActive === false) {
         includeInactive.value = true
@@ -284,7 +319,7 @@ function onInactiveToggleChange() {
 
 const handleSort = toggleSort
 
-function getSortClass(col) {
+function getSortClass(col: string) {
   if (sortBy.value !== col) return 'tecnm-sort-th'
   return sortDir.value === 'asc' ? 'tecnm-sort-th tecnm-sort-asc' : 'tecnm-sort-th tecnm-sort-desc'
 }
@@ -306,10 +341,9 @@ function openCreateModal() {
   isModalOpen.value = true
 }
 
-async function openEditModal(advisor) {
+async function openEditModal(advisor: AdvisorItem) {
   try {
-    const res = await apiClient.get(`/v1/advisors/${advisor.id}`)
-    const a = res.data
+    const a = await fetchAdvisorById(advisor.id)
     isEditMode.value = true
     editingAdvisorId.value = a.id
     selectedUserInitial.value = a.userId ? { id: a.userId, email: a.userEmail, fullName: a.fullName } : null
@@ -321,7 +355,7 @@ async function openEditModal(advisor) {
 
     form.value = {
       email: a.userEmail || a.email || '',
-        firstName: firstName,
+      firstName: firstName,
       lastName: lastName,
       title: a.title || '',
       departmentId: a.departmentId || 1,
@@ -335,7 +369,7 @@ async function openEditModal(advisor) {
   }
 }
 
-function onUserSelected(user) {
+function onUserSelected(user: any) {
   if (user && user.fullName && !form.value.fullName) {
     form.value.fullName = user.fullName
   }
@@ -344,12 +378,12 @@ function onUserSelected(user) {
 const handleSubmit = guardMutation(async () => {
   formError.value = ''
 
-  if (!form.value.firstName.trim()) {
+  if (!(form.value.firstName || '').trim()) {
     formError.value = 'Ingrese el nombre o nombres del asesor.'
     return
   }
 
-  if (!form.value.lastName.trim()) {
+  if (!(form.value.lastName || '').trim()) {
     formError.value = 'Ingrese los apellidos del asesor.'
     return
   }
@@ -362,14 +396,14 @@ const handleSubmit = guardMutation(async () => {
     }
   }
 
-  const computedFullName = `${form.value.firstName.trim()} ${form.value.lastName.trim()}`.trim()
+  const computedFullName = `${(form.value.firstName || '').trim()} ${(form.value.lastName || '').trim()}`.trim()
   isSubmitting.value = true
 
   try {
-    if (isEditMode.value) {
-      await apiClient.put(`/v1/advisors/${editingAdvisorId.value}`, {
-        firstName: form.value.firstName.trim(),
-        lastName: form.value.lastName.trim(),
+    if (isEditMode.value && editingAdvisorId.value != null) {
+      await updateAdvisor(editingAdvisorId.value, {
+        firstName: (form.value.firstName || '').trim(),
+        lastName: (form.value.lastName || '').trim(),
         fullName: computedFullName,
         title: form.value.title.trim() || undefined,
         departmentId: Number(form.value.departmentId),
@@ -378,10 +412,10 @@ const handleSubmit = guardMutation(async () => {
       })
       showAlert('Asesor actualizado exitosamente.', 'success')
     } else {
-      await apiClient.post('/v1/advisors', {
-        email: form.value.email.trim().toLowerCase(),
-        firstName: form.value.firstName.trim(),
-        lastName: form.value.lastName.trim(),
+      await createAdvisor({
+        email: (form.value.email || '').trim().toLowerCase(),
+        firstName: (form.value.firstName || '').trim(),
+        lastName: (form.value.lastName || '').trim(),
         fullName: computedFullName,
         title: form.value.title.trim() || undefined,
         departmentId: Number(form.value.departmentId),
@@ -392,7 +426,7 @@ const handleSubmit = guardMutation(async () => {
     }
     isModalOpen.value = false
     loadAdvisors()
-  } catch (err) {
+  } catch (err: any) {
     formError.value =
       err.response?.data?.message ||
       'Error al guardar el asesor. Verifique los datos ingresados.'
@@ -401,7 +435,7 @@ const handleSubmit = guardMutation(async () => {
   }
 })
 
-const handleDeactivate = guardMutation(async (advisor) => {
+const handleDeactivate = guardMutation(async (advisor: AdvisorItem) => {
   const confirmed = await confirm({
     title: 'Desactivar Asesor',
     message: `¿Está seguro de desactivar al asesor ${advisor.fullName || advisor.name}?`,
@@ -411,32 +445,34 @@ const handleDeactivate = guardMutation(async (advisor) => {
   if (!confirmed) return
 
   try {
-    await apiClient.delete(`/v1/advisors/${advisor.id}`)
+    await deactivateAdvisor(advisor.id)
     showAlert('Asesor desactivado correctamente.', 'success')
     loadAdvisors()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al desactivar asesor.', 'danger')
   }
 })
 
-const handleReactivate = guardMutation(async (advisor) => {
+const handleReactivate = guardMutation(async (advisor: AdvisorItem) => {
   try {
-    await apiClient.patch(`/v1/advisors/${advisor.id}/activate`)
+    await activateAdvisor(advisor.id)
     showAlert('Asesor reactivado correctamente.', 'success')
     loadAdvisors()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al reactivar asesor.', 'danger')
   }
 })
 
-function handleAudit(advisor) {
+function handleAudit(advisor: AdvisorItem) {
   showAudit({
     title: `Auditoría — Asesor #${advisor.id} (${advisor.fullName || advisor.name})`,
     item: advisor,
   })
 }
 
+const isExportingPdf = ref(false)
 async function handleExportPdf() {
+  isExportingPdf.value = true
   try {
     const params = {
       sortBy: sortBy.value,
@@ -444,10 +480,7 @@ async function handleExportPdf() {
       includeInactive: includeInactive.value,
       departmentId: selectedDepartmentFilter.value !== 'all' ? Number(selectedDepartmentFilter.value) : undefined,
     }
-    const res = await apiClient.get('/v1/advisors/export', {
-      params,
-      responseType: 'blob',
-    })
+    const res = await exportAdvisors(params)
     const blob = new Blob([res.data], { type: 'application/pdf' })
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -459,6 +492,8 @@ async function handleExportPdf() {
     window.URL.revokeObjectURL(url)
   } catch {
     showAlert('Error al exportar el PDF de asesores.', 'danger')
+  } finally {
+    isExportingPdf.value = false
   }
 }
 
@@ -668,7 +703,7 @@ onMounted(() => {
                   </span>
                 </td>
                 <td>{{ a.title || '—' }}</td>
-                <td>{{ a.departmentName || DEPARTMENTS[a.departmentId] || 'General' }}</td>
+                <td>{{ a.departmentName || (a.departmentId ? DEPARTMENTS[a.departmentId] : '') || 'General' }}</td>
                 <td>
                   <span
                     class="tecnm-badge"
@@ -1056,7 +1091,7 @@ onMounted(() => {
   <!-- Modal de Detalle de Carga y Residentes por Asesor -->
   <AdvisorWorkloadModal
     v-model="isWorkloadModalOpen"
-    :advisor-id="selectedAdvisorForModal"
+    :advisor-id="selectedAdvisorForModal ?? undefined"
     @updated="loadAdvisors({ silent: true })"
   />
 </template>

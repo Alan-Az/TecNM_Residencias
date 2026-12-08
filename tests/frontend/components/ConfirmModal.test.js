@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ConfirmModal from '@/components/common/ConfirmModal.vue'
-import { useConfirm } from '@/composables/useConfirm'
+import ConfirmModal from '@/shared/components/ConfirmModal.vue'
+import { useConfirm } from '@/shared/composables/useConfirm'
 
 describe('ConfirmModal.vue', () => {
   let wrapper

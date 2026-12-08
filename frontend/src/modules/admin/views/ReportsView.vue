@@ -1,16 +1,37 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useConfirm } from '@/composables/useConfirm'
+import { useAuthStore } from '@/modules/auth'
+import { useConfirm } from '@/shared/composables/useConfirm'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
-import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
-import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
-import { useTableSort } from '@/composables/useTableSort'
-import apiClient from '@/shared/api'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmAdvisorFilter from '@/shared/components/TecnmAdvisorFilter.vue'
+import TecnmTableToolbar from '@/shared/components/TecnmTableToolbar.vue'
+import TecnmExportButton from '@/shared/components/TecnmExportButton.vue'
+import { useTableSort } from '@/shared/composables/useTableSort'
+import {
+  exportReleasableReports,
+  fetchAdminDashboard,
+  fetchAdvisorOptions,
+  fetchAllCareers,
+  fetchReleasableReports,
+  generateReleaseLetter,
+} from '../api/adminApi'
+
+interface ReleasableProject {
+  id: number
+  projectId: number
+  title?: string
+  studentName?: string
+  studentControlNumber?: string
+  careerName?: string
+  advisorName?: string
+  finalScore?: number | null
+  releaseLetterUrl?: string | null
+  isReleased?: boolean
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -26,7 +47,7 @@ const metrics = ref({
 })
 
 // Lista de Proyectos Elegibles
-const projects = ref([])
+const projects = ref<ReleasableProject[]>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
 const alertMessage = ref('')
@@ -45,13 +66,12 @@ const { sortBy, sortDir, toggleSort, getSortIcon, isSortActive } = useTableSort(
 
 const selectedCareerFilter = ref('all')
 const selectedAdvisorFilter = ref('all')
-const careersList = ref([])
-const advisorsList = ref([])
+const careersList = ref<Array<{ id: number; name: string }>>([])
+const advisorsList = ref<Array<{ id: number; fullName: string }>>([])
 
 async function loadCareersCatalog() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    careersList.value = res.data || []
+    careersList.value = (await fetchAllCareers()) || []
   } catch {
     careersList.value = []
   }
@@ -59,8 +79,7 @@ async function loadCareersCatalog() {
 
 async function loadAdvisorsCatalog() {
   try {
-    const res = await apiClient.get('/v1/advisors/options')
-    advisorsList.value = res.data || []
+    advisorsList.value = (await fetchAdvisorOptions()) || []
   } catch {
     advisorsList.value = []
   }
@@ -78,7 +97,7 @@ const pageSize = ref(10)
 const totalCount = ref(0)
 const totalPages = ref(0)
 
-function showAlert(message, type = 'info') {
+function showAlert(message: string, type = 'info') {
   alertMessage.value = message
   alertType.value = type
   setTimeout(() => {
@@ -90,13 +109,13 @@ function showAlert(message, type = 'info') {
 
 async function loadMetrics() {
   try {
-    const res = await apiClient.get('/v1/admin/dashboard')
-    if (res.data) {
+    const data = await fetchAdminDashboard()
+    if (data) {
       metrics.value = {
-        totalStudents: res.data.totalStudents || 0,
-        approvedProjects: res.data.approvedProjects || 0,
-        completedResidencies: res.data.completedResidencies || 0,
-        activeAdvisors: res.data.activeAdvisors || 0,
+        totalStudents: data.totalStudents || 0,
+        approvedProjects: data.approvedProjects || 0,
+        completedResidencies: data.completedResidencies || 0,
+        activeAdvisors: data.activeAdvisors || 0,
       }
     }
   } catch (err) {
@@ -124,9 +143,8 @@ async function loadReleasableProjects() {
       careerId: selectedCareerFilter.value !== 'all' ? Number(selectedCareerFilter.value) : undefined,
       advisorId: selectedAdvisorFilter.value !== 'all' ? Number(selectedAdvisorFilter.value) : undefined,
     }
-    const res = await apiClient.get('/v1/admin/reports/releasable', { params })
-    const data = res.data || {}
-    let list = data.items || []
+    const data = (await fetchReleasableReports(params)) || {}
+    let list: ReleasableProject[] = data.items || []
     if (matchedIds) {
       list = list.filter((p) => matchedIds.has(Number(p.id)))
       projects.value = list
@@ -137,7 +155,7 @@ async function loadReleasableProjects() {
       totalCount.value = data.totalCount || 0
       totalPages.value = data.totalPages || 0
     }
-  } catch (err) {
+  } catch (err: any) {
     errorMessage.value =
       err.response?.data?.message || 'Error al obtener la lista de proyectos elegibles para liberación.'
     projects.value = []
@@ -148,7 +166,7 @@ async function loadReleasableProjects() {
   }
 }
 
-function changePage(page) {
+function changePage(page: number) {
   pageNumber.value = page
   loadReleasableProjects()
 }
@@ -163,10 +181,7 @@ async function handleExportPdf() {
       careerId: selectedCareerFilter.value !== 'all' ? Number(selectedCareerFilter.value) : undefined,
       advisorId: selectedAdvisorFilter.value !== 'all' ? Number(selectedAdvisorFilter.value) : undefined,
     }
-    const res = await apiClient.get('/v1/admin/reports/releasable/export', {
-      params,
-      responseType: 'blob',
-    })
+    const res = await exportReleasableReports(params)
     const blob = new Blob([res.data], { type: 'application/pdf' })
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -175,14 +190,14 @@ async function handleExportPdf() {
     link.click()
     window.URL.revokeObjectURL(url)
     showAlert('Reporte de proyectos liberables exportado en PDF correctamente.', 'success')
-  } catch (err) {
+  } catch {
     showAlert('Error al exportar el reporte de proyectos liberables en PDF.', 'danger')
   } finally {
     isExportingPdf.value = false
   }
 }
 
-const handleIssueReleaseLetter = guardMutation(async (p) => {
+const handleIssueReleaseLetter = guardMutation(async (p: ReleasableProject) => {
   const confirmed = await confirm({
     title: 'Emitir Carta de Liberación',
     message: `¿Desea emitir oficialmente la Carta de Liberación (Libranza) para el estudiante ${p.studentName} (${p.title})?`,
@@ -192,12 +207,12 @@ const handleIssueReleaseLetter = guardMutation(async (p) => {
   if (!confirmed) return
 
   try {
-    const res = await apiClient.post(`/v1/admin/reports/release-letter/${p.projectId}`)
-    const docName = res.data?.documentName || 'Carta de Liberación'
+    const data = await generateReleaseLetter(p.projectId)
+    const docName = data?.documentName || 'Carta de Liberación'
     showAlert(`Carta de Liberación (Libranza) emitida correctamente: ${docName}`, 'success')
     await loadMetrics()
     await loadReleasableProjects()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'No se pudo emitir la carta de liberación.'
     showAlert(msg, 'danger')
   }

@@ -1,26 +1,44 @@
 #!/usr/bin/env bash
 # Shared lifecycle for fresh deployment and in-place update.
 
+if [[ -f "$SCRIPT_DIR/scripts/lib/deps.sh" ]]; then
+    source "$SCRIPT_DIR/scripts/lib/deps.sh"
+fi
+
 server_compose() {
     docker compose -f "$SCRIPT_DIR/docker-compose.yml" "$@"
 }
 
 server_preflight() {
     local tool
-    for tool in docker python3 curl; do
-        command -v "$tool" >/dev/null 2>&1 || {
-            printf 'Falta la herramienta requerida: %s.\n' "$tool" >&2
-            return 1
-        }
-    done
+    if declare -F ensure_dependency >/dev/null; then
+        for tool in docker python3 curl; do
+            ensure_dependency "$tool" "$tool" || return 1
+        done
+        ensure_docker_compose true || return 1
+        ensure_jwt_secret "$SCRIPT_DIR/.env" || return 1
+    else
+        for tool in docker python3 curl; do
+            command -v "$tool" >/dev/null 2>&1 || {
+                printf 'Falta la herramienta requerida: %s.\n' "$tool" >&2
+                return 1
+            }
+        done
+    fi
 
     docker info --format '{{.ServerVersion}}' >/dev/null || return 1
     server_compose config --quiet || return 1
 
     SERVER_CERT="$SCRIPT_DIR/docker/nginx/certs/residencias.crt"
+    local server_key="$SCRIPT_DIR/docker/nginx/certs/residencias.key"
+    if [[ ! -e "$SERVER_CERT" && ! -e "$server_key" && -f "$SCRIPT_DIR/scripts/generate-tls-certs.sh" ]]; then
+        if declare -F ensure_dependency >/dev/null; then
+            ensure_dependency openssl OpenSSL || return 1
+        fi
+        MSYS2_ARG_CONV_EXCL='/C=' bash "$SCRIPT_DIR/scripts/generate-tls-certs.sh" || return 1
+    fi
     if [[ ! -f "$SERVER_CERT" || ! -r "$SERVER_CERT" || ! -s "$SERVER_CERT" ||
-          ! -f "$SCRIPT_DIR/docker/nginx/certs/residencias.key" ||
-          ! -s "$SCRIPT_DIR/docker/nginx/certs/residencias.key" ]]; then
+          ! -f "$server_key" || ! -s "$server_key" ]]; then
         printf 'Faltan el certificado o la clave TLS. Prepara ambos antes de iniciar.\n' >&2
         return 1
     fi

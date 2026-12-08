@@ -1,20 +1,52 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
-import { useConfirm } from '@/composables/useConfirm'
-import { useAudit } from '@/composables/useAudit'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { useAuthStore } from '@/modules/auth'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import { useAudit } from '@/shared/composables/useAudit'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient, { getUploadErrorMessage } from '@/shared/api'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmBadge from '@/components/common/TecnmBadge.vue'
-import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
-import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
-import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
-import { useTableSort } from '@/composables/useTableSort'
+import { getUploadErrorMessage } from '@/shared/api'
+import {
+  activateStudent,
+  blockStudent,
+  createStudent,
+  deactivateStudent,
+  downloadStudentImportTemplate,
+  exportStudents,
+  fetchAdvisorOptions,
+  fetchAllCareers,
+  fetchStudentById,
+  fetchStudents,
+  importStudentsExcel,
+  massSendPresentationLetters,
+  sendPresentationLetter,
+  unblockStudent,
+  updateStudent,
+} from '../api/studentsApi'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmBadge from '@/shared/components/TecnmBadge.vue'
+import TecnmAdvisorFilter from '@/shared/components/TecnmAdvisorFilter.vue'
+import TecnmTableToolbar from '@/shared/components/TecnmTableToolbar.vue'
+import TecnmExportButton from '@/shared/components/TecnmExportButton.vue'
+import { useTableSort } from '@/shared/composables/useTableSort'
+
+interface StudentItem {
+  id: number
+  controlNumber?: string
+  firstName?: string
+  lastName?: string
+  lastName2?: string
+  fullName?: string
+  email?: string
+  careerId?: number
+  academicPeriodId?: number
+  gpa?: number | string
+  isActive?: boolean
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -26,7 +58,7 @@ const { showAudit } = useAudit()
 const { open: openSearch } = useGlobalSearch()
 
 // Estado
-const students = ref([])
+const students = ref<StudentItem[]>([])
 const includeInactive = ref(false)
 const excludeEvaluated = ref(true)
 const { sortBy, sortDir, toggleSort, getSortIcon, isSortActive } = useTableSort(
@@ -49,9 +81,9 @@ const totalPages = ref(0)
 // Notificaciones
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -77,11 +109,26 @@ const GENDER_OPTIONS = [
 // Modal Formulario
 const isModalOpen = ref(false)
 const isEditMode = ref(false)
-const editingStudentId = ref(null)
+const editingStudentId = ref<number | null>(null)
 const isSubmitting = ref(false)
 const formError = ref('')
 
-const form = ref({
+const form = ref<{
+  controlNumber: string
+  firstName: string
+  lastName: string
+  lastName2: string
+  email: string
+  careerId: number
+  academicPeriodId: number
+  gpa: string | number
+  hasComplementaryActivities: boolean
+  hasSocialService: boolean
+  hasSpecialRequirements: boolean
+  hasRequiredSemester: boolean
+  curp?: string
+  gender?: string
+}>({
   controlNumber: '',
   firstName: '',
   lastName: '',
@@ -113,10 +160,10 @@ const canImport = computed(() => {
 
 // Modal Importar Excel Estudiantes
 const isImportModalOpen = ref(false)
-const importFile = ref(null)
+const importFile = ref<File | null>(null)
 const isImporting = ref(false)
 const importError = ref('')
-const importResult = ref(null)
+const importResult = ref<Record<string, any> | null>(null)
 
 function openImportModal() {
   importFile.value = null
@@ -126,14 +173,15 @@ function openImportModal() {
   isImportModalOpen.value = true
 }
 
-function handleFileChange(event) {
-  const files = event.target.files
+function handleFileChange(event: Event) {
+  const target = event.target as HTMLInputElement | null
+  const files = target?.files
   if (files && files.length > 0) {
     const file = files[0]
     if (file.size > 5 * 1024 * 1024) {
       importError.value = 'No se pudo seleccionar: el archivo supera el límite permitido de 5MB.'
       importFile.value = null
-      event.target.value = ''
+      if (target) target.value = ''
       return
     }
     importFile.value = file
@@ -157,28 +205,26 @@ const handleImportSubmit = guardMutation(async () => {
   formData.append('file', importFile.value)
 
   try {
-    const res = await apiClient.post('/v1/students/import-excel', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
-    importResult.value = res.data
-    const created = res.data.createdCount ?? 0
-    const updated = res.data.updatedCount ?? 0
+    const data = await importStudentsExcel(formData)
+    importResult.value = data
+    const created = data.createdCount ?? 0
+    const updated = data.updatedCount ?? 0
     if (updated > 0 && created > 0) {
       showAlert(`Importación finalizada: ${created} nuevos registrados y ${updated} actualizados.`, 'success')
     } else if (updated > 0) {
       showAlert(`Importación finalizada: ${updated} estudiantes actualizados exitosamente.`, 'success')
     } else {
-      showAlert(`Importación finalizada. ${created || res.data.successCount} estudiantes registrados.`, 'success')
+      showAlert(`Importación finalizada. ${created || data.successCount} estudiantes registrados.`, 'success')
     }
     loadStudents()
   } catch (err) {
-    importError.value = getUploadErrorMessage(err, 'importar los alumnos')
+    importError.value = getUploadErrorMessage(err as Parameters<typeof getUploadErrorMessage>[0], 'importar los alumnos')
   } finally {
     isImporting.value = false
   }
 })
 
-const defaultCareersMap = {
+const defaultCareersMap: Record<number, string> = {
   1: 'Ing. Informática',
   2: 'Ing. Industrial',
   3: 'Ing. Mecatrónica',
@@ -188,7 +234,7 @@ const defaultCareersMap = {
   7: 'Ing. Mecánica',
 }
 
-const CAREERS = ref({ ...defaultCareersMap })
+const CAREERS = ref<Record<number, string>>({ ...defaultCareersMap })
 
 const selectedCareerFilter = ref(
   authStore.isCareerHead && authStore.userCareerId
@@ -198,7 +244,7 @@ const selectedCareerFilter = ref(
 
 const stageFilter = ref('all')
 const selectedAdvisorFilter = ref('all')
-const advisorsList = ref([])
+const advisorsList = ref<Array<Record<string, any>>>([])
 
 function onStageFilterChange() {
   pageNumber.value = 1
@@ -212,8 +258,7 @@ function onAdvisorFilterChange() {
 
 async function loadAdvisorsCatalog() {
   try {
-    const res = await apiClient.get('/v1/advisors/options')
-    advisorsList.value = res.data || []
+    advisorsList.value = (await fetchAdvisorOptions()) || []
   } catch {
     advisorsList.value = []
   }
@@ -229,10 +274,10 @@ const MONTH_NAMES_ES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
 
-function formatTecNMDate(iso) {
+function formatTecNMDate(iso?: string | null) {
   if (!iso) return '—'
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return '—'
   const day = String(d.getDate()).padStart(2, '0')
   const month = MONTH_NAMES_ES[d.getMonth()]
   const year = d.getFullYear()
@@ -263,9 +308,8 @@ async function loadStudents({ silent = false } = {}) {
         : (selectedAdvisorFilter.value !== 'all' ? Number(selectedAdvisorFilter.value) : undefined),
       residencyStage: stageFilter.value !== 'all' ? stageFilter.value : undefined,
     }
-    const res = await apiClient.get('/v1/students', { params })
-    const data = res.data
-    let list = Array.isArray(data) ? data : (data.items || [])
+    const data = await fetchStudents(params)
+    let list: StudentItem[] = Array.isArray(data) ? data : (data.items || [])
     if (matchedIds) {
       list = list.filter((s) => matchedIds.has(Number(s.id)))
       students.value = list
@@ -276,7 +320,7 @@ async function loadStudents({ silent = false } = {}) {
       totalCount.value = data.totalCount || students.value.length
       totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
     }
-  } catch (err) {
+  } catch (err: any) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar estudiantes.', 'danger')
       students.value = []
@@ -291,7 +335,7 @@ function onExcludeEvaluatedChange() {
   loadStudents()
 }
 
-function getResidencyStageBadgeClass(stage) {
+function getResidencyStageBadgeClass(stage?: string) {
   switch (stage) {
     case 'En Residencia':
     case 'Concluido / Evaluado':
@@ -320,7 +364,7 @@ function onSearchSubmit() {
 function handleOpenSearch() {
   openSearch({
     initialSource: 'STUDENTS',
-    onSelect: (item) => {
+    onSelect: (item: any) => {
       if (!item) return
       if (item.is_active === false || item.isActive === false) {
         includeInactive.value = true
@@ -349,7 +393,7 @@ function onCareerFilterChange() {
 
 const handleSort = toggleSort
 
-function getSortClass(col) {
+function getSortClass(col: string) {
   if (sortBy.value !== col) return 'tecnm-sort-th'
   return sortDir.value === 'asc' ? 'tecnm-sort-th tecnm-sort-asc' : 'tecnm-sort-th tecnm-sort-desc'
 }
@@ -369,16 +413,15 @@ function openCreateModal() {
     hasComplementaryActivities: false,
     hasSocialService: false,
     hasSpecialRequirements: false,
-  hasRequiredSemester: false,
+    hasRequiredSemester: false,
   }
   formError.value = ''
   isModalOpen.value = true
 }
 
-async function openEditModal(student) {
+async function openEditModal(student: StudentItem) {
   try {
-    const res = await apiClient.get(`/v1/students/${student.id}`)
-    const s = res.data
+    const s = await fetchStudentById(student.id)
     isEditMode.value = true
     editingStudentId.value = s.id
 
@@ -403,7 +446,7 @@ async function openEditModal(student) {
   }
 }
 
-function validateEmailDomain(email) {
+function validateEmailDomain(email: string) {
   const allowed = ['@monclova.tecnm.mx', '@tecnm.mx', '@cenidet.tecnm.mx']
   const lower = email.toLowerCase().trim()
   return allowed.some((d) => lower.endsWith(d))
@@ -432,8 +475,8 @@ const handleSubmit = guardMutation(async () => {
   isSubmitting.value = true
 
   try {
-    if (isEditMode.value) {
-      await apiClient.put(`/v1/students/${editingStudentId.value}`, {
+    if (isEditMode.value && editingStudentId.value != null) {
+      await updateStudent(editingStudentId.value, {
         firstName: form.value.firstName.trim().replace(/\s+/g, ' '),
         lastName: form.value.lastName.trim().replace(/\s+/g, ' '),
         lastName2: form.value.lastName2 ? form.value.lastName2.trim().replace(/\s+/g, ' ') : undefined,
@@ -447,7 +490,7 @@ const handleSubmit = guardMutation(async () => {
       })
       showAlert('Estudiante actualizado exitosamente.', 'success')
     } else {
-      await apiClient.post('/v1/students', {
+      await createStudent({
         controlNumber: form.value.controlNumber.replace(/\s+/g, '').toUpperCase(),
         firstName: form.value.firstName.trim().replace(/\s+/g, ' '),
         lastName: form.value.lastName.trim().replace(/\s+/g, ' '),
@@ -467,7 +510,7 @@ const handleSubmit = guardMutation(async () => {
     }
     isModalOpen.value = false
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     formError.value =
       err.response?.data?.message ||
       'Error al procesar la solicitud. Verifique los datos ingresados.'
@@ -476,7 +519,7 @@ const handleSubmit = guardMutation(async () => {
   }
 })
 
-const handleDeactivate = guardMutation(async (student) => {
+const handleDeactivate = guardMutation(async (student: StudentItem) => {
   const confirmed = await confirm({
     title: 'Desactivar Estudiante',
     message: `¿Está seguro de desactivar al estudiante ${student.fullName || student.firstName}? El expediente pasará a estado inactivo.`,
@@ -486,61 +529,63 @@ const handleDeactivate = guardMutation(async (student) => {
   if (!confirmed) return
 
   try {
-    await apiClient.delete(`/v1/students/${student.id}`)
+    await deactivateStudent(student.id)
     showAlert('Estudiante desactivado correctamente.', 'success')
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al desactivar estudiante.', 'danger')
   }
 })
 
-const handleReactivate = guardMutation(async (student) => {
+const handleReactivate = guardMutation(async (student: StudentItem) => {
   try {
-    await apiClient.patch(`/v1/students/${student.id}/activate`)
+    await activateStudent(student.id)
     showAlert('Estudiante reactivado correctamente.', 'success')
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al reactivar estudiante.', 'danger')
   }
 })
 
-const handleBlockStudent = guardMutation(async (student) => {
+const handleBlockStudent = guardMutation(async (student: StudentItem) => {
   const reason = prompt('Ingrese la razón del bloqueo (obligatorio):')
   if (!reason || !reason.trim()) {
     showAlert('La razón del bloqueo es obligatoria.', 'danger')
     return
   }
   try {
-    await apiClient.patch(`/v1/students/${student.id}/block`, { reason: reason.trim() })
+    await blockStudent(student.id, reason.trim())
     showAlert('Estudiante bloqueado correctamente.', 'success')
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al bloquear estudiante.', 'danger')
   }
 })
 
-const handleUnblockStudent = guardMutation(async (student) => {
+const handleUnblockStudent = guardMutation(async (student: StudentItem) => {
   try {
-    await apiClient.patch(`/v1/students/${student.id}/unblock`)
+    await unblockStudent(student.id)
     showAlert('Estudiante desbloqueado correctamente.', 'success')
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al desbloquear estudiante.', 'danger')
   }
 })
 
-function handleAudit(student) {
+function handleAudit(student: StudentItem) {
   showAudit({
     title: `Auditoría — Estudiante ${student.controlNumber}`,
     item: student,
   })
 }
 
-function viewProfile(student) {
+function viewProfile(student: StudentItem) {
   router.push(`/students/profile?id=${student.id}`)
 }
 
+const isExportingPdf = ref(false)
 async function handleExportPdf() {
+  isExportingPdf.value = true
   try {
     const isAdvisedOnly = selectedCareerFilter.value === 'my_advised'
     const params = {
@@ -555,10 +600,7 @@ async function handleExportPdf() {
         : (selectedAdvisorFilter.value !== 'all' ? Number(selectedAdvisorFilter.value) : undefined),
       residencyStage: stageFilter.value !== 'all' ? stageFilter.value : undefined,
     }
-    const res = await apiClient.get('/v1/students/export', {
-      params,
-      responseType: 'blob',
-    })
+    const res = await exportStudents(params)
     const blob = new Blob([res.data], { type: 'application/pdf' })
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -570,11 +612,13 @@ async function handleExportPdf() {
     window.URL.revokeObjectURL(url)
   } catch {
     showAlert('Error al exportar el reporte PDF.', 'danger')
+  } finally {
+    isExportingPdf.value = false
   }
 }
 
 const isSendingMassLetters = ref(false)
-const isSendingIndividualLetterId = ref(null)
+const isSendingIndividualLetterId = ref<number | null>(null)
 
 const handleMassSendPresentationLetters = guardMutation(async () => {
   const confirmed = await confirm({
@@ -587,18 +631,18 @@ const handleMassSendPresentationLetters = guardMutation(async () => {
 
   isSendingMassLetters.value = true
   try {
-    const res = await apiClient.post('/v1/students/presentation-letters/mass-send')
-    const count = res.data.sentCount || 0
-    showAlert(res.data.message || `Se encoló el envío para ${count} carta(s) de presentación.`, 'success')
+    const data = await massSendPresentationLetters()
+    const count = data.sentCount || 0
+    showAlert(data.message || `Se encoló el envío para ${count} carta(s) de presentación.`, 'success')
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al procesar el envío de cartas.', 'danger')
   } finally {
     isSendingMassLetters.value = false
   }
 })
 
-const handleSendIndividualPresentationLetter = guardMutation(async (student) => {
+const handleSendIndividualPresentationLetter = guardMutation(async (student: StudentItem) => {
   const confirmed = await confirm({
     title: 'Enviar Carta de Presentación',
     message: `¿Desea enviar la Carta de Presentación en PDF al correo (${student.email}) del alumno ${student.fullName || student.firstName}?`,
@@ -609,10 +653,10 @@ const handleSendIndividualPresentationLetter = guardMutation(async (student) => 
 
   isSendingIndividualLetterId.value = student.id
   try {
-    await apiClient.post(`/v1/students/${student.id}/presentation-letter/send`)
+    await sendPresentationLetter(student.id)
     showAlert(`Carta de presentación encolada para ${student.email} exitosamente.`, 'success')
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al enviar la carta de presentación.', 'danger')
   } finally {
     isSendingIndividualLetterId.value = null
@@ -621,7 +665,7 @@ const handleSendIndividualPresentationLetter = guardMutation(async (student) => 
 
 async function handleDownloadStudentTemplate() {
   try {
-    const res = await apiClient.get('/v1/students/import/template', { responseType: 'blob' })
+    const res = await downloadStudentImportTemplate()
     const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -636,11 +680,11 @@ async function handleDownloadStudentTemplate() {
   }
 }
 
-const careersOptions = ref([])
+const careersOptions = ref<Array<{ id: number; name?: string }>>([])
 
 const filteredCareers = computed(() => {
   if (authStore.isCoordinator && authStore.userCareerIds.length > 0) {
-    const res = {}
+    const res: Record<number, string> = {}
     authStore.userCareerIds.forEach(id => {
       if (CAREERS.value[id]) res[id] = CAREERS.value[id]
     })
@@ -651,13 +695,12 @@ const filteredCareers = computed(() => {
 
 async function loadCareersOptions() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = res.data || []
+    const list: Array<{ id: number; name?: string }> = (await fetchAllCareers()) || []
     if (list.length > 0) {
       careersOptions.value = list
-      const map = {}
+      const map: Record<number, string> = {}
       list.forEach(c => {
-        map[c.id] = c.name
+        map[c.id] = c.name || ''
       })
       CAREERS.value = map
     }
@@ -930,7 +973,7 @@ onMounted(() => {
                 <td><strong>{{ s.controlNumber }}</strong></td>
                 <td>{{ s.fullName || `${s.firstName} ${s.lastName} ${s.lastName2 || ''}`.trim() }}</td>
                 <td>
-                  {{ CAREERS[s.careerId] || s.career || 'No especificada' }}
+                  {{ (s.careerId ? CAREERS[s.careerId] : '') || s.career || 'No especificada' }}
                   <span
                     v-if="authStore.isCareerHead && authStore.userCareerId && s.careerId && Number(s.careerId) !== Number(authStore.userCareerId)"
                     class="tecnm-badge tecnm-badge-info"

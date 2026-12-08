@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
-import TecnmBadge from '@/components/common/TecnmBadge.vue'
+import TecnmBadge from '@/shared/components/TecnmBadge.vue'
 
 describe('TecnmBadge.vue', () => {
   it('renders default slot text when provided', () => {

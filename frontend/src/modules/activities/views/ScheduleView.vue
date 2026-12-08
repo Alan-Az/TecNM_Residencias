@@ -1,11 +1,35 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
-import apiClient from '@/shared/api'
+import { useAuthStore } from '@/modules/auth'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
+import {
+  createProjectActivity,
+  fetchCurrentStudentProject,
+  fetchProjectActivities,
+  fetchProjectById,
+  fetchProjectsByEndpoint,
+  saveActivityProgress,
+  updateProjectActivity,
+} from '../api/activitiesApi'
+
+interface ActivityProgress {
+  weekNumber: number
+  status: string
+}
+
+interface ActivityItem {
+  id: number
+  activityNumber?: number
+  title?: string
+  startWeek?: number
+  estimatedWeeks?: number
+  estimatedDays?: number
+  progresses?: ActivityProgress[]
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -20,8 +44,8 @@ const isAdvisor = computed(() =>
   authStore.hasRole('advisor') && !authStore.hasRole('admin', 'departmenthead')
 )
 
-const currentProject = ref(null)
-const activities = ref([])
+const currentProject = ref<Record<string, any> | null>(null)
+const activities = ref<ActivityItem[]>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
 const alertMessage = ref('')
@@ -115,7 +139,7 @@ const canAddActivity = computed(() => {
 
 // Modal de agregar / editar actividad
 const isModalOpen = ref(false)
-const editingActivityId = ref(null)
+const editingActivityId = ref<number | null>(null)
 const activityTitle = ref('')
 const startWeek = ref(1)
 const durationType = ref('weeks') // 'weeks' | 'days'
@@ -144,7 +168,7 @@ const rangeSummaryText = computed(() => {
   return `Semana ${start} a Semana ${end} (${effectiveWeeks.value} sem. / ~${effectiveDays.value} días)`
 })
 
-function showAlert(message, type = 'info') {
+function showAlert(message: string, type = 'info') {
   alertMessage.value = message
   alertType.value = type
   setTimeout(() => {
@@ -165,11 +189,11 @@ const selectedProjectText = computed(() => {
   return `${title}${studentInfo}`
 })
 
-const staffProjects = ref([])
+const staffProjects = ref<Array<Record<string, any>>>([])
 const staffSearchQuery = ref('')
 const isStudentListLoading = ref(false)
 
-function getBadgeClassForProject(p) {
+function getBadgeClassForProject(p: Record<string, any> | null) {
   if (!p) return 'tecnm-badge-neutral'
   const st = String(p.status || '').toLowerCase()
   if (st === 'completed') return 'tecnm-badge-approved'
@@ -180,7 +204,7 @@ function getBadgeClassForProject(p) {
   return 'tecnm-badge-neutral'
 }
 
-function getStatusLabelForProject(p) {
+function getStatusLabelForProject(p: Record<string, any> | null) {
   if (!p) return isStudent.value ? 'Sin anteproyecto' : 'No seleccionado'
   const st = String(p.status || '').toLowerCase()
   if (st === 'completed') return 'Concluido / Acreditado'
@@ -220,9 +244,9 @@ async function returnToStudentList() {
 async function initSchedule() {
   if (route.query.projectId) {
     try {
-      const res = await apiClient.get(`/v1/projects/${route.query.projectId}`)
-      if (res.data?.id) {
-        await selectProject(res.data)
+      const data = await fetchProjectById(String(route.query.projectId))
+      if (data?.id) {
+        await selectProject(data)
         return
       }
     } catch (err) {
@@ -241,15 +265,15 @@ async function resolveStudentProject() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const res = await apiClient.get('/v1/projects/me/current')
-    if (res.data && res.data.id) {
-      currentProject.value = res.data
-      await loadSchedule(res.data.id)
+    const data = await fetchCurrentStudentProject()
+    if (data && data.id) {
+      currentProject.value = data
+      await loadSchedule(data.id)
     } else {
       currentProject.value = null
       activities.value = []
     }
-  } catch (err) {
+  } catch (err: any) {
     currentProject.value = null
     activities.value = []
     if (err.response?.status === 404) {
@@ -275,9 +299,8 @@ async function loadInitialProjectForStaff() {
     const endpoint = isAdvisor.value
       ? '/v1/projects/advisor/me?pageSize=100'
       : '/v1/projects?pageSize=100'
-    const res = await apiClient.get(endpoint)
-    const rawData = res.data
-    let list = Array.isArray(rawData)
+    const rawData = await fetchProjectsByEndpoint(endpoint)
+    let list: Array<Record<string, any>> = Array.isArray(rawData)
       ? rawData
       : (rawData && Array.isArray(rawData.items) ? rawData.items : [])
     list = list.filter((p) => (p.status || '').toLowerCase() !== 'draft')
@@ -292,7 +315,7 @@ async function loadInitialProjectForStaff() {
 
     currentProject.value = null
     activities.value = []
-  } catch (err) {
+  } catch (err: any) {
     if (err.response?.status === 404 || !err.response) {
       isEmptyState.value = true
     } else {
@@ -307,7 +330,7 @@ async function loadInitialProjectForStaff() {
   }
 }
 
-async function selectProject(project) {
+async function selectProject(project: Record<string, any>) {
   if (!project || !project.id) return
   currentProject.value = project
   errorMessage.value = ''
@@ -316,22 +339,22 @@ async function selectProject(project) {
   // Enriquecer datos de estudiante si faltan
   if (!project.studentName && !project.student_name) {
     try {
-      const res = await apiClient.get(`/v1/projects/${project.id}`)
-      if (res.data) {
-        currentProject.value = { ...project, ...res.data }
+      const data = await fetchProjectById(project.id)
+      if (data) {
+        currentProject.value = { ...project, ...data }
       }
     } catch {}
   }
 }
 
-async function loadSchedule(projectId) {
+async function loadSchedule(projectId: number | string) {
   if (!projectId) return
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const res = await apiClient.get(`/v1/projects/${projectId}/activities`)
-    activities.value = Array.isArray(res.data) ? res.data : []
-  } catch (err) {
+    const data = await fetchProjectActivities(projectId)
+    activities.value = Array.isArray(data) ? data : []
+  } catch {
     errorMessage.value = 'Error al cargar el cronograma de actividades desde la base de datos.'
     activities.value = []
   } finally {
@@ -342,7 +365,7 @@ async function loadSchedule(projectId) {
 function openProjectPicker() {
   openGlobalSearch({
     initialSource: 'PROJECTS',
-    onSelect: (item) => {
+    onSelect: (item: any) => {
       if (item && item.id) {
         selectProject(item)
       }
@@ -350,12 +373,12 @@ function openProjectPicker() {
   })
 }
 
-function getWeekProgress(act, weekNum) {
+function getWeekProgress(act: ActivityItem, weekNum: number) {
   const progresses = act.progresses || []
   return progresses.find((p) => p.weekNumber === weekNum) || { status: 'pending' }
 }
 
-function getStatusClass(status) {
+function getStatusClass(status?: string) {
   const s = String(status || '').toLowerCase()
   if (s === 'completed' || s === 'completado') return 'completed'
   if (s === 'in_progress' || s === 'en_proceso' || s === 'en_progreso') return 'in_progress'
@@ -363,14 +386,14 @@ function getStatusClass(status) {
 }
 
 
-function getStatusLabelSpanish(status) {
+function getStatusLabelSpanish(status?: string) {
   const s = String(status || '').toLowerCase()
   if (s === 'completed' || s === 'completado') return 'Completado'
   if (s === 'in_progress' || s === 'en_proceso' || s === 'en_progreso') return 'En Proceso'
   return 'Pendiente'
 }
 
-const cycleWeekStatus = guardMutation(async (act, weekNum) => {
+const cycleWeekStatus = guardMutation(async (act: ActivityItem, weekNum: number) => {
   if (!currentProject.value?.id) return
 
   if (!isStudent.value) {
@@ -412,19 +435,16 @@ const cycleWeekStatus = guardMutation(async (act, weekNum) => {
   }
 
   try {
-    const res = await apiClient.post(
-      `/v1/projects/${currentProject.value.id}/activities/progress`,
-      {
-        activityId: act.id,
-        weekNumber: weekNum,
-        status: nextStatus,
-      }
-    )
+    const res = await saveActivityProgress(currentProject.value.id, {
+      activityId: act.id,
+      weekNumber: weekNum,
+      status: nextStatus,
+    })
     if (res.status === 200 || res.status === 201 || res.status === 204) {
       const statusSpanish = getStatusLabelSpanish(nextStatus)
       showAlert(`Avance actualizado: Semana ${weekNum} (${statusSpanish}).`, 'success')
     }
-  } catch (err) {
+  } catch {
     // Revertir en caso de error
     if (existingIdx >= 0) {
       act.progresses[existingIdx].status = currentStatus
@@ -450,7 +470,7 @@ function openAddModal() {
   isModalOpen.value = true
 }
 
-function openEditModal(act) {
+function openEditModal(act: ActivityItem) {
   if (isProjectReadOnly.value) {
     showAlert('No se puede modificar actividades de un proyecto concluido o en solo lectura.', 'warning')
     return
@@ -493,7 +513,7 @@ const handleSaveActivity = guardMutation(async () => {
         estimatedWeeks: effectiveWeeks.value,
         estimatedDays: effectiveDays.value,
       }
-      await apiClient.put(`/v1/projects/${currentProject.value.id}/activities/${editingActivityId.value}`, payload)
+      await updateProjectActivity(currentProject.value.id, editingActivityId.value, payload)
       showAlert('¡Actividad y semanas estimadas actualizadas correctamente!', 'success')
     } else {
       const activityNumber = activities.value.length + 1
@@ -505,13 +525,13 @@ const handleSaveActivity = guardMutation(async () => {
         estimatedWeeks: effectiveWeeks.value,
         estimatedDays: effectiveDays.value,
       }
-      await apiClient.post(`/v1/projects/${currentProject.value.id}/activities`, payload)
+      await createProjectActivity(currentProject.value.id, payload)
       showAlert('¡Actividad agregada correctamente al cronograma!', 'success')
     }
 
     closeModal()
     await loadSchedule(currentProject.value.id)
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al guardar la actividad en el cronograma.'
     showAlert(msg, 'danger')
   } finally {

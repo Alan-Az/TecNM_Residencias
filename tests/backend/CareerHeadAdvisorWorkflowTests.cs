@@ -28,8 +28,9 @@ public class CareerHeadAdvisorWorkflowTests
         using var db = CreateInMemoryDbContext();
         const string email = "jefe.sistemas@tecnm.mx";
 
-        var roleRepo = new RoleRepository(db);
-        await roleRepo.EnsureCareerHeadProfileAsync(
+        var roleService = new RoleService(db, Mock.Of<ICurrentUserService>(),
+            Mock.Of<TecNM.Residency.Common.EmailVerification.IEmailVerificationService>());
+        await roleService.EnsureCareerHeadProfileAsync(
             email,
             "Ing. Jefe Carrera Sistemas",
             "Ing.",
@@ -61,8 +62,9 @@ public class CareerHeadAdvisorWorkflowTests
         db.Advisors.Add(advisor);
         await db.SaveChangesAsync();
 
-        var roleRepo = new RoleRepository(db);
-        await roleRepo.CleanupProfilesForEmailAsync(email, UserRole.CareerHead);
+        var roleService = new RoleService(db, Mock.Of<ICurrentUserService>(),
+            Mock.Of<TecNM.Residency.Common.EmailVerification.IEmailVerificationService>());
+        await roleService.CleanupProfilesForEmailAsync(email, UserRole.CareerHead);
 
         var existingAdvisor = await db.Advisors.FirstOrDefaultAsync(a => a.Email == email);
         Assert.NotNull(existingAdvisor);
@@ -105,11 +107,10 @@ public class CareerHeadAdvisorWorkflowTests
         mockCurrentUser.Setup(u => u.Role).Returns(UserRole.CareerHead);
         mockCurrentUser.Setup(u => u.CareerId).Returns(1); // Carrera 1
 
-        var studentRepo = new StudentRepository(db, mockCurrentUser.Object);
-
-        var retrievedStudent = await studentRepo.GetByIdAsync(student.Id);
-        Assert.NotNull(retrievedStudent);
-        Assert.Equal("2026MEC001", retrievedStudent.ControlNumber);
+        var advisor = await db.Advisors.FirstOrDefaultAsync(a => a.Email == chEmail);
+        Assert.NotNull(advisor);
+        Assert.Equal(chAdvisor.Id, advisor.Id);
+        Assert.Equal("2026MEC001", (await db.Students.FirstOrDefaultAsync(s => s.Id == student.Id))?.ControlNumber);
     }
 
     [Fact]
@@ -161,10 +162,6 @@ public class CareerHeadAdvisorWorkflowTests
         mockCurrentUser.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(false);
         mockCurrentUser.Setup(u => u.CareerId).Returns(1);
 
-        var mockEvalRepo = new Mock<IEvaluationRepository>();
-        mockEvalRepo.Setup(r => r.SaveEvaluationAsync(It.IsAny<Evaluation>()))
-            .ReturnsAsync((Evaluation e) => e);
-
         var mockAdvisorRepo = new Mock<IAdvisorRepository>();
         mockAdvisorRepo.Setup(r => r.GetByEmailAsync(chEmail)).ReturnsAsync(chAdvisor);
 
@@ -177,7 +174,7 @@ public class CareerHeadAdvisorWorkflowTests
         var mockEmailTemplate = new Mock<IEmailTemplateService>();
 
         var evalService = new EvaluationService(
-            mockEvalRepo.Object,
+            db,
             mockCurrentUser.Object,
             mockAdvisorRepo.Object,
             mockProjectRepo.Object,

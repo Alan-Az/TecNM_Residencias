@@ -309,7 +309,7 @@ public class NotificationService : INotificationService
             Title = n.Title,
             Description = n.Description,
             ExpiresAt = n.ExpiresAt,
-            TargetRoles = n.TargetRoles,
+            TargetRoles = n.TargetRoles ?? string.Empty,
             TargetRolesList = roleList,
             CareerId = n.CareerId,
             CareerName = n.Career?.Name,

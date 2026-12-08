@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import AuditModal from '@/components/common/AuditModal.vue'
-import { useAudit } from '@/composables/useAudit'
+import AuditModal from '@/shared/components/AuditModal.vue'
+import { useAudit } from '@/shared/composables/useAudit'
 
 describe('AuditModal.vue', () => {
   let wrapper

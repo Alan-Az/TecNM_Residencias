@@ -104,20 +104,17 @@ public class AdvisorAdvancesVisibilityTests
 
         // Repositorios reales sobre InMemory
         var projectRepo = new ProjectRepository(db, currentUserMock.Object);
-        var studentRepo = new StudentRepository(db, currentUserMock.Object);
         var advisorRepo = new AdvisorRepository(db, currentUserMock.Object);
         var companyRepo = new CompanyRepository(db);
         var docRepo = new DocumentRepository(db);
-        var evalRepo = new EvaluationRepository(db, currentUserMock.Object);
 
         var projectService = new ProjectService(
             projectRepo,
             currentUserMock.Object,
-            studentRepo,
+            db,
             advisorRepo,
             companyRepo,
-            docRepo,
-            evalRepo);
+            docRepo);
 
         // DIAGNÓSTICO:
         var advisorProfile = await advisorRepo.GetByEmailAsync(advisorEmail);
@@ -212,20 +209,17 @@ public class AdvisorAdvancesVisibilityTests
         currentUserMock.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(true);
 
         var projectRepo = new ProjectRepository(db, currentUserMock.Object);
-        var studentRepo = new StudentRepository(db, currentUserMock.Object);
         var advisorRepo = new AdvisorRepository(db, currentUserMock.Object);
         var companyRepo = new CompanyRepository(db);
         var docRepo = new DocumentRepository(db);
-        var evalRepo = new EvaluationRepository(db, currentUserMock.Object);
 
         var projectService = new ProjectService(
             projectRepo,
             currentUserMock.Object,
-            studentRepo,
+            db,
             advisorRepo,
             companyRepo,
-            docRepo,
-            evalRepo);
+            docRepo);
 
         // ACT: Asesor intenta acceder al proyecto
         var accessResult = await projectService.CanAccessProjectAsync(project.Id);

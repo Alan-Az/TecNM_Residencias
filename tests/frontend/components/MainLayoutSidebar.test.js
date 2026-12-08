@@ -7,7 +7,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ meta: {}, fullPath: '/dashboard' }),
   useRouter: () => ({ push: vi.fn() }),
 }))
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/modules/auth', () => ({
   useAuthStore: () => ({
     isAuthenticated: true,
     isAdmin: false,

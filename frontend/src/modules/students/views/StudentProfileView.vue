@@ -1,36 +1,42 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage } from '@/shared/components'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import apiClient from '@/shared/api'
-import { useAuthStore } from '@/stores/auth'
-import TecnmBadge from '@/components/common/TecnmBadge.vue'
+import {
+  downloadDocumentBlob,
+  fetchAllCareers,
+  fetchProjectDocuments,
+  fetchStudentCurrentProject,
+  fetchStudentProfileByEndpoint,
+  sendPresentationLetter,
+} from '../api/studentsApi'
+import { useAuthStore } from '@/modules/auth'
+import TecnmBadge from '@/shared/components/TecnmBadge.vue'
+import { useConfirm } from '@/shared/composables/useConfirm'
 
 const { guardMutation, mutationPending } = useMutation()
-
-import { useConfirm } from '@/composables/useConfirm'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
 
-const student = ref(null)
-const project = ref(null)
+const student = ref<Record<string, any> | null>(null)
+const project = ref<Record<string, any> | null>(null)
 const isLoading = ref(true)
 const isLoadingProject = ref(false)
 const errorMessage = ref('')
 const alertMessage = ref('')
 const alertType = ref('success')
 const isSendingLetter = ref(false)
-const accreditationDoc = ref(null)
+const accreditationDoc = ref<Record<string, any> | null>(null)
 const isDownloadingDoc = ref(false)
 
-function formatTecNMDate(iso) {
+function formatTecNMDate(iso?: string | null) {
   if (!iso) return '—'
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return iso
+  if (Number.isNaN(d.getTime())) return iso
   const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
   return `${d.getDate()}/${months[d.getMonth()]}/${d.getFullYear()}`
 }
@@ -52,13 +58,11 @@ const accreditationLabel = computed(() => {
   return 'InnovaTecNM Nacional'
 })
 
-async function loadProjectDocuments(projectId) {
+async function loadProjectDocuments(projectId: number | string) {
   if (!projectId) return
   try {
-    const dRes = await apiClient.get(`/v1/documents/project/${projectId}`, {
-      params: { pageSize: 50, _t: Date.now() },
-    })
-    const docs = dRes.data?.items || []
+    const data = await fetchProjectDocuments(projectId, { pageSize: 50, _t: Date.now() })
+    const docs: Array<Record<string, any>> = data?.items || []
     accreditationDoc.value =
       docs.find((d) =>
         ['constancia_acreditacion', 'acreditacion'].includes((d.documentType || '').toLowerCase()) && d.isActive
@@ -72,10 +76,8 @@ async function downloadAccreditationDoc() {
   if (!accreditationDoc.value?.id) return
   isDownloadingDoc.value = true
   try {
-    const res = await apiClient.get(`/v1/documents/${accreditationDoc.value.id}/download`, {
-      responseType: 'blob',
-    })
-    const file = new Blob([res.data], { type: res.headers['content-type'] || 'application/pdf' })
+    const res = await downloadDocumentBlob(accreditationDoc.value.id)
+    const file = new Blob([res.data], { type: String(res.headers['content-type'] || 'application/pdf') })
     const fileUrl = window.URL.createObjectURL(file)
     window.open(fileUrl, '_blank')
   } catch {
@@ -85,7 +87,7 @@ async function downloadAccreditationDoc() {
   }
 }
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   setTimeout(() => { alertMessage.value = '' }, 4500)
@@ -107,29 +109,28 @@ const handleSendPresentationLetter = guardMutation(async () => {
 
   isSendingLetter.value = true
   try {
-    await apiClient.post(`/v1/students/${student.value.id}/presentation-letter/send`)
+    await sendPresentationLetter(student.value.id)
     showAlert(`Carta de presentación enviada exitosamente a ${student.value.email}.`, 'success')
     await loadProfile()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al enviar la carta de presentación.', 'danger')
   } finally {
     isSendingLetter.value = false
   }
 })
 
-const CAREERS = ref({})
+const CAREERS = ref<Record<number, string>>({})
 
 async function loadCareersCatalog() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = res.data || []
+    const list: Array<{ id: number; name?: string }> = (await fetchAllCareers()) || []
     list.forEach(c => {
-      CAREERS.value[c.id] = c.name
+      CAREERS.value[c.id] = c.name || ''
     })
   } catch {}
 }
 
-const ACADEMIC_PERIODS = {
+const ACADEMIC_PERIODS: Record<number, string> = {
   1: 'Ene-Jun 2026',
   2: 'Ago-Dic 2026',
   3: 'Ene-Jun 2027',
@@ -170,12 +171,11 @@ async function loadProfile() {
   try {
     const studentId = route.query.id
     const url = studentId ? `/v1/students/${studentId}` : '/v1/students/me'
-    const res = await apiClient.get(url)
-    student.value = res.data
+    student.value = await fetchStudentProfileByEndpoint(url)
 
     // Cargar proyecto de residencia si existe
     await loadStudentProject(student.value?.id)
-  } catch (err) {
+  } catch (err: any) {
     errorMessage.value =
       err.response?.data?.message ||
       'No se pudo cargar el expediente del estudiante.'
@@ -184,21 +184,18 @@ async function loadProfile() {
   }
 }
 
-async function loadStudentProject(studentId) {
+async function loadStudentProject(studentId?: number | string) {
   if (!studentId) return
   isLoadingProject.value = true
   accreditationDoc.value = null
   try {
-    const queryStudentId = route.query.id
+    const queryStudentId = route.query.id ? String(route.query.id) : null
     if (queryStudentId) {
-      const projRes = await apiClient.get(`/v1/projects/student/${queryStudentId}`, {
-        params: { pageNumber: 1, pageSize: 1 }
-      })
-      const items = projRes.data?.items || (Array.isArray(projRes.data) ? projRes.data : [])
+      const data = await fetchStudentCurrentProject(queryStudentId)
+      const items = data?.items || (Array.isArray(data) ? data : [])
       project.value = items.length > 0 ? items[0] : null
     } else {
-      const projRes = await apiClient.get('/v1/projects/me/current')
-      project.value = projRes.data
+      project.value = await fetchStudentCurrentProject()
     }
   } catch {
     // Si no tiene proyecto o no tiene permisos, no es bloqueante

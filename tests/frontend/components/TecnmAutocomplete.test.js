@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
-import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
+import TecnmAutocomplete from '@/shared/components/TecnmAutocomplete.vue'
 
 it('keeps the current advisor selected while assignment is pending', async () => {
   const wrapper = mount(TecnmAutocomplete, {

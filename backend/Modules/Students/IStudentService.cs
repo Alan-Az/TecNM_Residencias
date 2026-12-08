@@ -30,4 +30,5 @@ public interface IStudentService
     Task<Result<StudentFormatDocumentsDto>> GetStudentFormatDocumentsAsync(long id);
     Task<Result<GlobalDocumentDeadlinesDto>> GetGlobalDocumentDeadlinesAsync();
     Task<Result<bool>> UpdateGlobalDocumentDeadlinesAsync(GlobalDocumentDeadlinesDto dto, long userId);
+    Task<byte[]> GetExcelTemplateAsync();
 }

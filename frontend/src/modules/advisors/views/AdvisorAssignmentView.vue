@@ -1,15 +1,51 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useConfirm } from '@/composables/useConfirm'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { useAuthStore } from '@/modules/auth'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/shared/api'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
-import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
+import {
+  assignStudentAdvisor,
+  batchAssignStudentAdvisor,
+  fetchAdvisors,
+  fetchAllCareers,
+  fetchStudentsForAssignment,
+  unassignStudentAdvisor,
+} from '../api/advisorsApi'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmAutocomplete from '@/shared/components/TecnmAutocomplete.vue'
+import TecnmAdvisorFilter from '@/shared/components/TecnmAdvisorFilter.vue'
+
+interface AdvisorOption {
+  id: number
+  fullName?: string
+  name?: string
+  title?: string
+  departmentId?: number
+  departmentName?: string
+  email?: string
+  userEmail?: string
+}
+
+interface StudentAssignmentItem {
+  id: number
+  controlNumber?: string
+  fullName?: string
+  firstName?: string
+  lastName?: string
+  lastName2?: string
+  career?: string
+  advisorId?: number | null
+  hasProject?: boolean
+  hasAcceptanceLetter?: boolean
+  isAccreditation?: boolean
+  exemptionReason?: string
+  projectType?: string
+  projectTitle?: string
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -17,8 +53,8 @@ const authStore = useAuthStore()
 const { confirm } = useConfirm()
 const { open: openGlobalSearch } = useGlobalSearch()
 
-const students = ref([])
-const advisors = ref([])
+const students = ref<StudentAssignmentItem[]>([])
+const advisors = ref<AdvisorOption[]>([])
 const isLoading = ref(false)
 const isSubmitting = ref(false)
 
@@ -32,8 +68,8 @@ const sortBy = ref('ControlNumber')
 const sortDir = ref('asc')
 const includeInactive = ref(false)
 
-const DEPARTMENTS = ref({})
-const careersList = ref([])
+const DEPARTMENTS = ref<Record<number, string>>({})
+const careersList = ref<Array<{ id: number; name?: string }>>([])
 const selectedCareerFilter = ref(
   authStore.isCareerHead && authStore.userCareerId
     ? String(authStore.userCareerId)
@@ -43,11 +79,10 @@ const selectedAdvisorFilter = ref('all')
 
 async function loadDepartmentsCatalog() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = res.data || []
+    const list: Array<{ id: number; name?: string }> = (await fetchAllCareers()) || []
     careersList.value = list
     list.forEach(c => {
-      DEPARTMENTS.value[c.id] = c.name
+      DEPARTMENTS.value[c.id] = c.name || ''
     })
   } catch {}
 }
@@ -55,9 +90,9 @@ async function loadDepartmentsCatalog() {
 // Notificaciones
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -68,8 +103,8 @@ function showAlert(msg, type = 'success') {
 
 // Modal Asignación Masiva
 const isBatchModalOpen = ref(false)
-const selectedAdvisorId = ref('')
-const selectedStudentIds = ref([])
+const selectedAdvisorId = ref<string | number>('')
+const selectedStudentIds = ref<number[]>([])
 
 const selectedAdvisorObj = computed(() => {
   if (!selectedAdvisorId.value) return null
@@ -79,27 +114,27 @@ const selectedAdvisorObj = computed(() => {
         id: adv.id,
         fullName: adv.fullName || adv.name,
         title: adv.title,
-        departmentName: adv.departmentName || DEPARTMENTS[adv.departmentId] || 'General',
+        departmentName: adv.departmentName || (adv.departmentId ? DEPARTMENTS.value[adv.departmentId] : '') || 'General',
       }
     : null
 })
 
-const advisorTitleExtractor = (item) => {
+const advisorTitleExtractor = (item: any) => {
   if (!item) return ''
   const title = item.title ? `${item.title} ` : ''
   const name = item.fullName || item.name || ''
   return `${title}${name}`.trim() || 'Asesor Académico'
 }
 
-const advisorSubtitleExtractor = (item) => {
+const advisorSubtitleExtractor = (item: any) => {
   if (!item) return ''
-  const dept = item.departmentName || DEPARTMENTS[item.departmentId] || ''
+  const dept = item.departmentName || (item.departmentId ? DEPARTMENTS.value[item.departmentId] : '') || ''
   const email = item.email || item.userEmail || ''
   if (dept && email) return `${dept} • ${email}`
   return dept || email || ''
 }
 
-function getAcceptanceLetterInfo(student) {
+function getAcceptanceLetterInfo(student: StudentAssignmentItem | null) {
   if (!student) return { text: 'Pendiente', class: 'tecnm-badge-warning', title: '' }
   const type = (student.projectType || '').toLowerCase()
   const title = (student.projectTitle || '').toLowerCase()
@@ -152,7 +187,7 @@ function getAcceptanceLetterInfo(student) {
   }
 }
 
-function isStudentEligibleForAdvisor(student) {
+function isStudentEligibleForAdvisor(student: StudentAssignmentItem | null) {
   if (!student || !student.hasProject) return false
   if (student.hasAcceptanceLetter) return true
   if (student.isAccreditation || student.exemptionReason) return true
@@ -161,7 +196,7 @@ function isStudentEligibleForAdvisor(student) {
   return type.includes('innovatec') || type.includes('hackatec') || title.includes('innovatec') || title.includes('hackatec')
 }
 
-const handleClearIndividual = guardMutation(async (student) => {
+const handleClearIndividual = guardMutation(async (student: StudentAssignmentItem) => {
   if (!student.advisorId) return
   const confirmed = await confirm({
     title: 'Desasignar Asesor Académico',
@@ -176,10 +211,10 @@ const handleClearIndividual = guardMutation(async (student) => {
   }
 
   try {
-    await apiClient.delete(`/v1/students/${student.id}/advisor`)
+    await unassignStudentAdvisor(student.id)
     showAlert(`Asesor desasignado correctamente del estudiante ${student.controlNumber}.`, 'success')
     loadStudents({ silent: true })
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al desasignar asesor.', 'danger')
     loadStudents({ silent: true })
   }
@@ -187,10 +222,9 @@ const handleClearIndividual = guardMutation(async (student) => {
 
 async function loadAdvisorsOptions() {
   try {
-    const res = await apiClient.get('/v1/advisors', { params: { pageSize: 200 } })
-    const data = res.data
+    const data = await fetchAdvisors({ pageSize: 200 })
     advisors.value = Array.isArray(data) ? data : (data.items || [])
-  } catch (err) {
+  } catch {
     showAlert('Error al cargar la lista de asesores.', 'danger')
   }
 }
@@ -218,9 +252,8 @@ async function loadStudents({ silent = false } = {}) {
       assignmentStatus: assignmentFilter.value !== 'all' ? assignmentFilter.value : undefined,
       acceptanceLetterStatus: acceptanceFilter.value !== 'all' ? acceptanceFilter.value : undefined,
     }
-    const res = await apiClient.get('/v1/students', { params })
-    const data = res.data
-    let list = Array.isArray(data) ? data : (data.items || [])
+    const data = await fetchStudentsForAssignment(params)
+    let list: StudentAssignmentItem[] = Array.isArray(data) ? data : (data.items || [])
     if (matchedIds) {
       list = list.filter((s) => matchedIds.has(Number(s.id)))
       students.value = list
@@ -231,7 +264,7 @@ async function loadStudents({ silent = false } = {}) {
       totalCount.value = data.totalCount || students.value.length
       totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
     }
-  } catch (err) {
+  } catch (err: any) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar lista de estudiantes.', 'danger')
       students.value = []
@@ -241,7 +274,7 @@ async function loadStudents({ silent = false } = {}) {
   }
 }
 
-let searchTimer = null
+let searchTimer: ReturnType<typeof setTimeout> | undefined
 function onSearchInput() {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
@@ -263,7 +296,7 @@ function onFilterChange() {
   loadStudents()
 }
 
-function isStudentExempt(student) {
+function isStudentExempt(student: StudentAssignmentItem | null) {
   if (!student) return false
   if (student.isAccreditation || student.exemptionReason) return true
   const type = (student.projectType || '').toLowerCase()
@@ -275,7 +308,7 @@ const sortedStudents = computed(() => {
   return students.value
 })
 
-function handleSort(col) {
+function handleSort(col: string) {
   if (sortBy.value.toLowerCase() === col.toLowerCase()) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -286,7 +319,7 @@ function handleSort(col) {
   loadStudents()
 }
 
-const handleIndividualAssign = guardMutation(async (student, newAdvisorId) => {
+const handleIndividualAssign = guardMutation(async (student: StudentAssignmentItem, newAdvisorId: string | number) => {
   if (!newAdvisorId) return
   const advisorObj = advisors.value.find(a => a.id === Number(newAdvisorId))
   const advisorName = advisorObj ? (advisorObj.fullName || advisorObj.name) : 'el asesor seleccionado'
@@ -304,16 +337,16 @@ const handleIndividualAssign = guardMutation(async (student, newAdvisorId) => {
   }
 
   try {
-    await apiClient.put(`/v1/students/${student.id}/advisor`, { advisorId: Number(newAdvisorId) })
+    await assignStudentAdvisor(student.id, Number(newAdvisorId))
     showAlert(`Asesor asignado correctamente a ${student.controlNumber}.`, 'success')
     loadStudents({ silent: true })
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al asignar asesor.', 'danger')
     loadStudents({ silent: true })
   }
 })
 
-const allStudentsForBatch = ref([])
+const allStudentsForBatch = ref<StudentAssignmentItem[]>([])
 const isBatchLoading = ref(false)
 const batchSearch = ref('')
 const batchPage = ref(1)
@@ -327,8 +360,7 @@ async function openBatchModal() {
   isBatchModalOpen.value = true
   isBatchLoading.value = true
   try {
-    const res = await apiClient.get('/v1/students', { params: { pageNumber: 1, pageSize: 500, includeInactive: false, onlyApprovedProject: false, excludeEvaluated: true } })
-    const data = res.data
+    const data = await fetchStudentsForAssignment({ pageNumber: 1, pageSize: 500, includeInactive: false, onlyApprovedProject: false, excludeEvaluated: true })
     allStudentsForBatch.value = Array.isArray(data) ? data : (data.items || [])
   } catch {
     allStudentsForBatch.value = [...students.value]
@@ -357,9 +389,10 @@ const paginatedBatchStudents = computed(() => {
   return filteredBatchStudents.value.slice(start, start + batchPageSize.value)
 })
 
-function toggleSelectAllBatch(event) {
+function toggleSelectAllBatch(event: Event) {
+  const target = event.target as HTMLInputElement | null
   const currentIds = paginatedBatchStudents.value.map(s => s.id)
-  if (event.target.checked) {
+  if (target?.checked) {
     const combined = new Set([...selectedStudentIds.value, ...currentIds])
     selectedStudentIds.value = Array.from(combined)
   } else {
@@ -391,14 +424,14 @@ const submitBatchAssignment = guardMutation(async () => {
 
   isSubmitting.value = true
   try {
-    await apiClient.post('/v1/students/batch-assign-advisor', {
+    await batchAssignStudentAdvisor({
       advisorId: Number(selectedAdvisorId.value),
       studentIds: selectedStudentIds.value,
     })
     showAlert(`Se han asignado ${selectedStudentIds.value.length} estudiantes al asesor correctamente.`, 'success')
     isBatchModalOpen.value = false
     loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error en la asignación masiva.', 'danger')
   } finally {
     isSubmitting.value = false
@@ -623,7 +656,7 @@ onMounted(() => {
                     endpoint="/v1/advisors"
                     global-search-source="ADVISORS"
                     placeholder="Buscar asesor por nombre..."
-                    :initial-item="s.advisorId ? { id: s.advisorId, fullName: s.advisorName } : null"
+                    :initial-item="s.advisorId ? { id: s.advisorId, fullName: s.advisorName } : undefined"
                     :title-extractor="advisorTitleExtractor"
                     :subtitle-extractor="advisorSubtitleExtractor"
                     @select="item => handleIndividualAssign(s, item.id)"
@@ -679,7 +712,7 @@ onMounted(() => {
               endpoint="/v1/advisors"
               global-search-source="ADVISORS"
               placeholder="Buscar asesor académico por nombre o academia..."
-              :initial-item="selectedAdvisorObj"
+              :initial-item="selectedAdvisorObj || undefined"
               :title-extractor="advisorTitleExtractor"
               :subtitle-extractor="advisorSubtitleExtractor"
               @select="item => selectedAdvisorId = item.id"

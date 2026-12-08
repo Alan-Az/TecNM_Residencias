@@ -13,34 +13,60 @@ public class DocumentService : IDocumentService
 {
     private readonly IDocumentRepository _repository;
     private readonly IProjectRepository _projectRepository;
-    private readonly IStudentRepository _studentRepository;
+    private readonly AppDbContext _context;
     private readonly ICurrentUserService _currentUser;
     private readonly IEmailQueue _emailQueue;
     private readonly IEmailTemplateService _emailTemplateService;
+    private readonly IProjectService? _projectService;
+    private readonly IDocumentMatrixService _matrixService;
+    private readonly IDocumentChecklistService _checklistService;
 
     private readonly string _portalOrigin;
 
     public DocumentService(
         IDocumentRepository repository,
         IProjectRepository projectRepository,
-        IStudentRepository studentRepository,
+        AppDbContext context,
         ICurrentUserService currentUser,
         IEmailQueue emailQueue,
         IEmailTemplateService emailTemplateService,
-        Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
+        Microsoft.Extensions.Configuration.IConfiguration? configuration = null,
+        IProjectService? projectService = null,
+        IDocumentMatrixService? matrixService = null,
+        IDocumentChecklistService? checklistService = null)
     {
 
         _portalOrigin = (configuration?["Portal:Origin"] ?? "http://localhost:5085").TrimEnd('/');
         _repository = repository;
         _projectRepository = projectRepository;
-        _studentRepository = studentRepository;
+        _context = context;
         _currentUser = currentUser;
         _emailQueue = emailQueue;
         _emailTemplateService = emailTemplateService;
+        _projectService = projectService;
+        _matrixService = matrixService ?? new DocumentMatrixService(repository, currentUser);
+        _checklistService = checklistService ?? new DocumentChecklistService(repository, currentUser);
+    }
+
+    private async Task EnsureProjectAccessAsync(long projectId)
+    {
+        if (_projectService == null) return;
+        var access = await _projectService.CanAccessProjectAsync(projectId);
+        if (!access.IsSuccess)
+        {
+            if (access.StatusCode == 404)
+                throw new KeyNotFoundException(access.ErrorMessage ?? "Proyecto no encontrado.");
+            throw new UnauthorizedAccessException(access.ErrorMessage ?? "No tienes acceso a este proyecto.");
+        }
     }
 
     public async Task<DocumentResponseDto> UploadDocumentAsync(UploadDocumentDto dto, string uploadsRootPath)
     {
+        if (_currentUser.IsInRole(UserRole.Vinculacion))
+            throw new UnauthorizedAccessException("El rol Vinculación sólo tiene acceso de lectura al expediente digital.");
+
+        await EnsureProjectAccessAsync(dto.ProjectId);
+
         if (dto.File == null || dto.File.Length == 0)
         {
             throw new ArgumentException("El archivo es obligatorio y no puede estar vacío.");
@@ -68,14 +94,16 @@ public class DocumentService : IDocumentService
             throw new ArgumentException($"Tipo de documento no válido: '{dto.DocumentType}'.");
         }
 
-        // Validate format upload order and deadlines
-        await CheckFormatUploadOrderAsync(dto.ProjectId, dto.DocumentType);
-
         var project = await _projectRepository.GetByIdAsync(dto.ProjectId);
         if (project == null)
         {
             throw new KeyNotFoundException($"No existe el proyecto con ID {dto.ProjectId}.");
         }
+
+        await ValidateProjectUploadEligibilityAsync(project, dto.DocumentType);
+
+        // Validate format upload order and deadlines
+        await CheckFormatUploadOrderAsync(dto.ProjectId, dto.DocumentType);
 
         var documentsFolder = Path.Combine(uploadsRootPath, "documents");
         if (!Directory.Exists(documentsFolder))
@@ -148,7 +176,7 @@ public class DocumentService : IDocumentService
             {
                 try
                 {
-                    var student = await _studentRepository.GetByIdAsync(project.StudentId);
+                    var student = await _context.FindAccessibleStudentByIdAsync(_currentUser, project.StudentId);
                     if (student != null)
                     {
                         var friendlyName = GetFriendlyDocumentTypeName(document.DocumentType);
@@ -183,6 +211,13 @@ public class DocumentService : IDocumentService
 
     public async Task<Result<PaginatedResult<DocumentResponseDto>>> GetByProjectPagedAsync(long projectId, PaginationQuery query, bool includeInactive = false)
     {
+        if (_projectService != null)
+        {
+            var access = await _projectService.CanAccessProjectAsync(projectId);
+            if (!access.IsSuccess)
+                return Result<PaginatedResult<DocumentResponseDto>>.Failure(access.ErrorMessage ?? "Acceso denegado.", access.StatusCode ?? 403);
+        }
+
         var paged = await _repository.GetPagedByProjectIdAsync(projectId, query, includeInactive);
         var dtos = paged.Items.Select(MapToDto);
         var result = PaginatedResult<DocumentResponseDto>.Create(
@@ -197,6 +232,8 @@ public class DocumentService : IDocumentService
         {
             throw new KeyNotFoundException($"Documento con ID {id} no encontrado.");
         }
+
+        await EnsureProjectAccessAsync(document.ProjectId);
 
         var relative = document.FilePath.Replace('\\', '/');
         if (relative.StartsWith("uploads/", StringComparison.Ordinal))
@@ -263,6 +300,8 @@ public class DocumentService : IDocumentService
             return null;
         }
 
+        await EnsureProjectAccessAsync(document.ProjectId);
+
         if (!DocumentStatus.IsValid(dto.Status))
         {
             throw new ArgumentException($"Estado no válido: '{dto.Status}'.");
@@ -313,7 +352,7 @@ public class DocumentService : IDocumentService
         {
             try
             {
-                var student = await _studentRepository.GetByIdAsync(project.StudentId);
+                var student = await _context.FindAccessibleStudentByIdAsync(_currentUser, project.StudentId);
                 if (student != null && !string.IsNullOrWhiteSpace(student.Email))
                 {
                     var friendlyName = GetFriendlyDocumentTypeName(documentType);
@@ -335,7 +374,7 @@ public class DocumentService : IDocumentService
         });
     }
 
-    private static string GetFriendlyDocumentTypeName(string type)
+    internal static string GetFriendlyDocumentTypeName(string type)
     {
         return type.ToLowerInvariant() switch
         {
@@ -365,6 +404,8 @@ public class DocumentService : IDocumentService
             return false;
         }
 
+        await EnsureProjectAccessAsync(document.ProjectId);
+
         document.IsActive = false;
         document.DeletedAt = DateTime.UtcNow;
         document.DeletedBy = _currentUser.Email;
@@ -373,6 +414,62 @@ public class DocumentService : IDocumentService
         await _repository.UpdateAsync(document);
         await _repository.SaveChangesAsync();
         return true;
+    }
+
+    private async Task ValidateProjectUploadEligibilityAsync(Project project, string documentType)
+    {
+        var isStaff = _currentUser.IsInRole(UserRole.Admin) ||
+                      _currentUser.IsInRole(UserRole.DepartmentHead) ||
+                      _currentUser.IsInRole(UserRole.Director) ||
+                      _currentUser.IsInRole(UserRole.Academic) ||
+                      _currentUser.IsInRole(UserRole.CareerHead) ||
+                      _currentUser.IsInRole(UserRole.Coordinator);
+
+        var isAccreditation = string.Equals(project.ProjectType, "acreditacion_innovatec", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(project.ProjectType, "acreditacion_hackatec", StringComparison.OrdinalIgnoreCase);
+
+        if (project.Status == ProjectStatus.Completed && !isStaff && !isAccreditation)
+            throw new InvalidOperationException("El proyecto de residencia se encuentra concluido. No se permiten nuevas cargas al expediente digital.");
+
+        if (project.Status == ProjectStatus.Cancelled && !isStaff)
+            throw new InvalidOperationException("El anteproyecto se encuentra cancelado. No se permiten cargas al expediente.");
+
+        var isPreApprovalDoc = documentType.Equals(DocumentType.CartaAceptacion, StringComparison.OrdinalIgnoreCase)
+            || documentType.Equals(DocumentType.CartaAprobacion, StringComparison.OrdinalIgnoreCase)
+            || documentType.Equals(DocumentType.ConstanciaAcreditacion, StringComparison.OrdinalIgnoreCase);
+
+        var canUploadDocs = project.Status == ProjectStatus.Approved ||
+                            project.Status == ProjectStatus.InProgress ||
+                            project.Status == ProjectStatus.Completed;
+
+        if (!canUploadDocs && !isStaff && !isPreApprovalDoc && !isAccreditation)
+            throw new InvalidOperationException("El anteproyecto aún no ha sido aprobado. En esta etapa solo se requiere cargar la Carta de Aceptación / Aprobación de la empresa.");
+
+        var isSubsequentResidencyFormat = DocumentType.IsAdvanceType(documentType)
+            || documentType.Equals(DocumentType.Formato29, StringComparison.OrdinalIgnoreCase)
+            || documentType.Equals(DocumentType.Formato29V2, StringComparison.OrdinalIgnoreCase)
+            || documentType.Equals(DocumentType.Formato30, StringComparison.OrdinalIgnoreCase)
+            || documentType.Equals(DocumentType.CartaTerminacion, StringComparison.OrdinalIgnoreCase)
+            || documentType.Equals(DocumentType.ProyectoFinal, StringComparison.OrdinalIgnoreCase);
+
+        if (!isAccreditation && isSubsequentResidencyFormat)
+        {
+            var projectDocs = await _repository.GetActiveByProjectIdAsync(project.Id);
+            bool hasCarta = projectDocs.Any(d =>
+                d.DocumentType.Equals(DocumentType.CartaAceptacion, StringComparison.OrdinalIgnoreCase) ||
+                d.DocumentType.Equals(DocumentType.CartaAprobacion, StringComparison.OrdinalIgnoreCase));
+
+            if (!hasCarta)
+                throw new InvalidOperationException("Es obligatorio registrar la Carta de Aceptación oficial antes de poder entregar otros formatos o avances de residencia.");
+        }
+
+        if (!isStaff && (documentType.Equals(DocumentType.Formato29V2, StringComparison.OrdinalIgnoreCase) || documentType.Equals(DocumentType.Formato30, StringComparison.OrdinalIgnoreCase)))
+        {
+            var projectDocs = await _repository.GetActiveByProjectIdAsync(project.Id);
+            var f29 = projectDocs.FirstOrDefault(d => d.DocumentType.Equals(DocumentType.Formato29, StringComparison.OrdinalIgnoreCase));
+            if (f29 == null || !string.Equals(f29.Status, DocumentStatus.Approved, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("No se permite la subida del Formato 29 (segunda entrega) ni Formato 30. El primer Formato 29 debe estar previamente entregado y aprobado por la Coordinación.");
+        }
     }
 
     public async Task<bool> ActivateAsync(long id)
@@ -425,7 +522,7 @@ private static DocumentResponseDto MapToDto(Document doc)
             if (project == null) return;
 
             var studentId = project.StudentId;
-            var student = await _studentRepository.GetByIdAsync(studentId);
+            var student = await _context.FindAccessibleStudentByIdAsync(_currentUser, studentId);
             if (student == null) return;
 
             var docTypeLower = documentType.Trim().ToLowerInvariant();
@@ -554,424 +651,15 @@ private static DocumentResponseDto MapToDto(Document doc)
             }
         }
 
-        public async Task<List<PendingAcceptanceDto>> GetPendingAcceptanceLettersAsync(long? careerId = null)
-    {
-        if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
-        {
-            careerId = _currentUser.CareerId;
-        }
-        else if (_currentUser.Role == UserRole.Coordinator)
-        {
-            if (careerId.HasValue && _currentUser.CareerIds.Contains(careerId.Value))
-            {
-                // mantener
-            }
-            else if (_currentUser.CareerIds.Count > 0)
-            {
-                careerId = _currentUser.CareerIds.FirstOrDefault();
-            }
-        }
+    public Task<List<PendingAcceptanceDto>> GetPendingAcceptanceLettersAsync(long? careerId = null) =>
+        _matrixService.GetPendingAcceptanceLettersAsync(careerId);
 
-        long? filterAdvisorId = null;
-        if (_currentUser.Role == UserRole.Advisor)
-        {
-            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
-            if (adv != null)
-            {
-                filterAdvisorId = adv.Id;
-            }
-        }
+    public Task<PaginatedResult<DocumentMatrixItemDto>> GetDocumentMatrixAsync(PaginationQuery query, long? careerId = null, string? completionStatus = null, long? advisorId = null) =>
+        _matrixService.GetDocumentMatrixAsync(query, careerId, completionStatus, advisorId);
 
-        var acceptedProjectIds = await _repository.GetAcceptedProjectIdsAsync();
-        var pendingProjects = await _repository.GetPendingAcceptanceProjectsAsync(careerId, filterAdvisorId, acceptedProjectIds);
-        var careers = await _repository.GetCareersMapAsync();
+    public Task<Result<byte[]>> ExportDocumentMatrixExcelAsync(string? search = null, long? careerId = null, string? completionStatus = null, long? advisorId = null) =>
+        _matrixService.ExportDocumentMatrixExcelAsync(search, careerId, completionStatus, advisorId);
 
-        var result = pendingProjects.Select(p => new PendingAcceptanceDto
-        {
-            StudentId = p.StudentId,
-            StudentControlNumber = p.Student?.ControlNumber ?? string.Empty,
-            StudentName = $"{p.Student?.FirstName} {p.Student?.LastName} {p.Student?.LastName2}".Trim(),
-            CareerId = p.Student?.CareerId ?? 0,
-            CareerName = p.Student != null && careers.TryGetValue(p.Student.CareerId, out var cName) ? cName : "Carrera",
-            ProjectId = p.Id,
-            ProjectTitle = p.Title,
-            CompanyName = p.Company?.Name,
-            ProjectStatus = p.Status.ToString(),
-            HasAcceptanceLetter = false,
-            StatusLabel = "Sin carta de aceptación",
-            AdvisorId = p.AdvisorId ?? p.Student?.AdvisorId,
-            AdvisorName = p.Advisor?.FullName ?? p.Student?.Advisor?.FullName,
-            ProjectCreatedAt = p.CreatedAt
-        }).ToList();
-
-        return result;
-    }
-
-    private async Task<List<DocumentMatrixItemDto>> BuildDocumentMatrixItemsAsync(string? search, long? careerId, string? completionStatus, long? advisorId = null)
-    {
-        if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
-        {
-            careerId = _currentUser.CareerId;
-        }
-        else if (_currentUser.Role == UserRole.Coordinator)
-        {
-            if (careerId.HasValue && _currentUser.CareerIds.Contains(careerId.Value))
-            {
-                // mantener
-            }
-            else if (_currentUser.CareerIds.Count > 0)
-            {
-                careerId = _currentUser.CareerIds.FirstOrDefault();
-            }
-        }
-
-        long? effectiveAdvisorId = advisorId;
-        if (_currentUser.Role == UserRole.Advisor)
-        {
-            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
-            if (adv != null)
-            {
-                effectiveAdvisorId = adv.Id;
-            }
-        }
-
-        var coreTypes = new[]
-        {
-            DocumentType.Solicitud,
-            DocumentType.CartaAceptacion,
-            DocumentType.Dictamen,
-            DocumentType.Libranza
-        };
-
-        var allMatchingProjects = await _repository.GetProjectsForMatrixAsync(search, careerId, effectiveAdvisorId);
-        var projectIds = allMatchingProjects.Select(p => p.Id).ToList();
-
-        var docs = await _repository.GetActiveDocumentsByProjectIdsForMatrixAsync(projectIds);
-
-        var docsByProject = docs.GroupBy(d => d.ProjectId).ToDictionary(g => g.Key, g => g.ToList());
-        var careers = await _repository.GetCareersMapAsync();
-
-        var matrixItems = new List<DocumentMatrixItemDto>();
-
-        foreach (var p in allMatchingProjects)
-        {
-            var pDocs = docsByProject.GetValueOrDefault(p.Id, new List<Document>());
-            var docMap = new Dictionary<string, DocumentFileSummaryDto>();
-            foreach (var d in pDocs)
-            {
-                var docTypeKey = d.DocumentType.ToLowerInvariant();
-                if (docTypeKey == DocumentType.CartaAprobacion) docTypeKey = DocumentType.CartaAceptacion;
-
-                docMap[docTypeKey] = new DocumentFileSummaryDto
-                {
-                    Id = d.Id,
-                    DocumentType = d.DocumentType,
-                    FileName = d.FileName,
-                    Status = d.Status,
-                    UploadedAt = d.UploadedAt
-                };
-            }
-
-            // Si el alumno inició el proceso enviando su anteproyecto (no cancelado y no borrador), la Solicitud está confirmada
-            bool hasActiveSubmittedProposal = p.DeletedAt == null && 
-                                              p.Status != ProjectStatus.Cancelled && 
-                                              p.Status != ProjectStatus.Draft;
-            if (hasActiveSubmittedProposal && !docMap.ContainsKey(DocumentType.Solicitud.ToLowerInvariant()))
-            {
-                docMap[DocumentType.Solicitud.ToLowerInvariant()] = new DocumentFileSummaryDto
-                {
-                    Id = 0,
-                    DocumentType = DocumentType.Solicitud,
-                    FileName = $"Solicitud_Anteproyecto_{p.Id}.pdf",
-                    Status = DocumentStatus.Approved,
-                    UploadedAt = p.CreatedAt
-                };
-            }
-
-            bool isAccreditation = p.ProjectType is "acreditacion_innovatec" or "acreditacion_hackatec";
-            int requiredCount = coreTypes.Length;
-            int uploadedCount = coreTypes.Count(t =>
-            {
-                if (t.Equals(DocumentType.CartaAceptacion, StringComparison.OrdinalIgnoreCase))
-                {
-                    return docMap.ContainsKey(DocumentType.CartaAceptacion.ToLowerInvariant()) ||
-                           docMap.ContainsKey(DocumentType.ConstanciaAcreditacion.ToLowerInvariant());
-                }
-                return docMap.ContainsKey(t.ToLowerInvariant());
-            });
-            bool isCompleted = uploadedCount >= requiredCount;
-
-            if (!string.IsNullOrWhiteSpace(completionStatus))
-            {
-                if (completionStatus.Equals("completed", StringComparison.OrdinalIgnoreCase) && !isCompleted)
-                    continue;
-                if (completionStatus.Equals("incomplete", StringComparison.OrdinalIgnoreCase) && isCompleted)
-                    continue;
-            }
-
-            var resolvedAdvisorId = p.AdvisorId ?? p.Student?.AdvisorId;
-            var resolvedAdvisorName = p.Advisor?.FullName ?? p.Student?.Advisor?.FullName;
-
-            matrixItems.Add(new DocumentMatrixItemDto
-            {
-                ProjectId = p.Id,
-                StudentId = p.StudentId,
-                StudentControlNumber = p.Student?.ControlNumber ?? string.Empty,
-                StudentName = $"{p.Student?.FirstName} {p.Student?.LastName} {p.Student?.LastName2}".Trim(),
-                CareerId = p.Student?.CareerId ?? 0,
-                CareerName = p.Student != null && careers.TryGetValue(p.Student.CareerId, out var cn) ? cn : "Carrera",
-                ProjectTitle = p.Title,
-                CompanyName = p.Company?.Name,
-                ProjectStatus = p.Status.ToString(),
-                AdvisorId = resolvedAdvisorId,
-                AdvisorName = resolvedAdvisorName,
-                Documents = docMap,
-                UploadedCount = uploadedCount,
-                RequiredCount = requiredCount,
-                IsCompleted = isCompleted,
-                IsAccreditation = isAccreditation,
-                ProjectType = p.ProjectType
-            });
-        }
-
-        return matrixItems;
-    }
-
-    public async Task<PaginatedResult<DocumentMatrixItemDto>> GetDocumentMatrixAsync(PaginationQuery query, long? careerId = null, string? completionStatus = null, long? advisorId = null)
-    {
-        var matrixItems = await BuildDocumentMatrixItemsAsync(query.Search, careerId, completionStatus, advisorId);
-
-        var pageNumber = Math.Max(1, query.PageNumber);
-        var pageSize = Math.Clamp(query.PageSize, 1, 100);
-
-        var totalCount = matrixItems.Count;
-        var pagedItems = matrixItems
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .ToList();
-
-        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
-
-        return PaginatedResult<DocumentMatrixItemDto>.Create(
-            pagedItems,
-            totalCount,
-            pageNumber,
-            pageSize
-        );
-    }
-
-    public async Task<Result<byte[]>> ExportDocumentMatrixExcelAsync(string? search = null, long? careerId = null, string? completionStatus = null, long? advisorId = null)
-    {
-        var items = await BuildDocumentMatrixItemsAsync(search, careerId, completionStatus, advisorId);
-
-        var table = new DataTable("Expedientes");
-        table.Columns.Add("No. Control", typeof(string));
-        table.Columns.Add("Estudiante", typeof(string));
-        table.Columns.Add("Carrera", typeof(string));
-        table.Columns.Add("Asesor Asignado", typeof(string));
-        table.Columns.Add("Anteproyecto", typeof(string));
-        table.Columns.Add("Empresa", typeof(string));
-        table.Columns.Add("Solicitud (1=Entregado, 0=Faltante)", typeof(int));
-        table.Columns.Add("Carta Aceptación (1=Entregado, 0=Faltante)", typeof(int));
-        table.Columns.Add("Dictamen (1=Entregado, 0=Faltante)", typeof(int));
-        table.Columns.Add("Liberación (1=Entregado, 0=Faltante)", typeof(int));
-        table.Columns.Add("Total Entregados", typeof(int));
-        table.Columns.Add("Estatus Expediente", typeof(string));
-        table.Columns.Add("Avance", typeof(string));
-
-        foreach (var item in items)
-        {
-            table.Rows.Add(
-                item.StudentControlNumber,
-                item.StudentName,
-                item.CareerName,
-                item.AdvisorName ?? "Sin Asignar",
-                item.ProjectTitle,
-                item.CompanyName ?? "—",
-                item.IsAccreditation ? 1 : (item.Documents.ContainsKey("solicitud") ? 1 : 0),
-                item.IsAccreditation ? 1 : (item.Documents.ContainsKey("carta_aceptacion") ? 1 : 0),
-                item.IsAccreditation ? 1 : (item.Documents.ContainsKey("dictamen") ? 1 : 0),
-                item.IsAccreditation ? 1 : (item.Documents.ContainsKey("libranza") ? 1 : 0),
-                item.UploadedCount,
-                item.IsCompleted ? (item.IsAccreditation ? "Acreditado (InnovaTec)" : "Completado") : "Incompleto",
-                $"{item.UploadedCount}/{item.RequiredCount}"
-            );
-        }
-
-        var legendTable = new DataTable("Leyenda");
-        legendTable.Columns.Add("Columna / Concepto", typeof(string));
-        legendTable.Columns.Add("Valor", typeof(string));
-        legendTable.Columns.Add("Significado / Descripción", typeof(string));
-
-        legendTable.Rows.Add("Solicitud, Carta Aceptación, Dictamen, Liberación", "1", "Documento entregado y registrado en sistema");
-        legendTable.Rows.Add("Solicitud, Carta Aceptación, Dictamen, Liberación", "0", "Documento faltante / pendiente de entrega");
-        legendTable.Rows.Add("Total Entregados", "0 a 4", "Suma numérica de documentos entregados (permite conteo/fórmulas directas)");
-        legendTable.Rows.Add("Estatus Expediente", "Completado", "Expediente con 4 de 4 documentos entregados");
-        legendTable.Rows.Add("Estatus Expediente", "Incompleto", "Expediente con documentos pendientes (< 4)");
-
-        var sheets = new Dictionary<string, object>
-        {
-            ["Expedientes"] = table,
-            ["Leyenda_Simbologia"] = legendTable
-        };
-
-        using var ms = new MemoryStream();
-        MiniExcel.SaveAs(ms, sheets);
-        return Result<byte[]>.Success(ms.ToArray());
-    }
-
-    public async Task<Result<MissingDocumentsChecklistDto>> GetMissingDocumentsChecklistAsync(long projectId)
-    {
-        var project = await _repository.GetActiveProjectWithDetailsAsync(projectId);
-
-        if (project == null)
-            return Result<MissingDocumentsChecklistDto>.Failure("Anteproyecto no encontrado o inactivo.", 404);
-
-        var resolvedAdvisorId = project.AdvisorId ?? project.Student?.AdvisorId;
-
-        // Validación estricta de alcance según roles:
-        if (_currentUser.Role == UserRole.Advisor)
-        {
-            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
-            if (adv == null || resolvedAdvisorId != adv.Id)
-            {
-                return Result<MissingDocumentsChecklistDto>.Failure("No autorizado: Solo puedes consultar los documentos faltantes de tus propios alumnos asesorados.", 403);
-            }
-        }
-        else if (_currentUser.Role == UserRole.CareerHead)
-        {
-            var adv = await _repository.GetActiveAdvisorByEmailAsync(_currentUser.Email ?? string.Empty);
-            if (adv == null || resolvedAdvisorId != adv.Id)
-            {
-                return Result<MissingDocumentsChecklistDto>.Failure("Como Jefe de Carrera, esta vista de documentos faltantes de asesor solo está disponible para tus propios alumnos asesorados.", 403);
-            }
-        }
-        else if (!(_currentUser.Role == UserRole.Admin || _currentUser.Role == UserRole.Academic || _currentUser.Role == UserRole.Director || _currentUser.Role == UserRole.Coordinator))
-        {
-            return Result<MissingDocumentsChecklistDto>.Failure("No cuenta con permisos para consultar la lista de documentos de este asesorado.", 403);
-        }
-
-        var student = project.Student;
-        var activeDocs = (await _repository.GetActiveByProjectIdAsync(projectId))
-            .OrderByDescending(d => d.Id)
-            .ToList();
-
-        var isAccreditation = project.ProjectType is "acreditacion_innovatec" or "acreditacion_hackatec";
-
-        var requiredSpecs = isAccreditation
-            ? new List<(string Type, string Name, string Stage, string? Prerequisite)>
-            {
-                (DocumentType.ConstanciaAcreditacion, "Constancia de Acreditación (InnovaTec / HackaTec)", "Inicio", null),
-                (DocumentType.Dictamen, "Dictamen de Aprobación", "Dictamen", "Constancia de acreditación"),
-                (DocumentType.Libranza, "Oficio de Liberación de Residencia", "Final", "Dictamen aprobado")
-            }
-            : new List<(string Type, string Name, string Stage, string? Prerequisite)>
-            {
-                (DocumentType.CartaAceptacion, "Carta de Aceptación Oficial de la Empresa", "Inicio", null),
-                (DocumentType.Formato29, "Formato 29 (Primer Seguimiento / Parcial 1)", "Seguimiento", "Carta de Aceptación registrada"),
-                (DocumentType.Formato29V2, "Formato 29 (Segundo Seguimiento / Parcial 2)", "Seguimiento", "Formato 29 previo aprobado"),
-                (DocumentType.Formato30, "Formato 30 (Evaluación Final de Residencia)", "Cierre", "Formatos de seguimiento aprobados"),
-                (DocumentType.CartaTerminacion, "Carta de Terminación emitida por la Empresa", "Cierre", "Formatos de seguimiento concluidos"),
-                (DocumentType.ProyectoFinal, "Reporte de Proyecto Final de Residencia", "Cierre", "Formatos de seguimiento y Carta de Terminación")
-            };
-
-        var uploadedSummaries = new List<UploadedDocumentSummaryDto>();
-        var missingItems = new List<MissingDocumentItemDto>();
-
-        var docGrouped = activeDocs
-            .GroupBy(d => d.DocumentType.ToLowerInvariant())
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Id).First());
-
-        foreach (var doc in activeDocs)
-        {
-            uploadedSummaries.Add(new UploadedDocumentSummaryDto
-            {
-                Id = doc.Id,
-                DocumentType = doc.DocumentType,
-                Name = GetFriendlyDocumentTypeName(doc.DocumentType),
-                FileName = doc.FileName,
-                Status = doc.Status,
-                RejectionReason = doc.RejectionReason,
-                UploadedAt = doc.UploadedAt
-            });
-        }
-
-        foreach (var spec in requiredSpecs)
-        {
-            var key = spec.Type.ToLowerInvariant();
-            bool isUploaded = false;
-            Document? matchedDoc = null;
-
-            if (key == DocumentType.CartaAceptacion.ToLowerInvariant())
-            {
-                if (docGrouped.TryGetValue(DocumentType.CartaAceptacion.ToLowerInvariant(), out matchedDoc) ||
-                    docGrouped.TryGetValue(DocumentType.CartaAprobacion.ToLowerInvariant(), out matchedDoc))
-                {
-                    isUploaded = true;
-                }
-            }
-            else if (docGrouped.TryGetValue(key, out matchedDoc))
-            {
-                isUploaded = true;
-            }
-
-            bool isRejected = matchedDoc != null && string.Equals(matchedDoc.Status, DocumentStatus.Rejected, StringComparison.OrdinalIgnoreCase);
-
-            if (!isUploaded || isRejected)
-            {
-                bool isOverdue = false;
-                DateTime? deadline = null;
-
-                if (key == DocumentType.Formato29.ToLowerInvariant() && student?.Formato29Deadline.HasValue == true)
-                {
-                    deadline = student.Formato29Deadline.Value;
-                    if (DateTime.UtcNow > deadline.Value) isOverdue = true;
-                }
-                else if ((key == DocumentType.Formato29V2.ToLowerInvariant() || key == DocumentType.Formato30.ToLowerInvariant()) && student?.Formato30Deadline.HasValue == true)
-                {
-                    deadline = student.Formato30Deadline.Value;
-                    if (DateTime.UtcNow > deadline.Value) isOverdue = true;
-                }
-
-                string? statusNote = isRejected 
-                    ? $"Documento devuelto/rechazado: {matchedDoc?.RejectionReason ?? "Requiere corrección"}"
-                    : (isOverdue ? "Fecha límite de entrega vencida" : "Aún no ha sido subido por el alumno");
-
-                missingItems.Add(new MissingDocumentItemDto
-                {
-                    DocumentType = spec.Type,
-                    Name = spec.Name,
-                    Stage = spec.Stage,
-                    IsOverdue = isOverdue,
-                    Deadline = deadline,
-                    Prerequisite = spec.Prerequisite,
-                    StatusNote = statusNote
-                });
-            }
-        }
-
-        var careerName = student != null ? await _repository.GetCareerNameByIdAsync(student.CareerId) : null;
-
-        var resultDto = new MissingDocumentsChecklistDto
-        {
-            ProjectId = project.Id,
-            StudentId = project.StudentId,
-            StudentName = $"{student?.FirstName} {student?.LastName} {student?.LastName2}".Trim(),
-            StudentControlNumber = student?.ControlNumber ?? string.Empty,
-            CareerId = student?.CareerId ?? 0,
-            CareerName = careerName ?? "Carrera",
-            AdvisorId = resolvedAdvisorId,
-            AdvisorName = project.Advisor?.FullName ?? student?.Advisor?.FullName,
-            IsAccreditation = isAccreditation,
-            ProjectType = project.ProjectType ?? "ordinario",
-            TotalRequired = requiredSpecs.Count,
-            TotalUploaded = requiredSpecs.Count - missingItems.Count,
-            TotalMissing = missingItems.Count,
-            IsComplete = missingItems.Count == 0,
-            MissingDocuments = missingItems,
-            UploadedDocuments = uploadedSummaries
-        };
-
-        return Result<MissingDocumentsChecklistDto>.Success(resultDto);
-    }
+    public Task<Result<MissingDocumentsChecklistDto>> GetMissingDocumentsChecklistAsync(long projectId) =>
+        _checklistService.GetMissingDocumentsChecklistAsync(projectId);
 }

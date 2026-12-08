@@ -1,14 +1,32 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { useAuthStore } from '@/modules/auth'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import apiClient from '@/shared/api'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmBadge from '@/components/common/TecnmBadge.vue'
+import {
+  fetchAdminStudents,
+  fetchAllCareers,
+  fetchGlobalDocumentDeadlines,
+  updateGlobalDocumentDeadlines,
+} from '../api/adminApi'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmBadge from '@/shared/components/TecnmBadge.vue'
+
+interface StudentDeadlineItem {
+  id: number
+  controlNumber?: string
+  fullName?: string
+  careerId?: number
+  careerName?: string
+  formato29Deadline?: string
+  formato29Status?: string
+  formato30Deadline?: string
+  formato30Status?: string
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -16,15 +34,15 @@ const router = useRouter()
 const authStore = useAuthStore()
 const { open: openGlobalSearch } = useGlobalSearch()
 
-const students = ref([])
+const students = ref<StudentDeadlineItem[]>([])
 const isLoading = ref(false)
 const isSavingGlobal = ref(false)
 
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -47,7 +65,11 @@ const canEditDeadlines = computed(() => {
 })
 
 // Fechas Límite Globales
-const globalDeadlines = ref({
+const globalDeadlines = ref<{
+  formato29Deadline: string
+  formato30Deadline: string
+  updatedAt: string | null
+}>({
   formato29Deadline: '',
   formato30Deadline: '',
   updatedAt: null
@@ -66,13 +88,13 @@ const selectedCareer = ref(
     ? String(authStore.userCareerIds[0])
     : 'all'
 )
-const careersList = ref([])
+const careersList = ref<Array<{ id: number; name?: string; shortName?: string; code?: string }>>([])
 
 // Ordenamiento Ascendente y Descendente en todas las columnas
 const sortBy = ref('controlNumber')
 const sortDir = ref('asc')
 
-function toggleSort(col) {
+function toggleSort(col: string) {
   if (sortBy.value.toLowerCase() === col.toLowerCase()) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -81,9 +103,9 @@ function toggleSort(col) {
   }
 }
 
-function getCareerName(careerId) {
+function getCareerName(careerId?: number) {
   const c = careersList.value.find((item) => Number(item.id) === Number(careerId))
-  return c ? (c.shortName || c.code || c.name) : '—'
+  return c ? (c.shortName || c.code || c.name || '—') : '—'
 }
 
 const sortedStudents = computed(() => {
@@ -135,36 +157,35 @@ const MONTH_NAMES_ES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
 
-function formatTecNMDate(iso) {
+function formatTecNMDate(iso?: string | null) {
   if (!iso) return '—'
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return '—'
   const day = String(d.getDate()).padStart(2, '0')
   const month = MONTH_NAMES_ES[d.getMonth()]
   const year = d.getFullYear()
   return `${day}/${month}/${year}`
 }
 
-function isDeadlinePassed(iso) {
+function isDeadlinePassed(iso?: string | null) {
   if (!iso) return false
   return new Date() > new Date(iso)
 }
 
-function getDeadlineRemaining(iso) {
+function getDeadlineRemaining(iso?: string | null) {
   if (!iso) return 'Sin fecha límite'
   if (isDeadlinePassed(iso)) return 'Vencida'
-  const days = Math.ceil((new Date(iso) - new Date()) / (1000 * 60 * 60 * 24))
+  const days = Math.ceil((new Date(iso).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
   return days <= 3 ? `Vence en ${days} día(s)` : `Vence en ${days} días`
 }
 
 // Carga de Carreras
 async function loadCareers() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = res.data || []
+    const list = (await fetchAllCareers()) || []
     if (authStore.isCoordinator && authStore.userCareerIds.length > 0) {
       const allowed = authStore.userCareerIds.map(Number)
-      careersList.value = list.filter((c) => allowed.includes(Number(c.id)))
+      careersList.value = list.filter((c: { id: number }) => allowed.includes(Number(c.id)))
     } else {
       careersList.value = list
     }
@@ -176,8 +197,7 @@ async function loadCareers() {
 // Carga de Fechas Límite Globales
 async function loadGlobalDeadlines() {
   try {
-    const res = await apiClient.get('/v1/students/document-deadlines/global')
-    const data = res.data || {}
+    const data = (await fetchGlobalDocumentDeadlines()) || {}
     globalDeadlines.value = {
       formato29Deadline: data.formato29Deadline ? new Date(data.formato29Deadline).toISOString().split('T')[0] : '',
       formato30Deadline: data.formato30Deadline ? new Date(data.formato30Deadline).toISOString().split('T')[0] : '',
@@ -201,11 +221,11 @@ const saveGlobalDeadlines = guardMutation(async () => {
         ? new Date(globalDeadlines.value.formato30Deadline + 'T23:59:59Z').toISOString()
         : null
     }
-    await apiClient.put('/v1/students/document-deadlines/global', payload)
+    await updateGlobalDocumentDeadlines(payload)
     showAlert('Fechas límite globales actualizadas y aplicadas correctamente a todos los estudiantes.', 'success')
     await loadGlobalDeadlines()
     await loadStudents()
-  } catch (err) {
+  } catch (err: any) {
     console.error('Error al guardar fechas globales:', err)
     showAlert(err.response?.data?.message || 'Error al guardar fechas límite globales.', 'danger')
   } finally {
@@ -213,7 +233,7 @@ const saveGlobalDeadlines = guardMutation(async () => {
   }
 })
 
-function setQuickDate(field, daysFromNow) {
+function setQuickDate(field: 'formato29Deadline' | 'formato30Deadline', daysFromNow: number) {
   const target = new Date()
   target.setDate(target.getDate() + daysFromNow)
   globalDeadlines.value[field] = target.toISOString().split('T')[0]
@@ -237,9 +257,8 @@ async function loadStudents() {
       careerId: selectedCareer.value !== 'all' ? Number(selectedCareer.value) : undefined
     }
 
-    const res = await apiClient.get('/v1/students', { params })
-    const data = res.data
-    let list = data.items || []
+    const data = await fetchAdminStudents(params)
+    let list: StudentDeadlineItem[] = data.items || []
     if (matchedIds) {
       list = list.filter((s) => matchedIds.has(Number(s.id)))
       students.value = list
@@ -269,7 +288,7 @@ function openSearchFromToolbar() {
   })
 }
 
-function handleGlobalSearchSelect(item) {
+function handleGlobalSearchSelect(item: any) {
   if (!item) return
   searchTerm.value = item.controlNumber || item.title || item.name || ''
   pageNumber.value = 1
@@ -288,7 +307,7 @@ function onCareerChange() {
 }
 
 // Redirección a la vista organizada de formatos
-function goToReview(s) {
+function goToReview(s: StudentDeadlineItem) {
   router.push({ name: 'StudentFormatReview', params: { id: s.id } })
 }
 

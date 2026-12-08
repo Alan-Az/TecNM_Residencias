@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore } from '@/modules/auth'
 import { authRoutes } from '@/modules/auth'
 import { dashboardRoutes } from '@/modules/dashboard'
 import { studentsRoutes } from '@/modules/students'

@@ -1,14 +1,24 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
-import { useAudit } from '@/composables/useAudit'
-import { useConfirm } from '@/composables/useConfirm'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
-import apiClient from '@/shared/api'
+import { useAuthStore } from '@/modules/auth'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
+import { useAudit } from '@/shared/composables/useAudit'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmAutocomplete from '@/shared/components/TecnmAutocomplete.vue'
+import {
+  createEvaluation,
+  deleteEvaluation,
+  downloadDocumentBlob,
+  fetchCareerProjects,
+  fetchCurrentStudentProject,
+  fetchDocuments,
+  fetchProjectById,
+  fetchProjectEvaluations,
+  fetchProjectsByEndpoint,
+} from '../api/evaluationsApi'
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -27,8 +37,8 @@ const isStaff = computed(() =>
   authStore.hasRole('admin') || authStore.hasRole('departmenthead')
 )
 
-const currentProject = ref(null)
-const evaluations = ref([])
+const currentProject = ref<Record<string, any> | null>(null)
+const evaluations = ref<Array<Record<string, any>>>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
 const alertMessage = ref('')
@@ -96,18 +106,31 @@ const isEditModalOpen = ref(false)
 const isSubmitting = ref(false)
 
 // Formulario de Alta
-const createForm = ref({
+const createForm = ref<{
+  projectId: number | null
+  evaluatorId: number | null
+  evaluationPeriod: string
+  score: number | string | null
+  feedback: string
+}>({
   projectId: null,
   evaluatorId: null,
   evaluationPeriod: 'partial_1',
   score: null,
   feedback: '',
 })
-const createInitialProject = ref(null)
-const createInitialAdvisor = ref(null)
+const createInitialProject = ref<Record<string, any> | null>(null)
+const createInitialAdvisor = ref<Record<string, any> | null>(null)
 
 // Formulario de Edición
-const editForm = ref({
+const editForm = ref<{
+  id: number | null
+  projectId: number | null
+  evaluatorId: number | null
+  evaluationPeriod: string
+  score: number | string | null
+  feedback: string
+}>({
   id: null,
   projectId: null,
   evaluatorId: null,
@@ -115,9 +138,9 @@ const editForm = ref({
   score: null,
   feedback: '',
 })
-const editInitialAdvisor = ref(null)
+const editInitialAdvisor = ref<Record<string, any> | null>(null)
 
-function showAlert(message, type = 'info') {
+function showAlert(message: string, type = 'info') {
   alertMessage.value = message
   alertType.value = type
   setTimeout(() => {
@@ -132,17 +155,17 @@ const MONTH_NAMES_ES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
 
-function formatTecNMDate(iso) {
+function formatTecNMDate(iso?: string | null) {
   if (!iso) return '—'
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return '—'
   const day = String(d.getDate()).padStart(2, '0')
   const month = MONTH_NAMES_ES[d.getMonth()]
   const year = d.getFullYear()
   return `${day}/${month}/${year}`
 }
 
-function formatPeriod(p) {
+function formatPeriod(p?: string | null) {
   const period = String(p || '').toLowerCase()
   if (period === 'partial_1' || period === 'parcial_1') return 'Primer Reporte Parcial'
   if (period === 'partial_2' || period === 'parcial_2') return 'Segundo Reporte Parcial'
@@ -197,9 +220,9 @@ async function resolveStudentProject() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const res = await apiClient.get('/v1/projects/me/current')
-    if (res.data && res.data.id) {
-      currentProject.value = res.data
+    const data = await fetchCurrentStudentProject()
+    if (data && data.id) {
+      currentProject.value = data
       await loadEvaluations()
       await loadProjectDocuments()
     } else {
@@ -207,7 +230,7 @@ async function resolveStudentProject() {
       evaluations.value = []
       projectDocuments.value = []
     }
-  } catch (err) {
+  } catch (err: any) {
     currentProject.value = null
     evaluations.value = []
     if (err.response?.status === 404) {
@@ -233,16 +256,14 @@ async function loadInitialProjectForStaff() {
     if (authStore.isCareerHead) {
       endpoint = '/v1/projects/advisor/me?pageSize=50'
     }
-    const res = await apiClient.get(endpoint)
-    const rawData = res.data
-    let list = Array.isArray(rawData)
+    const rawData = await fetchProjectsByEndpoint(endpoint)
+    let list: Array<Record<string, any>> = Array.isArray(rawData)
       ? rawData
       : (rawData && Array.isArray(rawData.items) ? rawData.items : [])
     list = list.filter((p) => (p.status || '').toLowerCase() !== 'draft')
 
     if (list.length === 0 && authStore.isCareerHead && authStore.userCareerId) {
-      const careerRes = await apiClient.get(`/v1/projects?pageSize=50&careerId=${authStore.userCareerId}`)
-      const careerData = careerRes.data
+      const careerData = await fetchCareerProjects(authStore.userCareerId)
       list = Array.isArray(careerData)
         ? careerData
         : (careerData && Array.isArray(careerData.items) ? careerData.items : [])
@@ -257,7 +278,7 @@ async function loadInitialProjectForStaff() {
     }
 
     await selectProject(list[0])
-  } catch (err) {
+  } catch (err: any) {
     if (err.response?.status === 404 || !err.response) {
       isEmptyState.value = true
     } else {
@@ -271,7 +292,7 @@ async function loadInitialProjectForStaff() {
   }
 }
 
-const projectDocuments = ref([])
+const projectDocuments = ref<Array<Record<string, any>>>([])
 
 async function loadProjectDocuments() {
   if (!currentProject.value?.id) {
@@ -279,17 +300,14 @@ async function loadProjectDocuments() {
     return
   }
   try {
-    const res = await apiClient.get('/v1/documents', {
-      params: { projectId: currentProject.value.id, pageSize: 50 }
-    })
-    const data = res.data
+    const data = await fetchDocuments({ projectId: currentProject.value.id, pageSize: 50 })
     projectDocuments.value = data?.items || (Array.isArray(data) ? data : [])
-  } catch (err) {
+  } catch {
     projectDocuments.value = []
   }
 }
 
-function getDocumentForPeriod(period) {
+function getDocumentForPeriod(period?: string) {
   const p = String(period || '').toLowerCase()
   const docs = projectDocuments.value || []
   if (p === 'partial_1' || p === 'parcial_1') {
@@ -307,12 +325,10 @@ function getDocumentForPeriod(period) {
 const targetDocumentForCreate = computed(() => getDocumentForPeriod(createForm.value.evaluationPeriod))
 const targetDocumentForEdit = computed(() => getDocumentForPeriod(editForm.value.evaluationPeriod))
 
-async function downloadDocument(doc) {
+async function downloadDocument(doc: Record<string, any>) {
   if (!doc?.id) return
   try {
-    const res = await apiClient.get(`/v1/documents/${doc.id}/download`, {
-      responseType: 'blob'
-    })
+    const res = await downloadDocumentBlob(doc.id)
     const url = window.URL.createObjectURL(new Blob([res.data]))
     const link = document.createElement('a')
     link.href = url
@@ -321,27 +337,25 @@ async function downloadDocument(doc) {
     link.click()
     link.remove()
     window.URL.revokeObjectURL(url)
-  } catch (err) {
+  } catch {
     showAlert('Error al descargar el documento.', 'danger')
   }
 }
 
-async function viewDocument(doc) {
+async function viewDocument(doc: Record<string, any> | null | undefined) {
   if (!doc?.id) return
   try {
-    const res = await apiClient.get(`/v1/documents/${doc.id}/download`, {
-      responseType: 'blob'
-    })
+    const res = await downloadDocumentBlob(doc.id)
     const fileType = doc.fileName?.toLowerCase().endsWith('.pdf') ? 'application/pdf' : res.data.type
     const blob = new Blob([res.data], { type: fileType })
     const url = window.URL.createObjectURL(blob)
     window.open(url, '_blank')
-  } catch (err) {
+  } catch {
     showAlert('Error al abrir el documento.', 'danger')
   }
 }
 
-async function selectProject(project) {
+async function selectProject(project: Record<string, any>) {
   if (!project || !project.id) return
   currentProject.value = project
   pageNumber.value = 1
@@ -352,9 +366,9 @@ async function selectProject(project) {
   // Enriquecer datos de estudiante si faltan
   if (!project.studentName && !project.student_name) {
     try {
-      const res = await apiClient.get(`/v1/projects/${project.id}`)
-      if (res.data) {
-        currentProject.value = { ...project, ...res.data }
+      const data = await fetchProjectById(project.id)
+      if (data) {
+        currentProject.value = { ...project, ...data }
       }
     } catch {}
   }
@@ -372,22 +386,11 @@ async function loadEvaluations() {
   errorMessage.value = ''
 
   try {
-    const params = {
-      pageNumber: pageNumber.value,
-      pageSize: pageSize.value,
-      sortBy: sortBy.value,
-      sortDir: sortDir.value,
-    }
-
-    const res = await apiClient.get(
-      `/v1/evaluations/project/${currentProject.value.id}`,
-      { params }
-    )
-    const data = res.data || {}
+    const data = (await fetchProjectEvaluations(currentProject.value.id)) || {}
     evaluations.value = data.items || []
     totalCount.value = data.totalCount || 0
     totalPages.value = data.totalPages || 0
-  } catch (err) {
+  } catch (err: any) {
     errorMessage.value =
       err.response?.data?.message || 'Error al obtener las calificaciones.'
     evaluations.value = []
@@ -401,7 +404,7 @@ async function loadEvaluations() {
 function openProjectPicker() {
   openGlobalSearch({
     initialSource: 'PROJECTS',
-    onSelect: (item) => {
+    onSelect: (item: any) => {
       if (item && item.id) {
         selectProject(item)
       }
@@ -412,7 +415,7 @@ function openProjectPicker() {
 const sortBy = ref('evaluationPeriod')
 const sortDir = ref('asc')
 
-function handleSort(field) {
+function handleSort(field: string) {
   if (sortBy.value.toLowerCase() === field.toLowerCase()) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -443,7 +446,7 @@ const sortedEvaluations = computed(() => {
   })
 })
 
-function changePage(page) {
+function changePage(page: number) {
   pageNumber.value = page
   loadEvaluations()
 }
@@ -481,8 +484,8 @@ const handleCreateSubmit = guardMutation(async () => {
     showAlert('Debe seleccionar al asesor o evaluador responsable.', 'warning')
     return
   }
-  const score = parseFloat(createForm.value.score)
-  if (isNaN(score) || score < 0 || score > 100) {
+  const score = parseFloat(String(createForm.value.score))
+  if (Number.isNaN(score) || score < 0 || score > 100) {
     showAlert('La calificación debe ser un valor numérico entre 0 y 100.', 'warning')
     return
   }
@@ -497,11 +500,11 @@ const handleCreateSubmit = guardMutation(async () => {
       feedback: createForm.value.feedback.trim(),
     }
 
-    await apiClient.post('/v1/evaluations', payload)
+    await createEvaluation(payload)
     showAlert('¡Calificación guardada correctamente!', 'success')
     closeCreateModal()
     await loadEvaluations()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al registrar la calificación.'
     showAlert(msg, 'danger')
   } finally {
@@ -510,7 +513,7 @@ const handleCreateSubmit = guardMutation(async () => {
 })
 
 // Modal Editar Calificación
-function openEditModal(evaluation) {
+function openEditModal(evaluation: Record<string, any>) {
   editForm.value = {
     id: evaluation.id,
     projectId: evaluation.projectId || currentProject.value?.id,
@@ -530,8 +533,8 @@ function closeEditModal() {
 }
 
 const handleEditSubmit = guardMutation(async () => {
-  const score = parseFloat(editForm.value.score)
-  if (isNaN(score) || score < 0 || score > 100) {
+  const score = parseFloat(String(editForm.value.score))
+  if (Number.isNaN(score) || score < 0 || score > 100) {
     showAlert('La calificación debe ser un valor numérico entre 0 y 100.', 'warning')
     return
   }
@@ -546,11 +549,11 @@ const handleEditSubmit = guardMutation(async () => {
       feedback: editForm.value.feedback.trim(),
     }
 
-    await apiClient.post('/v1/evaluations', payload)
+    await createEvaluation(payload)
     showAlert('Calificación actualizada correctamente.', 'success')
     closeEditModal()
     await loadEvaluations()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al actualizar la calificación.'
     showAlert(msg, 'danger')
   } finally {
@@ -558,7 +561,7 @@ const handleEditSubmit = guardMutation(async () => {
   }
 })
 
-const handleDeleteEvaluation = guardMutation(async (evaluation) => {
+const handleDeleteEvaluation = guardMutation(async (evaluation: Record<string, any>) => {
   const ok = await confirm({
     title: 'Eliminar Calificación',
     message: `¿Está seguro de eliminar la calificación de ${formatPeriod(evaluation.evaluationPeriod)} (${evaluation.score}/100)? Esta acción no se puede deshacer.`,
@@ -568,16 +571,16 @@ const handleDeleteEvaluation = guardMutation(async (evaluation) => {
   if (!ok) return
 
   try {
-    await apiClient.delete(`/v1/evaluations/${evaluation.id}`)
+    await deleteEvaluation(evaluation.id)
     showAlert('Calificación eliminada correctamente.', 'success')
     await loadEvaluations()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al eliminar la calificación.'
     showAlert(msg, 'danger')
   }
 })
 
-function handleOpenAudit(evaluation) {
+function handleOpenAudit(evaluation: Record<string, any>) {
   showAudit({
     title: `Auditoría — Evaluación #${evaluation.id}`,
     item: {
@@ -867,7 +870,7 @@ onMounted(() => {
                 endpoint="/v1/projects"
                 global-search-source="PROJECTS"
                 placeholder="Buscar anteproyecto por título o estudiante..."
-                :initial-item="createInitialProject"
+                :initial-item="createInitialProject || undefined"
               />
             </div>
           </div>
@@ -880,7 +883,7 @@ onMounted(() => {
                 endpoint="/v1/advisors"
                 global-search-source="ADVISORS"
                 placeholder="Buscar evaluador / asesor..."
-                :initial-item="createInitialAdvisor"
+                :initial-item="createInitialAdvisor || undefined"
               />
             </div>
           </div>
@@ -1083,7 +1086,7 @@ onMounted(() => {
                 endpoint="/v1/advisors"
                 global-search-source="ADVISORS"
                 placeholder="Buscar evaluador / asesor..."
-                :initial-item="editInitialAdvisor"
+                :initial-item="editInitialAdvisor || undefined"
               />
             </div>
           </div>

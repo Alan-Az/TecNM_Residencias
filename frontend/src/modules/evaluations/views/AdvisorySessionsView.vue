@@ -1,14 +1,24 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useGlobalSearch } from '@/composables/useGlobalSearch'
-import { useAudit } from '@/composables/useAudit'
-import { useConfirm } from '@/composables/useConfirm'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmAutocomplete from '@/components/common/TecnmAutocomplete.vue'
-import apiClient from '@/shared/api'
+import { useAuthStore } from '@/modules/auth'
+import { useGlobalSearch } from '@/shared/composables/useGlobalSearch'
+import { useAudit } from '@/shared/composables/useAudit'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmAutocomplete from '@/shared/components/TecnmAutocomplete.vue'
+import {
+  createAdvisorySession,
+  deleteAdvisorySession,
+  fetchCareerProjects,
+  fetchCurrentStudentProject,
+  fetchProjectById,
+  fetchProjectDocuments as fetchProjectDocumentsApi,
+  fetchProjectsByEndpoint,
+  fetchProjectSessionsPaginated,
+  updateAdvisorySession,
+} from '../api/evaluationsApi'
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -27,8 +37,8 @@ const isStaff = computed(() =>
   authStore.hasRole('admin') || authStore.hasRole('departmenthead')
 )
 
-const currentProject = ref(null)
-const sessions = ref([])
+const currentProject = ref<Record<string, any> | null>(null)
+const sessions = ref<Array<Record<string, any>>>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
 const alertMessage = ref('')
@@ -105,10 +115,18 @@ const includeInactive = ref(false)
 const isCreateModalOpen = ref(false)
 const isEditModalOpen = ref(false)
 const isSubmitting = ref(false)
-const projectDocuments = ref([])
+const projectDocuments = ref<Array<Record<string, any>>>([])
 
 // Formulario de Alta
-const createForm = ref({
+const createForm = ref<{
+  projectId: number | null
+  advisorId: number | null
+  sessionDate: string
+  topicsCovered: string
+  studentAgreements: string
+  studentAttended: boolean
+  documentId: number | null
+}>({
   projectId: null,
   advisorId: null,
   sessionDate: new Date().toISOString().split('T')[0],
@@ -117,10 +135,18 @@ const createForm = ref({
   studentAttended: true,
   documentId: null,
 })
-const initialAdvisor = ref(null)
+const initialAdvisor = ref<Record<string, any> | null>(null)
 
 // Formulario de Edición
-const editForm = ref({
+const editForm = ref<{
+  id: number | null
+  advisorId: number | null
+  sessionDate: string
+  topicsCovered: string
+  studentAgreements: string
+  studentAttended: boolean
+  documentId: number | null
+}>({
   id: null,
   advisorId: null,
   sessionDate: '',
@@ -129,9 +155,9 @@ const editForm = ref({
   studentAttended: true,
   documentId: null,
 })
-const editInitialAdvisor = ref(null)
+const editInitialAdvisor = ref<Record<string, any> | null>(null)
 
-function showAlert(message, type = 'info') {
+function showAlert(message: string, type = 'info') {
   alertMessage.value = message
   alertType.value = type
   setTimeout(() => {
@@ -146,10 +172,10 @@ const MONTH_NAMES_ES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
 
-function formatTecNMDate(iso) {
+function formatTecNMDate(iso?: string | null) {
   if (!iso) return '—'
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return '—'
   const day = String(d.getDate()).padStart(2, '0')
   const month = MONTH_NAMES_ES[d.getMonth()]
   const year = d.getFullYear()
@@ -203,15 +229,15 @@ async function resolveStudentProject() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const res = await apiClient.get('/v1/projects/me/current')
-    if (res.data && res.data.id) {
-      currentProject.value = res.data
+    const data = await fetchCurrentStudentProject()
+    if (data && data.id) {
+      currentProject.value = data
       await Promise.all([loadSessions(), loadProjectDocuments()])
     } else {
       currentProject.value = null
       sessions.value = []
     }
-  } catch (err) {
+  } catch (err: any) {
     currentProject.value = null
     sessions.value = []
     if (err.response?.status === 404) {
@@ -237,16 +263,14 @@ async function loadInitialProjectForStaff() {
     if (authStore.isCareerHead) {
       endpoint = '/v1/projects/advisor/me?pageSize=50'
     }
-    const res = await apiClient.get(endpoint)
-    const rawData = res.data
-    let list = Array.isArray(rawData)
+    const rawData = await fetchProjectsByEndpoint(endpoint)
+    let list: Array<Record<string, any>> = Array.isArray(rawData)
       ? rawData
       : (rawData && Array.isArray(rawData.items) ? rawData.items : [])
     list = list.filter((p) => (p.status || '').toLowerCase() !== 'draft')
 
     if (list.length === 0 && authStore.isCareerHead && authStore.userCareerId) {
-      const careerRes = await apiClient.get(`/v1/projects?pageSize=50&careerId=${authStore.userCareerId}`)
-      const careerData = careerRes.data
+      const careerData = await fetchCareerProjects(authStore.userCareerId)
       list = Array.isArray(careerData)
         ? careerData
         : (careerData && Array.isArray(careerData.items) ? careerData.items : [])
@@ -261,7 +285,7 @@ async function loadInitialProjectForStaff() {
     }
 
     await selectProject(list[0])
-  } catch (err) {
+  } catch (err: any) {
     if (err.response?.status === 404 || !err.response) {
       isEmptyState.value = true
     } else {
@@ -280,14 +304,14 @@ async function loadProjectDocuments() {
     return
   }
   try {
-    const res = await apiClient.get(`/v1/documents/project/${currentProject.value.id}`)
-    projectDocuments.value = Array.isArray(res.data) ? res.data : []
+    const data = await fetchProjectDocumentsApi(currentProject.value.id)
+    projectDocuments.value = Array.isArray(data) ? data : []
   } catch {
     projectDocuments.value = []
   }
 }
 
-async function selectProject(project) {
+async function selectProject(project: Record<string, any>) {
   if (!project || !project.id) return
   currentProject.value = project
   pageNumber.value = 1
@@ -297,9 +321,9 @@ async function selectProject(project) {
   // Enriquecer datos de estudiante si faltan
   if (!project.studentName && !project.student_name) {
     try {
-      const res = await apiClient.get(`/v1/projects/${project.id}`)
-      if (res.data) {
-        currentProject.value = { ...project, ...res.data }
+      const data = await fetchProjectById(project.id)
+      if (data) {
+        currentProject.value = { ...project, ...data }
       }
     } catch {}
   }
@@ -326,15 +350,11 @@ async function loadSessions() {
       includeInactive: includeInactive.value,
     }
 
-    const res = await apiClient.get(
-      `/v1/evaluations/sessions/project/${currentProject.value.id}`,
-      { params }
-    )
-    const data = res.data || {}
+    const data = (await fetchProjectSessionsPaginated(currentProject.value.id, params)) || {}
     sessions.value = data.items || []
     totalCount.value = data.totalCount || 0
     totalPages.value = data.totalPages || 0
-  } catch (err) {
+  } catch (err: any) {
     errorMessage.value =
       err.response?.data?.message || 'Error al obtener la bitácora de asesorías.'
     sessions.value = []
@@ -348,7 +368,7 @@ async function loadSessions() {
 function openProjectPicker() {
   openGlobalSearch({
     initialSource: 'PROJECTS',
-    onSelect: (item) => {
+    onSelect: (item: any) => {
       if (item && item.id) {
         selectProject(item)
       }
@@ -356,7 +376,7 @@ function openProjectPicker() {
   })
 }
 
-function toggleSort(field) {
+function toggleSort(field: string) {
   if (sortBy.value.toLowerCase() === field.toLowerCase()) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -368,7 +388,7 @@ function toggleSort(field) {
 }
 const handleSort = toggleSort
 
-function changePage(page) {
+function changePage(page: number) {
   pageNumber.value = page
   loadSessions()
 }
@@ -430,11 +450,11 @@ const handleCreateSubmit = guardMutation(async () => {
       documentId: createForm.value.documentId || null,
     }
 
-    await apiClient.post('/v1/evaluations/sessions', payload)
+    await createAdvisorySession(payload)
     showAlert('¡Sesión de asesoría registrada correctamente!', 'success')
     closeCreateModal()
     await loadSessions()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al guardar la asesoría.'
     showAlert(msg, 'danger')
   } finally {
@@ -443,7 +463,7 @@ const handleCreateSubmit = guardMutation(async () => {
 })
 
 // Modal de Edición
-function openEditModal(session) {
+function openEditModal(session: Record<string, any>) {
   editForm.value = {
     id: session.id,
     advisorId: session.advisorId || null,
@@ -466,7 +486,7 @@ function closeEditModal() {
 }
 
 const handleEditSubmit = guardMutation(async () => {
-  if (!editForm.value.topicsCovered.trim()) {
+  if (!editForm.value.topicsCovered.trim() || editForm.value.id == null) {
     showAlert('Debe especificar los temas abordados.', 'warning')
     return
   }
@@ -484,11 +504,11 @@ const handleEditSubmit = guardMutation(async () => {
       documentId: editForm.value.documentId || null,
     }
 
-    await apiClient.put(`/v1/evaluations/sessions/${editForm.value.id}`, payload)
+    await updateAdvisorySession(editForm.value.id, payload)
     showAlert('Sesión de asesoría actualizada correctamente.', 'success')
     closeEditModal()
     await loadSessions()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al actualizar la sesión.'
     showAlert(msg, 'danger')
   } finally {
@@ -496,7 +516,7 @@ const handleEditSubmit = guardMutation(async () => {
   }
 })
 
-const handleDeleteSession = guardMutation(async (session) => {
+const handleDeleteSession = guardMutation(async (session: Record<string, any>) => {
   const ok = await confirm({
     title: 'Eliminar Sesión de Asesoría',
     message: `¿Está seguro de que desea eliminar la sesión del día ${formatTecNMDate(session.sessionDate)}? Esta acción no se puede deshacer.`,
@@ -506,16 +526,16 @@ const handleDeleteSession = guardMutation(async (session) => {
   if (!ok) return
 
   try {
-    await apiClient.delete(`/v1/evaluations/sessions/${session.id}`)
+    await deleteAdvisorySession(session.id)
     showAlert('Sesión de asesoría eliminada correctamente.', 'success')
     await loadSessions()
-  } catch (err) {
+  } catch (err: any) {
     const msg = err.response?.data?.message || 'Error al eliminar la sesión.'
     showAlert(msg, 'danger')
   }
 })
 
-function handleOpenAudit(session) {
+function handleOpenAudit(session: Record<string, any>) {
   showAudit({
     title: `Auditoría — Asesoría #${session.id}`,
     item: {
@@ -531,8 +551,8 @@ async function handleExportPdf() {
     search: search.value,
     sortBy: sortBy.value,
     sortDir: sortDir.value,
-    includeInactive: includeInactive.value,
-    projectId: currentProject.value.id,
+    includeInactive: String(includeInactive.value),
+    projectId: String(currentProject.value.id),
   })
   window.open(`/api/v1/evaluations/sessions/export?${params}`, '_blank')
 }
@@ -897,7 +917,7 @@ onMounted(() => {
                 endpoint="/v1/advisors"
                 global-search-source="ADVISORS"
                 placeholder="Buscar asesor responsable..."
-                :initial-item="initialAdvisor"
+                :initial-item="initialAdvisor || undefined"
               />
             </div>
           </div>
@@ -1020,7 +1040,7 @@ onMounted(() => {
                 endpoint="/v1/advisors"
                 global-search-source="ADVISORS"
                 placeholder="Buscar asesor responsable..."
-                :initial-item="editInitialAdvisor"
+                :initial-item="editInitialAdvisor || undefined"
               />
             </div>
           </div>

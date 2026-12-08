@@ -1,0 +1,86 @@
+name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}
+services:
+  db:
+    image: postgres:19-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-postgre_recidencias}
+      POSTGRES_USER: ${DB_USER:-residency_user}
+      POSTGRES_PASSWORD: ${TECNM_DB_PASSWORD:?Ejecuta scripts/setup-dev.sh primero}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - type: bind
+        source: ./database.sql
+        target: /docker-entrypoint-initdb.d/01-schema.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USER:-residency_user} -d ${DB_NAME:-postgre_recidencias}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-backend:local
+    container_name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-backend
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: https://+:5185
+      Kestrel__Certificates__Default__Path: /run/tls/residencias.crt
+      Kestrel__Certificates__Default__KeyPath: /run/tls/residencias.key
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${DB_NAME:-postgre_recidencias};Username=${DB_USER:-residency_user};Password=${TECNM_DB_PASSWORD:?Ejecuta scripts/setup-dev.sh primero}
+      Jwt__Secret: ${JWT_SECRET:?Ejecuta scripts/setup-dev.sh primero}
+      Jwt__Issuer: ${JWT_ISSUER:-TecNM_Residency_System}
+      Jwt__Audience: ${JWT_AUDIENCE:-TecNM_Residency_Users}
+      Portal__Origin: https://localhost:${TECNM_FRONTEND_PORT:-5173}
+      Cors__AllowedOrigins: https://localhost:${TECNM_FRONTEND_PORT:-5173},https://127.0.0.1:${TECNM_FRONTEND_PORT:-5173}
+      Seed__Enabled: ${SEED_ENABLED:-false}
+      SmtpSettings__UseMockInDev: ${SMTP_USE_MOCK:-true}
+    ports:
+      - "127.0.0.1:${TECNM_BACKEND_PORT:-7001}:5185"
+    volumes:
+      - ./.docker/certs:/run/tls:ro
+      - ./backend/uploads:/app/uploads
+    networks: [web, data]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--insecure", "https://localhost:5185/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-frontend:local
+    container_name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-frontend
+    ports:
+      - "127.0.0.1:${TECNM_FRONTEND_PORT:-5173}:443"
+    volumes:
+      - ./.docker/certs:/etc/nginx/certs:ro
+    networks: [web]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--no-check-certificate", "--output-document=/dev/null", "https://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+networks:
+  web:
+    name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-web
+  data:
+    name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-data
+    internal: true
+volumes:
+  postgres_data:

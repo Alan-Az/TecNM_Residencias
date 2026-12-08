@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import TecnmModal from '@/components/common/TecnmModal.vue'
+import TecnmModal from '@/shared/components/TecnmModal.vue'
 
 describe('TecnmModal.vue', () => {
   let wrapper

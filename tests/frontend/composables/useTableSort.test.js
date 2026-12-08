@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { useTableSort } from '@/composables/useTableSort'
+import { useTableSort } from '@/shared/composables/useTableSort'
 
 describe('useTableSort.js', () => {
   it('initializes with default values', () => {

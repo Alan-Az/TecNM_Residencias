@@ -1,16 +1,46 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useAudit } from '@/composables/useAudit'
-import { useConfirm } from '@/composables/useConfirm'
-import apiClient from '@/shared/api'
+import { useAuthStore } from '@/modules/auth'
+import { useAudit } from '@/shared/composables/useAudit'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import {
+  activateOfficialTemplate,
+  createOfficialTemplate,
+  deactivateOfficialTemplate,
+  downloadOfficialTemplate,
+  downloadOfficialTemplateVersion,
+  fetchOfficialTemplateHistory,
+  fetchOfficialTemplates,
+  updateOfficialTemplate,
+  uploadOfficialTemplateVersion,
+} from '../api/templatesApi'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmBadge from '@/components/common/TecnmBadge.vue'
-import TecnmModal from '@/components/common/TecnmModal.vue'
-import TecnmKpiCard from '@/components/common/TecnmKpiCard.vue'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmBadge from '@/shared/components/TecnmBadge.vue'
+import TecnmModal from '@/shared/components/TecnmModal.vue'
+import TecnmKpiCard from '@/shared/components/TecnmKpiCard.vue'
+
+interface OfficialTemplateItem {
+  id: number
+  code: string
+  name: string
+  description?: string
+  category?: string
+  isActive?: boolean
+  currentFileName?: string
+  currentContentType?: string
+  currentVersion: number
+  [key: string]: any
+}
+
+interface TemplateVersionItem {
+  id: number
+  fileName?: string
+  contentType?: string
+  [key: string]: any
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -18,7 +48,7 @@ const authStore = useAuthStore()
 const { showAudit, formatAuditDate } = useAudit()
 const { confirm } = useConfirm()
 
-const templates = ref([])
+const templates = ref<OfficialTemplateItem[]>([])
 const isLoading = ref(false)
 const isSubmitting = ref(false)
 
@@ -45,9 +75,9 @@ const CATEGORIES = [
 // Notificaciones
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -73,23 +103,20 @@ async function loadTemplates() {
       totalPages.value = 1
       return
     }
-    const params = {
+    const params: Record<string, unknown> = {
       pageNumber: matchedIds ? 1 : pageNumber.value,
       pageSize: matchedIds ? 200 : pageSize.value,
       category: categoryFilter.value !== 'all' ? categoryFilter.value : undefined,
     }
 
     if (authStore.isAdmin) {
-      if (statusFilter.value === 'inactive') {
-        params.includeInactive = true
-      } else if (statusFilter.value === 'all') {
+      if (statusFilter.value === 'inactive' || statusFilter.value === 'all') {
         params.includeInactive = true
       }
     }
 
-    const res = await apiClient.get('/v1/official-templates', { params })
-    const data = res.data
-    let items = data.items || []
+    const data = await fetchOfficialTemplates(params)
+    let items: OfficialTemplateItem[] = data.items || []
 
     if (authStore.isAdmin && statusFilter.value === 'inactive') {
       items = items.filter((t) => !t.isActive)
@@ -106,7 +133,7 @@ async function loadTemplates() {
       totalCount.value = data.totalCount || 0
       totalPages.value = data.totalPages || 0
     }
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al cargar los formatos oficiales.', 'danger')
   } finally {
     isLoading.value = false
@@ -131,34 +158,30 @@ function handleStatusChange() {
 // ----------------------------------------------------
 // Descargas de Archivos
 // ----------------------------------------------------
-const downloadingId = ref(null)
+const downloadingId = ref<number | null>(null)
 
-async function downloadTemplate(template) {
+async function downloadTemplate(template: OfficialTemplateItem) {
   downloadingId.value = template.id
   try {
-    const res = await apiClient.get(`/v1/official-templates/${template.id}/download`, {
-      responseType: 'blob',
-    })
+    const res = await downloadOfficialTemplate(template.id)
     triggerBrowserDownload(res.data, template.currentFileName, template.currentContentType)
-  } catch (err) {
+  } catch {
     showAlert('Error al descargar el archivo del formato institucional.', 'danger')
   } finally {
     downloadingId.value = null
   }
 }
 
-async function downloadSpecificVersion(templateId, version) {
+async function downloadSpecificVersion(templateId: number, version: TemplateVersionItem) {
   try {
-    const res = await apiClient.get(`/v1/official-templates/${templateId}/versions/${version.id}/download`, {
-      responseType: 'blob',
-    })
+    const res = await downloadOfficialTemplateVersion(templateId, version.id)
     triggerBrowserDownload(res.data, version.fileName, version.contentType)
-  } catch (err) {
+  } catch {
     showAlert('Error al descargar la versión histórica solicitada.', 'danger')
   }
 }
 
-function triggerBrowserDownload(blobData, fileName, contentType) {
+function triggerBrowserDownload(blobData: BlobPart, fileName?: string, contentType?: string) {
   const blob = new Blob([blobData], { type: contentType || 'application/octet-stream' })
   const url = window.URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -175,9 +198,9 @@ function triggerBrowserDownload(blobData, fileName, contentType) {
 // ----------------------------------------------------
 const isModalOpen = ref(false)
 const isEditing = ref(false)
-const editingId = ref(null)
-const selectedFile = ref(null)
-const fileInputRef = ref(null)
+const editingId = ref<number | null>(null)
+const selectedFile = ref<File | null>(null)
+const fileInputRef = ref<HTMLInputElement | null>(null)
 
 const form = ref({
   code: '',
@@ -200,7 +223,7 @@ function openCreateModal() {
   isModalOpen.value = true
 }
 
-function openEditModal(template) {
+function openEditModal(template: OfficialTemplateItem) {
   isEditing.value = true
   editingId.value = template.id
   form.value = {
@@ -213,20 +236,21 @@ function openEditModal(template) {
   isModalOpen.value = true
 }
 
-function handleFileChange(event) {
-  const file = event.target.files[0]
+function handleFileChange(event: Event) {
+  const target = event.target as HTMLInputElement | null
+  const file = target?.files?.[0]
   if (!file) return
 
   const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase()
   if (!['.pdf', '.docx', '.doc'].includes(ext)) {
     showAlert('Solo se permiten archivos en formato PDF o Word (.docx, .doc).', 'warning')
-    event.target.value = ''
+    if (target) target.value = ''
     selectedFile.value = null
     return
   }
   if (file.size > 25 * 1024 * 1024) {
     showAlert('El archivo excede el tamaño máximo permitido (25MB).', 'warning')
-    event.target.value = ''
+    if (target) target.value = ''
     selectedFile.value = null
     return
   }
@@ -249,15 +273,15 @@ const saveTemplate = guardMutation(async () => {
 
   isSubmitting.value = true
   try {
-    if (isEditing.value) {
-      await apiClient.put(`/v1/official-templates/${editingId.value}`, {
+    if (isEditing.value && editingId.value != null) {
+      await updateOfficialTemplate(editingId.value, {
         code: form.value.code.trim().toUpperCase(),
         name: form.value.name.trim(),
         description: form.value.description.trim() || null,
         category: form.value.category,
       })
       showAlert('Formato oficial actualizado correctamente.')
-    } else {
+    } else if (selectedFile.value) {
       const formData = new FormData()
       formData.append('code', form.value.code.trim().toUpperCase())
       formData.append('name', form.value.name.trim())
@@ -265,15 +289,13 @@ const saveTemplate = guardMutation(async () => {
       formData.append('category', form.value.category)
       formData.append('file', selectedFile.value)
 
-      await apiClient.post('/v1/official-templates', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
+      await createOfficialTemplate(formData)
       showAlert('Formato oficial registrado y cargado exitosamente.')
     }
 
     isModalOpen.value = false
     loadTemplates()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al guardar el formato institucional.', 'danger')
   } finally {
     isSubmitting.value = false
@@ -284,12 +306,12 @@ const saveTemplate = guardMutation(async () => {
 // Modal: Subir Nueva Versión
 // ----------------------------------------------------
 const isVersionModalOpen = ref(false)
-const targetTemplate = ref(null)
-const versionFile = ref(null)
+const targetTemplate = ref<OfficialTemplateItem | null>(null)
+const versionFile = ref<File | null>(null)
 const versionNotes = ref('')
-const versionFileInputRef = ref(null)
+const versionFileInputRef = ref<HTMLInputElement | null>(null)
 
-function openNewVersionModal(template) {
+function openNewVersionModal(template: OfficialTemplateItem) {
   targetTemplate.value = template
   versionFile.value = null
   versionNotes.value = ''
@@ -297,20 +319,21 @@ function openNewVersionModal(template) {
   isVersionModalOpen.value = true
 }
 
-function handleVersionFileChange(event) {
-  const file = event.target.files[0]
+function handleVersionFileChange(event: Event) {
+  const target = event.target as HTMLInputElement | null
+  const file = target?.files?.[0]
   if (!file) return
 
   const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase()
   if (!['.pdf', '.docx', '.doc'].includes(ext)) {
     showAlert('Solo se permiten archivos en formato PDF o Word (.docx, .doc).', 'warning')
-    event.target.value = ''
+    if (target) target.value = ''
     versionFile.value = null
     return
   }
   if (file.size > 25 * 1024 * 1024) {
     showAlert('El archivo excede el tamaño máximo permitido (25MB).', 'warning')
-    event.target.value = ''
+    if (target) target.value = ''
     versionFile.value = null
     return
   }
@@ -318,7 +341,7 @@ function handleVersionFileChange(event) {
 }
 
 const submitNewVersion = guardMutation(async () => {
-  if (!versionFile.value) {
+  if (!versionFile.value || !targetTemplate.value) {
     showAlert('Debe seleccionar el nuevo archivo para actualizar la versión.', 'warning')
     return
   }
@@ -329,14 +352,12 @@ const submitNewVersion = guardMutation(async () => {
     formData.append('file', versionFile.value)
     formData.append('changeNotes', versionNotes.value.trim() || '')
 
-    await apiClient.post(`/v1/official-templates/${targetTemplate.value.id}/new-version`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    await uploadOfficialTemplateVersion(targetTemplate.value.id, formData)
 
     showAlert(`Se actualizó exitosamente a la versión ${targetTemplate.value.currentVersion + 1}.`)
     isVersionModalOpen.value = false
     loadTemplates()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al subir la nueva versión.', 'danger')
   } finally {
     isSubmitting.value = false
@@ -347,20 +368,19 @@ const submitNewVersion = guardMutation(async () => {
 // Modal: Historial de Versiones (Admin)
 // ----------------------------------------------------
 const isHistoryModalOpen = ref(false)
-const historyTemplate = ref(null)
-const historyVersions = ref([])
+const historyTemplate = ref<OfficialTemplateItem | null>(null)
+const historyVersions = ref<TemplateVersionItem[]>([])
 const isHistoryLoading = ref(false)
 
-async function openHistoryModal(template) {
+async function openHistoryModal(template: OfficialTemplateItem) {
   historyTemplate.value = template
   historyVersions.value = []
   isHistoryModalOpen.value = true
   isHistoryLoading.value = true
 
   try {
-    const res = await apiClient.get(`/v1/official-templates/${template.id}/history`)
-    historyVersions.value = res.data || []
-  } catch (err) {
+    historyVersions.value = (await fetchOfficialTemplateHistory(template.id)) || []
+  } catch {
     showAlert('Error al consultar el historial de versiones.', 'danger')
   } finally {
     isHistoryLoading.value = false
@@ -370,7 +390,7 @@ async function openHistoryModal(template) {
 // ----------------------------------------------------
 // Desactivar / Reactivar (Admin)
 // ----------------------------------------------------
-const toggleActive = guardMutation(async (template) => {
+const toggleActive = guardMutation(async (template: OfficialTemplateItem) => {
   const actionText = template.isActive ? 'desactivar' : 'reactivar'
   const ok = await confirm({
     title: `${template.isActive ? 'Desactivar' : 'Reactivar'} Formato Oficial`,
@@ -384,14 +404,14 @@ const toggleActive = guardMutation(async (template) => {
 
   try {
     if (template.isActive) {
-      await apiClient.delete(`/v1/official-templates/${template.id}`)
+      await deactivateOfficialTemplate(template.id)
       showAlert(`El formato "${template.code}" fue desactivado.`)
     } else {
-      await apiClient.patch(`/v1/official-templates/${template.id}/activate`)
+      await activateOfficialTemplate(template.id)
       showAlert(`El formato "${template.code}" fue reactivado.`)
     }
     loadTemplates()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || `Error al ${actionText} el formato.`, 'danger')
   }
 })
@@ -399,7 +419,7 @@ const toggleActive = guardMutation(async (template) => {
 // ----------------------------------------------------
 // Utilidades de formato
 // ----------------------------------------------------
-function formatBytes(bytes) {
+function formatBytes(bytes?: number) {
   if (!bytes || bytes === 0) return '0 B'
   const k = 1024
   const sizes = ['B', 'KB', 'MB', 'GB']
@@ -407,7 +427,7 @@ function formatBytes(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
 }
 
-function isWordDocument(fileName, contentType) {
+function isWordDocument(fileName?: string, contentType?: string) {
   const name = (fileName || '').toLowerCase()
   const type = (contentType || '').toLowerCase()
   return name.endsWith('.docx') || name.endsWith('.doc') || type.includes('word')

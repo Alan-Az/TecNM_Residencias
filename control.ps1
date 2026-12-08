@@ -193,9 +193,19 @@ function Prepare-LocalFrontend {
     $frontend = Join-Path $ScriptDir "frontend"
     npm.cmd --prefix $frontend ls --all --include=dev --silent | Out-Null
     if ($LASTEXITCODE -ne 0 -or
-        -not (Test-Path -LiteralPath (Join-Path $frontend "node_modules/.bin/vite.cmd") -PathType Leaf)) {
+        -not (Test-Path -LiteralPath (Join-Path $frontend "node_modules/.bin/vite.cmd") -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $frontend "node_modules/.bin/vue-tsc.cmd") -PathType Leaf)) {
         npm.cmd --prefix $frontend ci --include=dev
         if ($LASTEXITCODE -ne 0) { throw "Falló npm ci (código $LASTEXITCODE)." }
+    }
+    if (Test-Path -LiteralPath (Join-Path $frontend "node_modules/vite") -PathType Container) {
+        Push-Location $frontend
+        try {
+            node scripts/check-layout.mjs
+            if ($LASTEXITCODE -ne 0) { throw "Falló check-layout.mjs (código $LASTEXITCODE)." }
+        } finally {
+            Pop-Location
+        }
     }
 }
 

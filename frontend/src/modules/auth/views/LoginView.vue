@@ -3,7 +3,7 @@ import { UiAlert, UiBasePage } from '@/shared/components'
 import { ref, onMounted } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore } from '@/modules/auth'
 
 const router = useRouter()
 const authStore = useAuthStore()

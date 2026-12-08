@@ -18,4 +18,5 @@ public interface IRoleService
     Task<Result<bool>> ToggleUserAdminStatusAsync(long userId, ToggleAdminDto dto);
     Task<Result<UserRoleManagementDto>> CreateUserAsync(CreateUserManagementDto dto);
     Task<Result<UserRoleManagementDto>> UpdateUserAsync(long userId, UpdateUserManagementDto dto);
+    Task EnsureUserRoleAsync(string email, string roleCode, long performedByUserId);
 }

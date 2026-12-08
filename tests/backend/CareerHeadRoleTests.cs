@@ -17,7 +17,8 @@ public class CareerHeadRoleTests
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         const string email = "head@example.test";
-        var roles = new RoleRepository(db);
+        var roles = new RoleService(db, Moq.Mock.Of<ICurrentUserService>(),
+            Moq.Mock.Of<TecNM.Residency.Common.EmailVerification.IEmailVerificationService>());
         var role = new Role { Code = storedCode, Name = storedCode, IsActive = true };
         db.UserRoles.Add(new UserRoleAssignment { Email = email, Role = role, IsActive = true });
         await db.SaveChangesAsync();
@@ -48,12 +49,12 @@ public class CareerHeadRoleTests
         db.UserRoles.Add(assignment);
         db.Roles.Add(advisor);
         await db.SaveChangesAsync();
-        var service = new RoleService(new RoleRepository(db), Moq.Mock.Of<ICurrentUserService>(),
+        var service = new RoleService(db, Moq.Mock.Of<ICurrentUserService>(),
             Moq.Mock.Of<TecNM.Residency.Common.EmailVerification.IEmailVerificationService>());
         var result = await service.AssignUserRolesAsync(assignment.Id, new AssignUserRolesDto { RoleIds = [head.Id, advisor.Id] });
 
         Assert.Equal(400, result.StatusCode);
-        await new RoleRepository(db).EnsureUserRoleAsync(assignment.Email, "advisor", 1);
+        await service.EnsureUserRoleAsync(assignment.Email, "advisor", 1);
         var remaining = Assert.Single(await db.UserRoles.AsNoTracking().Where(r => r.IsActive).ToListAsync());
         Assert.Equal(assignment.Id, remaining.Id);
         Assert.Equal(head.Id, remaining.RoleId);
@@ -71,7 +72,7 @@ public class CareerHeadRoleTests
         db.UserRoles.Add(assignment);
         db.Roles.Add(target);
         await db.SaveChangesAsync();
-        var service = new RoleService(new RoleRepository(db), Moq.Mock.Of<ICurrentUserService>(),
+        var service = new RoleService(db, Moq.Mock.Of<ICurrentUserService>(),
             Moq.Mock.Of<TecNM.Residency.Common.EmailVerification.IEmailVerificationService>());
 
         var result = await service.AssignUserRolesAsync(assignment.Id, new AssignUserRolesDto { RoleIds = [target.Id] });

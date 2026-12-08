@@ -1,23 +1,38 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage, UiTable } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useConfirm } from '@/composables/useConfirm'
-import apiClient from '@/shared/api'
+import { useAuthStore } from '@/modules/auth'
+import { useConfirm } from '@/shared/composables/useConfirm'
+import {
+  createCareer,
+  fetchAllCareers,
+  fetchCareers,
+  toggleCareerStatus as toggleCareerStatusApi,
+  updateCareer,
+} from '../api/adminApi'
 import { resolveGlobalSearchIds } from '@/shared/api/globalSearch'
-import TecnmModal from '@/components/common/TecnmModal.vue'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
-import TecnmKpiCard from '@/components/common/TecnmKpiCard.vue'
-import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
-import { useTableSort } from '@/composables/useTableSort'
+import TecnmModal from '@/shared/components/TecnmModal.vue'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
+import TecnmKpiCard from '@/shared/components/TecnmKpiCard.vue'
+import TecnmTableToolbar from '@/shared/components/TecnmTableToolbar.vue'
+import { useTableSort } from '@/shared/composables/useTableSort'
+
+interface CareerItem {
+  id: number
+  code?: string
+  name?: string
+  acronym?: string
+  departmentId?: number | null
+  isActive?: boolean
+}
 
 const { guardMutation, mutationPending } = useMutation()
 
 const authStore = useAuthStore()
 const { confirm } = useConfirm()
 
-const careers = ref([])
+const careers = ref<CareerItem[]>([])
 const isLoading = ref(false)
 const isSubmitting = ref(false)
 
@@ -39,9 +54,9 @@ const { sortBy, sortDir, toggleSort, getSortIcon, isSortActive } = useTableSort(
 
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -58,7 +73,7 @@ const inactiveCareersCount = computed(() => careers.value.filter(c => !c.isActiv
 // Modal Crear/Editar
 const isModalOpen = ref(false)
 const isEditing = ref(false)
-const editingId = ref(null)
+const editingId = ref<number | null>(null)
 
 const form = ref({
   code: '',
@@ -67,19 +82,18 @@ const form = ref({
   departmentId: 1
 })
 
-const DEPARTMENTS = ref([])
+const DEPARTMENTS = ref<Array<{ id: number; name: string }>>([])
 
 async function syncDepartmentsCatalog() {
   try {
-    const res = await apiClient.get('/v1/careers/all')
-    const list = res.data || []
-    if (list.length > 0) {
-      DEPARTMENTS.value = list.map(c => ({ id: c.id, name: c.name }))
+    const list = await fetchAllCareers()
+    if (Array.isArray(list) && list.length > 0) {
+      DEPARTMENTS.value = list.map((c: CareerItem) => ({ id: c.id, name: c.name || '' }))
     }
   } catch {}
 }
 
-function getDepartmentName(deptId) {
+function getDepartmentName(deptId?: number | null) {
   if (!deptId) return 'Sin Departamento'
   const dept = DEPARTMENTS.value.find(d => Number(d.id) === Number(deptId))
   return dept ? dept.name : `Dept. #${deptId}`
@@ -103,9 +117,8 @@ async function loadCareers({ silent = false } = {}) {
       sortBy: sortBy.value,
       sortDir: sortDir.value
     }
-    const res = await apiClient.get('/v1/careers', { params })
-    const data = res.data
-    let list = Array.isArray(data) ? data : (data.items || [])
+    const data = await fetchCareers(params)
+    let list: CareerItem[] = Array.isArray(data) ? data : (data.items || [])
     if (matchedIds) {
       list = list.filter((c) => matchedIds.has(Number(c.id)))
       careers.value = list
@@ -116,7 +129,7 @@ async function loadCareers({ silent = false } = {}) {
       totalCount.value = data.totalCount || careers.value.length
       totalPages.value = data.totalPages || Math.ceil(totalCount.value / pageSize.value) || 1
     }
-  } catch (err) {
+  } catch (err: any) {
     if (!silent) {
       showAlert(err.response?.data?.message || 'Error al cargar el catálogo de carreras.', 'danger')
       careers.value = []
@@ -131,7 +144,7 @@ function handleSearch() {
   loadCareers()
 }
 
-function handlePageChange(newPage) {
+function handlePageChange(newPage: number) {
   pageNumber.value = newPage
   loadCareers()
 }
@@ -150,7 +163,7 @@ function openCreateModal() {
   isModalOpen.value = true
 }
 
-function openEditModal(career) {
+function openEditModal(career: CareerItem) {
   isEditing.value = true
   editingId.value = career.id
   form.value = {
@@ -183,24 +196,24 @@ const handleSubmit = guardMutation(async () => {
       departmentId: form.value.departmentId ? Number(form.value.departmentId) : null
     }
 
-    if (isEditing.value) {
-      await apiClient.put(`/v1/careers/${editingId.value}`, payload)
+    if (isEditing.value && editingId.value != null) {
+      await updateCareer(editingId.value, payload)
       showAlert('¡Carrera actualizada correctamente!', 'success')
     } else {
-      await apiClient.post('/v1/careers', payload)
+      await createCareer(payload)
       showAlert('¡Nueva carrera registrada correctamente!', 'success')
     }
 
     closeModal()
     loadCareers({ silent: true })
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al guardar la carrera.', 'danger')
   } finally {
     isSubmitting.value = false
   }
 })
 
-const toggleCareerStatus = guardMutation(async (career) => {
+const toggleCareerStatus = guardMutation(async (career: CareerItem) => {
   const isDeactivating = career.isActive
   const actionText = isDeactivating ? 'dar de baja' : 'reactivar'
   const titleText = isDeactivating ? 'Baja de Carrera' : 'Reactivación de Carrera'
@@ -216,10 +229,10 @@ const toggleCareerStatus = guardMutation(async (career) => {
   if (!confirmed) return
 
   try {
-    await apiClient.patch(`/v1/careers/${career.id}/toggle-status`)
+    await toggleCareerStatusApi(career.id)
     showAlert(`Carrera ${isDeactivating ? 'dada de baja' : 'reactivada'} correctamente.`, 'success')
     loadCareers({ silent: true })
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || `Error al ${actionText} la carrera.`, 'danger')
   }
 })

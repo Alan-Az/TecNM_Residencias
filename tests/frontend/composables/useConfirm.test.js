@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest'
-import { useConfirm } from '@/composables/useConfirm'
+import { useConfirm } from '@/shared/composables/useConfirm'
 
 describe('useConfirm', () => {
   afterEach(() => useConfirm().handleCancel())

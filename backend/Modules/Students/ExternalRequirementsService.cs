@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using TecNM.Residency.Common;
 
 namespace TecNM.Residency.Students;
@@ -23,7 +24,7 @@ public sealed record ExternalRequirementStatusItem(
 
 public class ExternalRequirementsService : IExternalRequirementsService
 {
-    private readonly IStudentRepository _studentRepository;
+    private readonly AppDbContext _context;
     private readonly IConfiguration _config;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<ExternalRequirementsService> _logger;
@@ -37,12 +38,12 @@ public class ExternalRequirementsService : IExternalRequirementsService
     };
 
     public ExternalRequirementsService(
-        IStudentRepository studentRepository,
+        AppDbContext context,
         IConfiguration config,
         IHttpClientFactory httpClientFactory,
         ILogger<ExternalRequirementsService> logger)
     {
-        _studentRepository = studentRepository;
+        _context = context;
         _config = config;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
@@ -50,12 +51,17 @@ public class ExternalRequirementsService : IExternalRequirementsService
 
     public async Task<Result<ExternalRequirementSyncResult>> SyncStudentRequirementsAsync(long studentId, CancellationToken ct = default)
     {
-        var student = await _studentRepository.GetActiveWithRequirementsByIdAsync(studentId, ct);
+        var student = await _context.Students
+            .Include(s => s.RequirementStatuses)
+                .ThenInclude(rs => rs.Requirement)
+            .FirstOrDefaultAsync(s => s.Id == studentId && s.IsActive, ct);
 
         if (student == null)
             return Result<ExternalRequirementSyncResult>.Failure("Estudiante no encontrado.", 404);
 
-        var requirements = await _studentRepository.GetActiveEligibilityRequirementsAsync(ct);
+        var requirements = await _context.EligibilityRequirements
+            .Where(r => r.IsActive)
+            .ToListAsync(ct);
 
         int updatedCount = 0;
         var client = _httpClientFactory.CreateClient("ExternalModules");
@@ -105,7 +111,7 @@ public class ExternalRequirementsService : IExternalRequirementsService
                         UpdatedAt = now,
                         Requirement = reqEntity
                     };
-                    _studentRepository.AddRequirementStatus(existing);
+                    _context.StudentRequirementStatuses.Add(existing);
                     student.RequirementStatuses.Add(existing);
                 }
                 else
@@ -126,7 +132,7 @@ public class ExternalRequirementsService : IExternalRequirementsService
         }
 
         if (updatedCount > 0)
-            await _studentRepository.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(ct);
 
         var items = student.RequirementStatuses
             .Where(rs => rs.Requirement != null)

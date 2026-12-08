@@ -1,11 +1,20 @@
-<script setup>
+<script setup lang="ts">
 import { useMutation } from '@/shared/composables/useMutation'
 import { UiBasePage } from '@/shared/components'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
-import apiClient from '@/shared/api'
-import { useConfirm } from '@/composables/useConfirm'
+import { useAuthStore } from '@/modules/auth'
+import {
+  fetchPresentationLetterTemplate,
+  fetchSmtpSettings,
+  resetPresentationLetterTemplate,
+  testSmtpSettings,
+  updatePresentationLetterTemplate,
+  updateSmtpSettings,
+  uploadPresentationLetterHtml,
+  uploadPresentationLetterWord,
+} from '../api/adminApi'
+import { useConfirm } from '@/shared/composables/useConfirm'
 
 const { guardMutation, mutationPending } = useMutation()
 
@@ -18,9 +27,9 @@ const activeTab = ref('smtp') // 'smtp' | 'template'
 // Alert state
 const alertMessage = ref('')
 const alertType = ref('success')
-let alertTimer = null
+let alertTimer: ReturnType<typeof setTimeout> | undefined
 
-function showAlert(msg, type = 'success') {
+function showAlert(msg: string, type = 'success') {
   alertMessage.value = msg
   alertType.value = type
   clearTimeout(alertTimer)
@@ -49,18 +58,18 @@ const isTestingSmtp = ref(false)
 async function loadSmtpConfig() {
   isLoadingSmtp.value = true
   try {
-    const res = await apiClient.get('/v1/system/settings/smtp')
+    const data = await fetchSmtpSettings()
     smtpForm.value = {
-      host: res.data.host || 'smtp.gmail.com',
-      port: res.data.port || 587,
-      senderName: res.data.senderName || 'TecNM Residencias Monclova',
-      senderEmail: res.data.senderEmail || 'residencias@monclova.tecnm.mx',
-      username: res.data.username || '',
-      password: res.data.password || '',
-      enableSsl: res.data.enableSsl !== false,
-      useMockInDev: Boolean(res.data.useMockInDev)
+      host: data.host || 'smtp.gmail.com',
+      port: data.port || 587,
+      senderName: data.senderName || 'TecNM Residencias Monclova',
+      senderEmail: data.senderEmail || 'residencias@monclova.tecnm.mx',
+      username: data.username || '',
+      password: data.password || '',
+      enableSsl: data.enableSsl !== false,
+      useMockInDev: Boolean(data.useMockInDev)
     }
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al cargar la configuración SMTP.', 'danger')
   } finally {
     isLoadingSmtp.value = false
@@ -70,9 +79,9 @@ async function loadSmtpConfig() {
 const handleSaveSmtp = guardMutation(async () => {
   isSavingSmtp.value = true
   try {
-    await apiClient.put('/v1/system/settings/smtp', smtpForm.value)
+    await updateSmtpSettings(smtpForm.value)
     showAlert('Configuración SMTP guardada y aplicada correctamente.', 'success')
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al guardar la configuración SMTP.', 'danger')
   } finally {
     isSavingSmtp.value = false
@@ -87,12 +96,12 @@ const handleTestSmtp = guardMutation(async () => {
 
   isTestingSmtp.value = true
   try {
-    const res = await apiClient.post('/v1/system/settings/smtp/test', {
+    const data = await testSmtpSettings({
       recipientEmail: testEmail.value.trim(),
       customConfig: smtpForm.value
     })
-    showAlert(res.data.message || 'Correo de prueba enviado con éxito.', 'success')
-  } catch (err) {
+    showAlert(data.message || 'Correo de prueba enviado con éxito.', 'success')
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error durante la prueba SMTP.', 'danger')
   } finally {
     isTestingSmtp.value = false
@@ -103,8 +112,8 @@ const handleTestSmtp = guardMutation(async () => {
 const templateHtml = ref('')
 const isLoadingTemplate = ref(false)
 const isSavingTemplate = ref(false)
-const fileInputRef = ref(null)
-const wordFileInputRef = ref(null)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const wordFileInputRef = ref<HTMLInputElement | null>(null)
 const isUploadingWord = ref(false)
 
 const templateCharCount = computed(() => {
@@ -121,7 +130,7 @@ const templateVariables = [
   { code: '[FOLIO]', label: 'Folio de Documento' }
 ]
 
-function copyVariableToClipboard(code) {
+function copyVariableToClipboard(code: string) {
   navigator.clipboard.writeText(code)
   showAlert(`Variable ${code} copiada al portapapeles.`, 'info')
 }
@@ -129,9 +138,9 @@ function copyVariableToClipboard(code) {
 async function loadTemplate() {
   isLoadingTemplate.value = true
   try {
-    const res = await apiClient.get('/v1/system/settings/template/presentation-letter')
-    templateHtml.value = res.data.templateHtml || ''
-  } catch (err) {
+    const data = await fetchPresentationLetterTemplate()
+    templateHtml.value = data.templateHtml || ''
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al cargar la plantilla.', 'danger')
   } finally {
     isLoadingTemplate.value = false
@@ -141,11 +150,11 @@ async function loadTemplate() {
 const handleSaveTemplate = guardMutation(async () => {
   isSavingTemplate.value = true
   try {
-    await apiClient.put('/v1/system/settings/template/presentation-letter', {
+    await updatePresentationLetterTemplate({
       templateHtml: templateHtml.value
     })
     showAlert('Plantilla oficial guardada y actualizada correctamente.', 'success')
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al guardar la plantilla.', 'danger')
   } finally {
     isSavingTemplate.value = false
@@ -170,8 +179,9 @@ function triggerWordUpload() {
   }
 }
 
-const handleWordFileUpload = guardMutation(async (event) => {
-  const file = event.target.files[0]
+const handleWordFileUpload = guardMutation(async (event: Event) => {
+  const target = event.target as HTMLInputElement | null
+  const file = target?.files?.[0]
   if (!file) return
 
   const formData = new FormData()
@@ -179,16 +189,14 @@ const handleWordFileUpload = guardMutation(async (event) => {
 
   isUploadingWord.value = true
   try {
-    const res = await apiClient.post('/v1/system/settings/template/presentation-letter/upload-word', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
-    templateHtml.value = res.data.templateHtml || templateHtml.value
-    showAlert(res.data.message || 'Plantilla Word (.docx) procesada y desglosada correctamente.', 'success')
-  } catch (err) {
+    const data = await uploadPresentationLetterWord(formData)
+    templateHtml.value = data.templateHtml || templateHtml.value
+    showAlert(data.message || 'Plantilla Word (.docx) procesada y desglosada correctamente.', 'success')
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al procesar el archivo Word.', 'danger')
   } finally {
     isUploadingWord.value = false
-    event.target.value = ''
+    if (target) target.value = ''
   }
 })
 
@@ -198,23 +206,22 @@ function triggerFileUpload() {
   }
 }
 
-const handleFileUpload = guardMutation(async (event) => {
-  const file = event.target.files[0]
+const handleFileUpload = guardMutation(async (event: Event) => {
+  const target = event.target as HTMLInputElement | null
+  const file = target?.files?.[0]
   if (!file) return
 
   const formData = new FormData()
   formData.append('file', file)
 
   try {
-    const res = await apiClient.post('/v1/system/settings/template/presentation-letter/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
-    showAlert(res.data.message || 'Archivo de plantilla aplicado.', 'success')
+    const data = await uploadPresentationLetterHtml(formData)
+    showAlert(data.message || 'Archivo de plantilla aplicado.', 'success')
     await loadTemplate()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al subir el archivo HTML.', 'danger')
   } finally {
-    event.target.value = ''
+    if (target) target.value = ''
   }
 })
 
@@ -228,10 +235,10 @@ const handleResetTemplate = guardMutation(async () => {
   if (!confirmed) return
 
   try {
-    const res = await apiClient.post('/v1/system/settings/template/presentation-letter/reset')
-    showAlert(res.data.message || 'Plantilla restablecida por defecto.', 'success')
+    const data = await resetPresentationLetterTemplate()
+    showAlert(data.message || 'Plantilla restablecida por defecto.', 'success')
     await loadTemplate()
-  } catch (err) {
+  } catch (err: any) {
     showAlert(err.response?.data?.message || 'Error al restablecer la plantilla.', 'danger')
   }
 })

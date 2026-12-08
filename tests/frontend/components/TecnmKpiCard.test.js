@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
-import TecnmKpiCard from '@/components/common/TecnmKpiCard.vue'
+import TecnmKpiCard from '@/shared/components/TecnmKpiCard.vue'
 
 describe('TecnmKpiCard.vue', () => {
   it('renders title, value and subtext correctly', () => {

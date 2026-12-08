@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
-import TecnmPagination from '@/components/common/TecnmPagination.vue'
+import TecnmPagination from '@/shared/components/TecnmPagination.vue'
 
 describe('TecnmPagination.vue', () => {
   it('does not render anything when totalCount is 0', () => {

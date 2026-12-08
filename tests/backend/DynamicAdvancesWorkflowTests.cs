@@ -307,10 +307,6 @@ public class DynamicAdvancesWorkflowTests
         db.Projects.Add(project);
         await db.SaveChangesAsync();
 
-        var mockEvalRepo = new Mock<IEvaluationRepository>();
-        mockEvalRepo.Setup(r => r.SaveEvaluationAsync(It.IsAny<Evaluation>()))
-            .ReturnsAsync((Evaluation e) => e);
-
         var mockCurrentUser = new Mock<ICurrentUserService>();
         mockCurrentUser.Setup(u => u.UserId).Returns(advisor.Id);
         mockCurrentUser.Setup(u => u.Email).Returns(advisorEmail);
@@ -329,7 +325,7 @@ public class DynamicAdvancesWorkflowTests
         var mockEmailTemplate = new Mock<IEmailTemplateService>();
 
         var evalService = new EvaluationService(
-            mockEvalRepo.Object,
+            db,
             mockCurrentUser.Object,
             mockAdvisorRepo.Object,
             mockProjectRepo.Object,
@@ -357,7 +353,6 @@ public class DynamicAdvancesWorkflowTests
     {
         var docRepo = new DocumentRepository(db);
         var mockProjectRepo = new Mock<IProjectRepository>();
-        var mockStudentRepo = new Mock<IStudentRepository>();
         var mockCurrentUser = new Mock<ICurrentUserService>();
         var mockEmailQueue = new Mock<IEmailQueue>();
         var mockEmailTemplate = new Mock<IEmailTemplateService>();
@@ -365,13 +360,10 @@ public class DynamicAdvancesWorkflowTests
         mockProjectRepo.Setup(r => r.GetByIdAsync(It.IsAny<long>()))
             .ReturnsAsync((long id) => db.Projects.Find(id));
 
-        mockStudentRepo.Setup(r => r.GetByIdAsync(It.IsAny<long>()))
-            .ReturnsAsync((long id) => db.Students.Find(id));
-
         return new DocumentService(
             docRepo,
             mockProjectRepo.Object,
-            mockStudentRepo.Object,
+            db,
             mockCurrentUser.Object,
             mockEmailQueue.Object,
             mockEmailTemplate.Object

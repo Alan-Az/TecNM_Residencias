@@ -9,21 +9,21 @@ public class AdvisorService : IAdvisorService
 {
     private readonly IAdvisorRepository _advisorRepository;
     private readonly IProjectRepository _projectRepository;
-    private readonly IStudentRepository _studentRepository;
-    private readonly IRoleRepository _roleRepository;
+    private readonly AppDbContext _context;
+    private readonly IRoleService _roleService;
     private readonly ICurrentUserService _currentUser;
 
     public AdvisorService(
         IAdvisorRepository advisorRepository,
         IProjectRepository projectRepository,
-        IStudentRepository studentRepository,
-        IRoleRepository roleRepository,
+        AppDbContext context,
+        IRoleService roleService,
         ICurrentUserService currentUser)
     {
         _advisorRepository = advisorRepository;
         _projectRepository = projectRepository;
-        _studentRepository = studentRepository;
-        _roleRepository = roleRepository;
+        _context = context;
+        _roleService = roleService;
         _currentUser = currentUser;
     }
 
@@ -119,7 +119,7 @@ public class AdvisorService : IAdvisorService
         {
             return Result<AdvisorResponseDto>.Failure($"Ya existe un asesor registrado con el correo '{cleanEmail}'.");
         }
-        await _roleRepository.EnsureUserRoleAsync(cleanEmail, "advisor", _currentUser.UserId);
+        await _roleService.EnsureUserRoleAsync(cleanEmail, "advisor", _currentUser.UserId);
 
         var departmentId = dto.DepartmentId;
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
@@ -244,13 +244,14 @@ public class AdvisorService : IAdvisorService
 
         if (project.StudentId > 0)
         {
-            var student = await _studentRepository.GetByIdAsync(project.StudentId);
+            var student = await _context.FindAccessibleStudentByIdAsync(_currentUser, project.StudentId);
             if (student != null)
             {
                 student.AdvisorId = dto.AdvisorId;
                 student.UpdatedAt = DateTime.UtcNow;
                 student.UpdatedBy = _currentUser.Email;
-                await _studentRepository.UpdateAsync(student);
+                _context.Students.Update(student);
+                await _context.SaveChangesAsync();
             }
         }
 
@@ -452,7 +453,7 @@ public class AdvisorService : IAdvisorService
                 result.Skipped.Add($"Fila {rowNum}: Omitido. Ya existe el asesor '{cleanName}' asociado al correo '{cleanEmail}'.");
                 continue;
             }
-            await _roleRepository.EnsureUserRoleAsync(cleanEmail, "advisor", _currentUser.UserId);
+            await _roleService.EnsureUserRoleAsync(cleanEmail, "advisor", _currentUser.UserId);
 
             var advisor = new Advisor
             {

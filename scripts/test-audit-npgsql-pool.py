@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='residencias-audit-npgsql-') as tmpdir:
         res = subprocess.run(
             [
                 'dotnet', 'test',
-                str(root / 'tests/backend/tests/backend.csproj'),
+                str(root / 'tests/backend/RTecNM_V2_Backend.Tests.csproj'),
                 '--no-restore',
                 '--filter', 'AuditSessionInterceptorTests',
             ],
@@ -70,4 +70,4 @@ with tempfile.TemporaryDirectory(prefix='residencias-audit-npgsql-') as tmpdir:
     finally:
         subprocess.run(['pg_ctl', '-D', str(data), '-m', 'immediate', '-w', 'stop'], capture_output=True, text=True)
 
-print('OK: AuditSessionInterceptor verificado con Npgsql pool=1 en PostgreSQL 18 aislado.')
+print('OK: AuditSessionInterceptor verificado con Npgsql pool=1 en PostgreSQL aislado.')

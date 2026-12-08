@@ -35,6 +35,7 @@ JWT_SECRET=test DB_EXTERNAL_PORT=5439 DB_HOST=postgres DB_PORT=5432 PROXY_PORT=8
 DB_CONTAINER=residencia-v2-db DB_REPLICA_CONTAINER=residencia-v2-db-replica
 BACKEND_CONTAINER=residencia-v2-backend BACKEND_2_CONTAINER=residencia-v2-backend-2
 ensure_dependency(){ :; }
+ensure_env_credentials(){ :; }
 ensure_docker_compose(){ :; }
 control_compose_ready(){ :; }
 control_require_tls(){ :; }

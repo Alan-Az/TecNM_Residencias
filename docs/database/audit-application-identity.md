@@ -2,19 +2,19 @@
 
 ## Estado
 
-La función `fn_audit_trigger()` registra en `audit_logs.app_user_id` el valor de `app.current_user_id`, o `NULL` cuando no se ha definido. La inspección del backend no encontró ninguna asignación de ese parámetro; por tanto, **todavía no se acredita la identidad del usuario de aplicación en general**. Los eventos existentes pueden tener `NULL`. No se modificaron la base real ni el backend.
+`AuditSessionInterceptor` se registra en `AppDbContext` y asigna `app.current_user_id` con `SELECT set_config(..., true)` cuando EF Core inicia o reutiliza una transacción. El actor procede de `ICurrentUserService.UserId` solo cuando la solicitud está autenticada y el identificador es positivo. `fn_audit_trigger()` guarda ese valor en `audit_logs.app_user_id`; tareas sin actor conservan `NULL`.
 
-`CurrentUserService.UserId` obtiene un identificador numérico de los claims y devuelve 0 cuando no existe. La integración debe definir si ese valor representa al usuario local de Residencias, diferenciándolo del UUID de LoginControl, y registrar ausencia de actor en tareas de arranque o segundo plano. Solo se puede emplear un claim ya autenticado y validado; nunca un valor proporcionado libremente en la solicitud.
+`CurrentUserService.UserId` obtiene el ID de los claims validados por LoginControl. La atribución refleja el ID numérico de aplicación, no el UUID central. Solo se usa un claim autenticado; nunca un valor proporcionado libremente en la solicitud.
 
 ## Ensayo en PostgreSQL aislado
 
 ```bash
-python3 scripts/test-audit-transaction-scope.py
+python3 scripts/test-audit-npgsql-pool.py
 ```
 
-Se ejecutó en PostgreSQL 18.7 en una sola sesión monousuario con un clúster temporal. El ensayo crea el trigger de la migración 06, asigna actores con `set_config('app.current_user_id', actor, true)` en la misma transacción que las escrituras y verifica commits, rollback, rollback a savepoint y transacciones posteriores sin actor. También demuestra que asignar el actor en una transacción y escribir en otra no atribuye el evento. No abre conexiones al servicio configurado ni modifica datos reales.
+El ensayo crea PostgreSQL temporal y ejecuta `AuditSessionInterceptorTests` con Npgsql y `Maximum Pool Size=1`. Alterna usuarios y una operación sin actor en la conexión reutilizada y comprueba commits, rollback y ausencia de filtración de identidad. No modifica datos reales.
 
-La opción `true` limita el ajuste a la transacción; una implementación debe asignarlo **dentro de cada transacción de escritura y en la misma conexión física**. No basta configurarlo una vez al abrir una conexión ni ejecutar `set_config` como comando independiente en autocommit. No usar un ajuste de sesión permanente: podría atribuir el siguiente trabajo a la persona anterior si la conexión se reutiliza o su limpieza falla. La prueba anterior reutiliza una sesión del servidor, pero **no prueba Npgsql ni su pool de conexiones**.
+La opción `true` limita el ajuste a la transacción. El interceptor se ejecuta con la transacción de EF Core en la misma conexión física; no deja un valor de sesión persistente en el pool.
 
 ## Cobertura y precauciones para una implementación
 
@@ -24,4 +24,4 @@ La opción `true` limita el ajuste a la transacción; una implementación debe a
 - La identidad debe establecerse con parámetros SQL, sin interpolación. `app.current_user_id` es un parámetro personalizado que un cliente con acceso SQL puede cambiar: es atribución declarada por el backend, no una prueba criptográfica frente a una credencial de base comprometida. Los permisos de conexión y el acceso a auditoría siguen siendo necesarios.
 - Una solución viable debe documentar propiedad y ciclo de vida de transacciones, comportamiento sin HTTP, cancelaciones y excepciones, conexión y estado tras reintentos y savepoints, y cobertura tanto de EF como del SQL directo. Debe ensayarse con Npgsql y pool real de tamaño 1: alternar usuarios y procesos sin actor en la misma conexión física, incluyendo commit, rollback, errores, cancelación, reintento y transacción ya existente. Probar adicionalmente comandos directos, concurrencia y aislamiento entre solicitudes.
 
-Hasta contar con esas pruebas no se ha incorporado un interceptor ni un ajuste de sesión global, porque podrían introducir atribuciones incorrectas o cambiar el comportamiento transaccional. La prueba monousuario demuestra el alcance de PostgreSQL, no garantiza por sí sola seguridad del pooling ni cobertura de todas las rutas.
+La cobertura documentada aplica a transacciones EF Core. Las escrituras fuera de EF, comandos directos, tareas de fondo y accesos añadidos después deben revisarse para no atribuir un actor ausente o incorrecto. La prueba aislada acredita el escenario de pool ensayado, no demuestra por sí sola cobertura exhaustiva de toda ruta operativa.

@@ -12,11 +12,11 @@ Route content uses `UiBasePage`, fluid by default. Sign-in and the public missin
 
 Styles load in this order.
 
-1. `frontend/src/shared/styles/global.css` defines light and dark semantic tokens and styles for shared components.
-2. `frontend/src/assets/css/tecnm-theme.css` links the existing institutional names to those semantic tokens.
-3. `frontend/src/assets/css/main.css` provides established layout, typography and business-view styles.
+1. `src/frontend/src/shared/styles/global.css` defines light and dark semantic tokens and styles for shared components.
+2. `src/frontend/src/assets/css/tecnm-theme.css` links the existing institutional names to those semantic tokens.
+3. `src/frontend/src/assets/css/main.css` provides established layout, typography and business-view styles.
 
-Use semantic tokens for view colors and shared components for page, table and dialog structure. Keep asynchronous submit controls disabled while their mutation is pending. See the [frontend design guide](../../frontend/DESIGN.md) for implementation details.
+Use semantic tokens for view colors and shared components for page, table and dialog structure. Keep asynchronous submit controls disabled while their mutation is pending. See the [frontend design guide](../../src/frontend/DESIGN.md) for implementation details.
 
 ---
 

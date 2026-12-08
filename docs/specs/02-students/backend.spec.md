@@ -1,22 +1,20 @@
 # 02 - Students Domain Specification (Backend C# .NET 10 + EF Core 10)
 
-Module: `src/Students/`  
+Module: `src/backend/Modules/Students/`
 Domain: Student Registration, Profile & Academic Management  
-Tech Stack: **C# .NET 10** (ASP.NET Core Web API), **Entity Framework Core 10**, **PostgreSQL 18**
+Tech Stack: **C# .NET 10** (ASP.NET Core Web API), **Entity Framework Core 10**, **PostgreSQL 19**
 
 ---
 
 ## 1. Colocated Files (Vertical Slice C#)
 
-- `src/Students/StudentsController.cs`
-- `src/Students/StudentService.cs`
-- `src/Students/IStudentRepository.cs`
-- `src/Students/StudentRepository.cs`
-- `src/Students/CreateStudentDto.cs`
-- `src/Students/UpdateStudentDto.cs`
-- `src/Students/StudentResponseDto.cs`
-- `src/Students/StudentConfiguration.cs` (EF Core `IEntityTypeConfiguration<Student>`)
-- `src/Students/Student.cs`
+- `src/backend/Modules/Students/StudentsController.cs`
+- `src/backend/Modules/Students/StudentService.cs`
+- `src/backend/Modules/Students/CreateStudentDto.cs`
+- `src/backend/Modules/Students/UpdateStudentDto.cs`
+- `src/backend/Modules/Students/StudentResponseDto.cs`
+- `src/backend/Modules/Students/StudentConfiguration.cs` (EF Core `IEntityTypeConfiguration<Student>`)
+- `src/backend/Modules/Students/Student.cs`
 
 ---
 
@@ -50,15 +48,17 @@ Tech Stack: **C# .NET 10** (ASP.NET Core Web API), **Entity Framework Core 10**,
 
 ---
 
-## 3. Business Rules & EF Core PostgreSQL 18 Mapping
+## 3. Business Rules & EF Core PostgreSQL 19 Mapping
 
 1. **Protocol (`IsActive`)**: `IsActive` must never appear in `UpdateStudentDto`. State toggling is handled exclusively via `DELETE` and `PATCH /activate`.
-2. **Database Schema (PostgreSQL 18 `students` table)**:
-   - `id` (`BIGSERIAL`, PK)
-   - `user_id` (`BIGINT`, FK `users.id`, UNIQUE)
-   - `control_number` (`VARCHAR(20)`, UNIQUE, NOT NULL)
-   - `first_name` (`VARCHAR(100)`, NOT NULL)
-   - `last_name` (`VARCHAR(100)`, NOT NULL)
-   - `career_id` (`BIGINT`, FK `academic_careers.id`, NOT NULL)
-   - `gpa` (`NUMERIC(5,2)`, NOT NULL)
+2. **Database Schema (PostgreSQL 19 `students` table)**:
+   - `id` (`BIGINT`, PK, identity-generated)
+   - `login_control_user_id` (`UUID`, nullable, unique when present; logical cross-database reference, no FK)
+   - `email` (`VARCHAR(150)`, unique, NOT NULL)
+   - `control_number` (`VARCHAR(20)`, unique, NOT NULL)
+   - `first_name`, `last_name_1`, `last_name_2`, `career_id`, `academic_period_id`, `advisor_id`, `gpa` and presentation letter/deadline fields.
    - Audit columns (`is_active`, `is_visible`, `display_order`, `created_by`, `updated_by`, `deleted_by`, `created_at`, `updated_at`, `deleted_at`).
+
+### 3.1 External eligibility checks
+
+`POST /api/v1/students/{id}/sync-requirements` checks `SOCIAL_SERVICE`, `COMPLEMENTARY_ACTIVITIES`, `NO_SPECIAL_COURSES` and `REQUIRED_SEMESTER` through `ExternalRequirementsService`. Each module uses an optional `BaseUrl` and `ApiKey` under `ExternalModules`; Compose maps these to the `EXTERNAL_*` settings in `.env.example`. Responses use `{ "met": boolean, "updatedAt": "ISO-8601 or null" }` and Bearer authentication. A missing setting, HTTP error, timeout or network failure keeps the latest locally recorded value. Automated tests use an in-memory HTTP handler and must not call institutional services.

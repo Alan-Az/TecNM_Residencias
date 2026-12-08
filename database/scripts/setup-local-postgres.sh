@@ -112,6 +112,13 @@ if [ -z "$ACTIVE_PORT" ]; then
 fi
 echo -e "   ${CYAN}ℹ️  PostgreSQL nativo detectado en puerto ${ACTIVE_PORT}.${NC}"
 
+SERVER_VERSION_NUM="$(run_privileged su - postgres -c "psql -p ${ACTIVE_PORT} -tAc 'SHOW server_version_num;'" | tr -d '[:space:]')"
+if [[ ! "$SERVER_VERSION_NUM" =~ ^[0-9]+$ ]] || (( SERVER_VERSION_NUM < 190000 || SERVER_VERSION_NUM >= 200000 )); then
+    echo "Se requiere PostgreSQL 19 nativo (server_version_num 190000–199999); encontrado: ${SERVER_VERSION_NUM:-desconocido}." >&2
+    exit 1
+fi
+echo -e "   ${GREEN}✅ PostgreSQL 19 verificado.${NC}"
+
 if [ "$ACTIVE_PORT" != "$DB_PORT" ]; then
     echo -e "${RED}❌ PostgreSQL ya usa el puerto ${ACTIVE_PORT}. No se cambiará su configuración porque podría afectar otras aplicaciones.${NC}"
     echo -e "   Para usar esta instancia con Residencias, configura DB_EXTERNAL_PORT=${ACTIVE_PORT} en .env y vuelve a ejecutar el panel."

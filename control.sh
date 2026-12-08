@@ -214,7 +214,7 @@ control_prepare_native_backend() {
         printf '%s\n' 'Configura JWT_SECRET en .env antes de iniciar el backend.' >&2
         return 1
     fi
-    dotnet restore "$SCRIPT_DIR/backend/TecNM.Residency.csproj"
+    dotnet restore "$SCRIPT_DIR/src/backend/TecNM.Residency.csproj"
 }
 
 control_prepare_native_frontend() {
@@ -225,9 +225,9 @@ control_prepare_native_frontend() {
         return 1
     fi
     (
-        cd "$SCRIPT_DIR/frontend" || exit 1
+        cd "$SCRIPT_DIR/src/frontend" || exit 1
         if [[ ! -f package-lock.json ]]; then
-            printf '%s\n' 'Falta frontend/package-lock.json para instalar las dependencias.' >&2
+            printf '%s\n' 'Falta src/frontend/package-lock.json para instalar las dependencias.' >&2
             exit 1
         fi
         if [[ ! -f node_modules/vite/bin/vite.js || ! -f node_modules/vue-tsc/bin/vue-tsc.js ]] ||
@@ -341,7 +341,7 @@ stop_conflicting_db() {
     if [ "$target_mode" != "docker" ]; then
         if is_container_running "$DB_CONTAINER" || is_container_running "$DB_REPLICA_CONTAINER"; then
             echo -e "   ${YELLOW}🔄 Deteniendo contenedores de BD Docker para usar PostgreSQL local en puerto ${DB_EXTERNAL_PORT}...${NC}"
-            dc_cmd stop postgres postgres_replica 2>/dev/null || true
+            dc_cmd stop postgres postgres_replica 2>/dev/null || return 1
         fi
     fi
 }
@@ -423,7 +423,7 @@ start_backend_in_mode() {
         ConnectionStrings__DefaultConnection="$connection" \
         ConnectionStrings__ReadReplicaConnection="$connection" \
         Jwt__Secret="$JWT_SECRET" \
-        nohup dotnet run --no-restore --project "$SCRIPT_DIR/backend/TecNM.Residency.csproj" --launch-profile http \
+        nohup dotnet run --no-restore --project "$SCRIPT_DIR/src/backend/TecNM.Residency.csproj" --launch-profile http \
             > "$PID_DIR/backend.log" 2>&1 &
         echo $! > "$PID_DIR/backend.pid"
         echo -e "   ${GREEN}Backend local solicitado (PID $(cat "$PID_DIR/backend.pid"), log: .run/backend.log).${NC}"
@@ -441,7 +441,7 @@ start_frontend_in_mode() {
     else
         stop_local_pid "$PID_DIR/frontend.pid" "Frontend" || return 1
         (
-            cd "$SCRIPT_DIR/frontend" || exit 1
+            cd "$SCRIPT_DIR/src/frontend" || exit 1
             nohup npm run dev > "$PID_DIR/frontend.log" 2>&1 &
             echo $! > "$PID_DIR/frontend.pid"
         ) || return 1

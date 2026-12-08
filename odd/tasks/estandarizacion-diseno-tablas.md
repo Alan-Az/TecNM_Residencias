@@ -36,3 +36,4 @@ Seguimiento de tareas y aseguramiento de ciclos de vida.
 ## Log
 - L1: "bueno entonces empieza a implmentar el plan al proyecto, teneindo cuidado de dañar los procesos y ciclos del proyecto en este punto, tamdno como prioridad, la eficiencia, coerencia, ciclos, entre otros puntos para que no se dañe el sistema, estos puntos son mas importantes que la velocidad de las modifcaciones que realizes"
 - L2: Implementación finalizada y verificada con 34/34 pruebas en backend (.NET 10) y build sin errores en frontend (Vite).
+- L3: Se convirtió el "Calendario de Formatos Obligatorios (29 y 30)" del dashboard de estudiante (`DashboardStudentMain.vue`) de tarjetas a tabla con columnas Formato, Descripción, Fecha Límite, Estado de Entrega, Plazo y Observaciones. Verificado con `pnpm build` y 65/65 pruebas de frontend; frontend recompilado en el contenedor local.

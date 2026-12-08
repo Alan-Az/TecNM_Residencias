@@ -1,7 +1,7 @@
 # Documentación Técnica y Justificación de la Base de Datos (`postgre_recidencias`)
 
 **Motor:** PostgreSQL (instancia nativa en SO puerto `5439` / contenedor `residencia-v2-db` puerto interno `5432`)  
-**Fuentes de definición:** `docs/database/01_schema_and_essential_seeds.sql`, `docs/database/migrations/*.sql` y `backend/Data/AppDbContext.cs`
+**Fuentes de definición:** `docs/database/01_schema_and_essential_seeds.sql`, `docs/database/migrations/*.sql` y `src/backend/Data/AppDbContext.cs`
 
 ---
 

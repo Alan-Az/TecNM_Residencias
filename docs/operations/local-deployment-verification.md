@@ -65,7 +65,7 @@ La inicialización de un volumen nuevo aplica las migraciones y crea la cuenta m
 
 La cuenta de aplicación puede consultar y modificar los datos que usa la API y añadir registros de auditoría. PostgreSQL le impide conectarse a otras bases, modificar el esquema permanente, administrar roles o borrar la auditoría. El primario y la réplica aplican esa restricción de conexión.
 
-En el panel, selecciona PostgreSQL y backend en Docker para el flujo predeterminado. Un backend en el host solo usa el PostgreSQL de Docker cuando activas explícitamente `docker-compose.dev.yml`. Para PostgreSQL nativo, usa el aprovisionamiento de Linux o una instalación nativa ya preparada por su administrador. La API local usa las mismas credenciales limitadas.
+El Compose predeterminado usa PostgreSQL y backend en Docker. Para PostgreSQL nativo en Linux, combina `docker-compose.yml` con `docker-compose.native.yml`; la guía de configuración está en [database-deployment-modes.md](database-deployment-modes.md). Un backend en el host solo usa PostgreSQL de Docker cuando activas explícitamente `docker-compose.dev.yml`. La API usa las mismas credenciales limitadas en ambos modos.
 
 ## Comprobación de dependencias en los paneles
 

@@ -7,7 +7,7 @@ export default defineConfig({
   resolve: {
     dedupe: ['vue', 'pinia', 'vue-router', 'axios'],
     alias: {
-      '@': fileURLToPath(new URL('../../frontend/src', import.meta.url)),
+      '@': fileURLToPath(new URL('../../src/frontend/src', import.meta.url)),
     },
   },
   test: {

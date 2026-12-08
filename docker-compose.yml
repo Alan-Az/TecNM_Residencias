@@ -79,7 +79,7 @@ services:
   backend:
     image: residenciastecnm-v2-backend:latest
     build:
-      context: ./backend
+      context: ./src/backend
       dockerfile: Dockerfile
       pull: false
     pull_policy: build
@@ -106,7 +106,21 @@ services:
       - LoginControl__ModuleId=${LOGIN_CONTROL_MODULE_ID:-}
       - LoginControl__ApiKey=${LOGIN_CONTROL_API_KEY:-}
       - LoginControl__CertificateSha256=${LOGIN_CONTROL_CERTIFICATE_SHA256:-}
+      - ExternalModules__SocialService__BaseUrl=${EXTERNAL_SOCIAL_SERVICE_BASE_URL:-}
+      - ExternalModules__SocialService__ApiKey=${EXTERNAL_SOCIAL_SERVICE_API_KEY:-}
+      - ExternalModules__ComplementaryActivities__BaseUrl=${EXTERNAL_COMPLEMENTARY_ACTIVITIES_BASE_URL:-}
+      - ExternalModules__ComplementaryActivities__ApiKey=${EXTERNAL_COMPLEMENTARY_ACTIVITIES_API_KEY:-}
+      - ExternalModules__AcademicControlSpecials__BaseUrl=${EXTERNAL_ACADEMIC_CONTROL_SPECIALS_BASE_URL:-}
+      - ExternalModules__AcademicControlSpecials__ApiKey=${EXTERNAL_ACADEMIC_CONTROL_SPECIALS_API_KEY:-}
+      - ExternalModules__AcademicControlSemester__BaseUrl=${EXTERNAL_ACADEMIC_CONTROL_SEMESTER_BASE_URL:-}
+      - ExternalModules__AcademicControlSemester__ApiKey=${EXTERNAL_ACADEMIC_CONTROL_SEMESTER_API_KEY:-}
       - Uploads__Path=uploads
+      - Backups__Directory=/app/backups
+      - Backups__Host=${DB_HOST:-postgres}
+      - Backups__Port=${DB_PORT:-5432}
+      - Backups__Database=${DB_NAME:-postgre_recidencias}
+      - Backups__Username=${DB_USER:-residency_user}
+      - Backups__Password=${DB_PASSWORD:-}
       - SmtpSettings__Host=${SMTP_HOST:-smtp.office365.com}
       - SmtpSettings__Port=${SMTP_PORT:-587}
       - SmtpSettings__SenderName=${SMTP_SENDER_NAME:-TecNM Residencias}
@@ -116,7 +130,8 @@ services:
       - SmtpSettings__EnableSsl=${SMTP_ENABLE_SSL:-true}
       - SmtpSettings__UseMockInDev=${SMTP_USE_MOCK:-true}
     volumes:
-      - ./backend/uploads:/app/uploads
+      - ./src/backend/uploads:/app/uploads
+      - ./backups:/app/backups
       - ./docker/nginx/certs:/run/tls:ro
     networks:
       - tecnm_internal
@@ -159,9 +174,24 @@ services:
       - LoginControl__ModuleId=${LOGIN_CONTROL_MODULE_ID:-}
       - LoginControl__ApiKey=${LOGIN_CONTROL_API_KEY:-}
       - LoginControl__CertificateSha256=${LOGIN_CONTROL_CERTIFICATE_SHA256:-}
+      - ExternalModules__SocialService__BaseUrl=${EXTERNAL_SOCIAL_SERVICE_BASE_URL:-}
+      - ExternalModules__SocialService__ApiKey=${EXTERNAL_SOCIAL_SERVICE_API_KEY:-}
+      - ExternalModules__ComplementaryActivities__BaseUrl=${EXTERNAL_COMPLEMENTARY_ACTIVITIES_BASE_URL:-}
+      - ExternalModules__ComplementaryActivities__ApiKey=${EXTERNAL_COMPLEMENTARY_ACTIVITIES_API_KEY:-}
+      - ExternalModules__AcademicControlSpecials__BaseUrl=${EXTERNAL_ACADEMIC_CONTROL_SPECIALS_BASE_URL:-}
+      - ExternalModules__AcademicControlSpecials__ApiKey=${EXTERNAL_ACADEMIC_CONTROL_SPECIALS_API_KEY:-}
+      - ExternalModules__AcademicControlSemester__BaseUrl=${EXTERNAL_ACADEMIC_CONTROL_SEMESTER_BASE_URL:-}
+      - ExternalModules__AcademicControlSemester__ApiKey=${EXTERNAL_ACADEMIC_CONTROL_SEMESTER_API_KEY:-}
       - Uploads__Path=uploads
+      - Backups__Directory=/app/backups
+      - Backups__Host=${DB_HOST:-postgres}
+      - Backups__Port=${DB_PORT:-5432}
+      - Backups__Database=${DB_NAME:-postgre_recidencias}
+      - Backups__Username=${DB_USER:-residency_user}
+      - Backups__Password=${DB_PASSWORD:-}
     volumes:
-      - ./backend/uploads:/app/uploads
+      - ./src/backend/uploads:/app/uploads
+      - ./backups:/app/backups
       - ./docker/nginx/certs:/run/tls:ro
     networks:
       - tecnm_internal
@@ -183,7 +213,7 @@ services:
 
   frontend:
     build:
-      context: ./frontend
+      context: ./src/frontend
       dockerfile: Dockerfile
       pull: false
     pull_policy: if_not_present

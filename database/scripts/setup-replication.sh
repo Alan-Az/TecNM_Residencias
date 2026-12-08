@@ -41,6 +41,13 @@ echo -e "${CYAN}================================================================
 ensure_dependency "psql" "PostgreSQL Client (psql)" "postgresql"
 ensure_dependency "pg_basebackup" "PostgreSQL pg_basebackup" "postgresql"
 
+SERVER_VERSION_NUM="$(run_privileged su - postgres -c "psql -p ${PRIMARY_PORT} -tAc 'SHOW server_version_num;'" | tr -d '[:space:]')"
+BASEBACKUP_VERSION="$(pg_basebackup --version | awk '{print $NF}')"
+if [[ ! "$SERVER_VERSION_NUM" =~ ^19[0-9]{4}$ || "$BASEBACKUP_VERSION" != 19.* ]]; then
+    echo "La replicación nativa requiere servidor y pg_basebackup PostgreSQL 19; servidor=${SERVER_VERSION_NUM:-desconocido}, cliente=${BASEBACKUP_VERSION:-desconocido}." >&2
+    exit 1
+fi
+
 # 1. Crear rol de replicación en el nodo Maestro
 echo -e "\n${CYAN}[1/3] Configurando rol de replicación '${REPL_USER}' en Maestro (${PRIMARY_PORT})...${NC}"
 REPL_EXISTS="$(run_privileged env PRIMARY_PORT="$PRIMARY_PORT" REPL_USER="$REPL_USER" su -m postgres -c 'printf "%s\n" "SELECT 1 FROM pg_roles WHERE rolname = :'\''repl_user'\'';" | psql -p "$PRIMARY_PORT" -tA -v repl_user="$REPL_USER"' | tr -d '[:space:]')"

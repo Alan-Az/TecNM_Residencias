@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\backend\TecNM.Residency.csproj" />
+    <ProjectReference Include="..\..\src\backend\TecNM.Residency.csproj" />
   </ItemGroup>
 
 </Project>

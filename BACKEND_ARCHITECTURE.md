@@ -23,7 +23,7 @@ API RESTful desarrollada sobre el ecosistema .NET para la gestión integral de R
 El proyecto organiza su código en función de capacidades y dominios de negocio (*Screaming Architecture*), en lugar de capas técnicas globales. Cada funcionalidad se encapsula en una rebanada vertical (*Vertical Slice*) independiente que incluye sus propias especificaciones bajo el enfoque **SDD (Spec-Driven Development)**.
 
 ```text
-backend/
+src/backend/
 │
 ├── Core/                             # Entidades compartidas y primitivos de dominio (BaseEntity, Result, PaginatedResult)
 │

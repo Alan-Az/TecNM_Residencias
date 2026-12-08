@@ -7,8 +7,8 @@
 
 | Área | Verificación |
 | --- | --- |
-| Backend | `dotnet build backend/TecNM.Residency.csproj` y `dotnet test tests/backend/RTecNM_V2_Backend.Tests.csproj` |
-| Frontend | `npm --prefix frontend ci`, `npm --prefix frontend run build` y Vitest según [tests/frontend/README.md](tests/frontend/README.md) |
+| Backend | `dotnet build src/backend/TecNM.Residency.csproj` y `dotnet test tests/backend/RTecNM_V2_Backend.Tests.csproj` |
+| Frontend | `npm --prefix src/frontend ci`, `npm --prefix src/frontend run build` y Vitest según [tests/frontend/README.md](tests/frontend/README.md) |
 | Compose | `python3 scripts/test-compose-network.py`, `python3 scripts/test-migration-failure.py` y `python3 scripts/test-control-replicas.py`. Ejecuta también el smoke HTTPS descrito en la [guía local](docs/operations/local-deployment-verification.md) |
 | Persistencia | Verifica esquema nuevo y migración sobre una copia aislada del esquema de origen. Comprueba datos, fallos y reintentos pertinentes. |
 

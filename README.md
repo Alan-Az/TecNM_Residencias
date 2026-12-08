@@ -8,7 +8,7 @@ Sistema integral web para la gestión, seguimiento, evaluación, dictaminación 
 
 El sistema está desarrollado con una arquitectura desacoplada de alto rendimiento y grado empresarial:
 
-- **Backend**: API REST desarrollada en **C# (.NET 10 Web API)** bajo el patrón **Vertical Slice Architecture (Screaming Architecture)**. Utiliza **PostgreSQL 18-alpine** como motor de base de datos relacional, implementa un sistema de **auditoría inmutable de 10 campos** (`CreatedAt`, `CreatedBy`, `CreatedIp`, `UpdatedAt`, `UpdatedBy`, `UpdatedIp`, `DeletedAt`, `DeletedBy`, `DeletedIp`, `IsDeleted`) con borrado lógico (*Soft Delete*), autenticación robusta mediante tokens **JWT Bearer**, control de acceso basado en roles (**RBAC**) con 6 roles institucionales y permisos granulares por módulo.
+- **Backend**: API REST desarrollada en **C# (.NET 10 Web API)** bajo arquitectura modular por dominio. Utiliza **PostgreSQL 19** en Compose o una instalación nativa Debian, auditoría transaccional, autenticación federada con **TecNM_LoginControl**, JWT Bearer y permisos por rol.
 - **Frontend**: Single Page Application (SPA) moderna desarrollada con **Vue 3 (Composition API + `<script setup>`)**, **Vite**, **Pinia** (gestión de estado reactivo) y **Vue Router** (con guardias de navegación RBAC), cumpliendo con los estándares de identidad gráfica institucional TecNM (Azul `#1B396A` y Oro `#C5A059`).
 - **Infraestructura**: Despliegue empaquetado y orquestado mediante **Docker** y **Nginx** como Proxy Reverso y servidor Web estático para la SPA.
 
@@ -60,7 +60,7 @@ Cliente Web ─────►│  [residencia-v2-frontend]                     
                   │                                                │            │
                   │                                                ▼            │
                   │                                      [residencia-v2-db]     │
-                  │                                        └── PostgreSQL 18    │
+                  │                                        └── PostgreSQL 19    │
                   └─────────────────────────────────────────────────────────────┘
 
                   ┌─────────────────────────────────────────────────────────────┐
@@ -107,25 +107,24 @@ TecnmResidencias/
 ├── docs/                           # Documentación técnica y scripts SQL
 │   ├── database/                   # Esquemas DDL, semillas y datos demo SQL
 │   └── specs/                      # Especificaciones funcionales de módulos 00 al 09
-├── RTecNM_V2_Backend/              # API REST en C# .NET 10 (Vertical Slice Architecture)
-└── RTecNM_V2_Frontend/             # Frontend SPA en Vite + Vue 3 + Nginx
+├── src/backend/                    # API REST en C# .NET 10
+├── src/frontend/                   # Frontend SPA en Vite + Vue 3 + Nginx
+├── tests/                          # Pruebas backend y frontend
+└── docker-compose.native.yml       # Override para PostgreSQL nativo
 ```
 
 ---
 
 ## ⚙️ Análisis Detallado del Backend y sus Componentes
 
-El servidor Backend (`RTecNM_V2_Backend`) está construido en **C# (.NET 10 Web API)** implementando el patrón de diseño **Vertical Slice Architecture (Screaming Architecture)**. A diferencia de las arquitecturas tradicionales por capas (Controladores, Servicios, Repositorios globales separadas), Vertical Slice organiza el código en rebanadas funcionales autosuficientes agrupadas por módulo de negocio.
+El servidor Backend (`src/backend/`) está construido en **C# (.NET 10 Web API)** con módulos organizados por dominio de negocio.
 
 ### 🏛️ Características Transversales de la Arquitectura Backend
 
 1. **Patrón Vertical Slice (Colocation)**: Cada módulo contiene sus propios controladores (`*Controller.cs`), interfaces y servicios (`*Service.cs`), repositorios (`*Repository.cs`), Data Transfer Objects (`DTOs`) y validaciones en la misma estructura modular.
-2. **Auditoría Inmutable en 10 Campos**: Todas las entidades principales heredan una estructura de auditoría integral y transparente que registra:
-   - `CreatedAt`, `CreatedBy`, `CreatedIp` (Creación de registros)
-   - `UpdatedAt`, `UpdatedBy`, `UpdatedIp` (Modificaciones)
-   - `DeletedAt`, `DeletedBy`, `DeletedIp`, `IsDeleted` (Borrado lógico o *Soft Delete*)
+2. **Auditoría de cambios**: El backend atribuye modificaciones a la identidad federada por transacción; `audit_logs` registra cambios y redacta claves sensibles. La bitácora se particiona por mes UTC.
 3. **Control de Acceso basado en Roles (RBAC Granular)**: Autenticación vía JWT Bearer Tokens con validación de issuer/audience y tiempo de expiración estricto (`ClockSkew = TimeSpan.Zero`). Asignación dinámica de permisos por módulo y rol.
-4. **Acceso a Datos Optimizado**: Uso de **Entity Framework Core 10 + Npgsql** mapeando tipos nativos de PostgreSQL 18.
+4. **Acceso a Datos**: Uso de **Entity Framework Core 10 + Npgsql** sobre PostgreSQL 19.
 
 ---
 
@@ -134,7 +133,7 @@ El servidor Backend (`RTecNM_V2_Backend`) está construido en **C# (.NET 10 Web 
 El backend se compone de **11 módulos funcionales**:
 
 #### 1. `Auth/` (Autenticación y Seguridad RBAC)
-- **Responsabilidad**: Gestión de identidad de usuarios, hashing seguro de contraseñas con `BCrypt.Net`, generación y validación de JSON Web Tokens (JWT), refresco de claims, limpieza/sincronización de perfiles según cambios de rol y control de permisos RBAC.
+- **Responsabilidad**: Integración con TecNM_LoginControl, emisión y validación de JWT, sincronización de perfiles y control de permisos RBAC. LoginControl es el sistema central de identidad.
 - **Componentes Clave**: `AuthController`, `RoleController`, `AuthService`, `RoleService`, `AuthRepository`, `RoleRepository`, `DbSeeder`.
 - **Inicialización**: el esquema SQL base carga los catálogos y permisos esenciales. Las migraciones se aplican fuera del proceso de la API.
 
@@ -212,7 +211,7 @@ Petición API ───────►│ └── /api/*     ──► Proxy P
 
 ### 1. Rol de Nginx en Producción (`nginx.conf`)
 
-El archivo [`nginx.conf`](file:///home/lux_az/Documentos/Dev/Recidencias/TecnmResidencias/RTecNM_V2_Frontend/nginx.conf) cumple dos funciones críticas en el contenedor `residencia-v2-frontend`:
+El archivo [`nginx.conf`](src/frontend/nginx.conf) cumple dos funciones críticas en el contenedor `residencia-v2-frontend`:
 - **Servidor Web Estático Ultra-Rápido**: Entrega los archivos Javascript, CSS y HTML compilados por Vite desde `/usr/share/nginx/html` utilizando compresión y manejo eficiente de rutas SPA (`try_files $uri $uri/ /index.html`).
 - **Reverse Proxy (Proxy Reverso API)**: Intercepta todas las llamadas cuyo path inicia con `/api/` y las reenvía internamente al contenedor `http://backend:5185/api/`.
 
@@ -225,11 +224,11 @@ El archivo [`nginx.conf`](file:///home/lux_az/Documentos/Dev/Recidencias/TecnmRe
 
 Tanto el backend como el frontend utilizan **Multi-Stage Builds** para mantener las imágenes finales lo más pequeñas y seguras posible:
 
-- **Backend (`RTecNM_V2_Backend/Dockerfile`)**:
+- **Backend (`src/backend/Dockerfile`)**:
   - *Etapa 1 (Build)*: Utiliza `mcr.microsoft.com/dotnet/sdk:10.0` para restaurar dependencias NuGet y compilar la API REST en modo Release.
   - *Etapa 2 (Runtime Final)*: Copia únicamente los binarios publicados a la imagen ligera `mcr.microsoft.com/dotnet/aspnet:10.0`, reduciendo drásticamente el tamaño de la imagen y omitiendo herramientas de compilación no necesarias en ejecución.
 
-- **Frontend (`RTecNM_V2_Frontend/Dockerfile`)**:
+- **Frontend (`src/frontend/Dockerfile`)**:
   - *Etapa 1 (Build)*: Utiliza `node:20-alpine` para instalar paquetes vía `npm` y generar la compilación optimizada de producción (`dist/`).
   - *Etapa 2 (Runtime Final)*: Copia únicamente la carpeta `dist/` y el archivo `nginx.conf` a una imagen ultraligera de `nginx:alpine`, expuesta en el puerto `80`.
 
@@ -243,10 +242,10 @@ La arquitectura de este sistema fue seleccionada meticulosamente para resolver l
 - **Problema de la Arquitectura en Capas Tradicional**: En arquitecturas monolíticas por capas (Controllers, Services, Repositories), una sola funcionalidad (ej. registrar un anteproyecto) requiere modificar 5 o 6 archivos esparcidos en carpetas totalmente alejadas.
 - **Solución Vertical Slice**: Organiza el proyecto en rebanadas verticales acopladas al **dominio de negocio**. Cada carpeta (`Projects`, `Students`, `Auth`) grita inmediatamente lo que hace el sistema. Cambiar el flujo de anteproyectos no afecta al módulo de empresas ni de evaluaciones, reduciendo la fricción entre desarrolladores y previniendo efectos secundarios colaterales.
 
-### 2. ¿Por qué C# .NET 10 + PostgreSQL 18?
+### 2. ¿Por qué C# .NET 10 + PostgreSQL 19?
 - **Rendimiento y Escalabilidad**: .NET 10 es una de las plataformas Web API de mayor velocidad en procesamiento de peticiones por segundo a nivel mundial.
 - **Seguridad Tipada y Mantenibilidad**: C# 13 ofrece tipado estático fuerte, manejo transparente de asincronía (`async/await`) y una integración madura con **EF Core 10**.
-- **PostgreSQL 18**: Base de datos relacional de grado empresarial, elegida por su soporte nativo para vistas SQL optimizadas en el motor de búsqueda multitabla, soporte JSONB, integridad referencial inquebrantable y licencia Open Source sin costos de licenciamiento institucional.
+- **PostgreSQL 19**: Motor de base de datos relacional usado en el Compose vigente y en el modo nativo Debian documentado. Consulta la [guía de modos](docs/operations/database-deployment-modes.md) para seleccionar la instalación.
 
 ### 3. ¿Por qué Desacoplamiento SPA (Vue 3) + REST API (.NET 10)?
 - **Separación Limpia de Responsabilidades**: El frontend es responsable únicamente de la experiencia de usuario (UX/UI reactiva) y el backend es responsable de la lógica de negocio, validaciones, seguridad y persistencia de datos.
@@ -258,7 +257,7 @@ La arquitectura de este sistema fue seleccionada meticulosamente para resolver l
 
 ---
 
-## 📁 Estructura del Frontend (`RTecNM_V2_Frontend/`)
+## 📁 Estructura del Frontend (`src/frontend/`)
 
 Construido con **Vue 3 (`<script setup>`)**, **Vite**, **Pinia**, **Vue Router** y **Axios**:
 - **`src/`**
@@ -316,7 +315,7 @@ Construido con **Vue 3 (`<script setup>`)**, **Vite**, **Pinia**, **Vue Router**
 | `dotnet run` | Ejecuta la API REST en `http://localhost:5185` |
 | `dotnet test` | Ejecuta las pruebas unitarias y de integración |
 | `./deploy-server.sh` | Ejecuta el flujo automatizado de despliegue en servidor de producción (Ubuntu) |
-| `docker-compose up -d postgres` | Inicia únicamente el contenedor PostgreSQL 18 (Modo Dev) |
-| `docker-compose up -d --build` | Inicia los 3 contenedores Docker (Modo Producción) |
+| `docker compose up -d postgres` | Inicia el PostgreSQL de Compose |
+| `docker compose up -d --build` | Inicia el stack contenerizado |
 | `docker-compose logs -f` | Muestra los logs en tiempo real de los contenedores Docker |
 | `docker-compose down` | Detiene y remueve los contenedores en ejecución |

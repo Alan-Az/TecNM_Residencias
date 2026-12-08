@@ -26,7 +26,7 @@ El proyecto adopta el patrón **Vertical Slice** bajo los principios de **Scream
 ### Mapa Estructural
 
 ```text
-frontend/
+src/frontend/
 ├── public/                 # Recursos estáticos globales servidos directamente
 ├── src/
 │   ├── app/                # Inicialización y configuración raíz del SPA

@@ -109,6 +109,11 @@ public class LoginControlStudentTests
         await db.SaveChangesAsync();
         Assert.False((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
         Assert.Null(student.LoginControlUserId);
+
+        // AutoRegisterStudentAsync requiere al menos una carrera activa en BD para auto-aprovisionar alumnos ausentes
+        db.Careers.Add(new Career { Id = 1, Code = "ISC", Name = "Ingeniería en Sistemas Computacionales", IsActive = true });
+        await db.SaveChangesAsync();
+
         Assert.True((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "ausente@monclova.tecnm.mx")).IsSuccess);
     }
 

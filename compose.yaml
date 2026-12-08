@@ -1,3 +1,6 @@
+# Legacy single-node dev compose used only by scripts/setup-dev.py.
+# Canonical stack startup: docker compose -f docker-compose.yml up -d --build --wait
+# (with -f docker-compose.native.yml for native host PostgreSQL).
 name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}
 services:
   db:
@@ -24,7 +27,7 @@ services:
     restart: unless-stopped
 
   backend:
-    build: ./backend
+    build: ./src/backend
     image: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-backend:local
     container_name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-backend
     environment:
@@ -44,7 +47,7 @@ services:
       - "127.0.0.1:${TECNM_BACKEND_PORT:-7001}:5185"
     volumes:
       - ./.docker/certs:/run/tls:ro
-      - ./backend/uploads:/app/uploads
+      - ./src/backend/uploads:/app/uploads
     networks: [web, data]
     depends_on:
       db:
@@ -58,7 +61,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build: ./src/frontend
     image: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-frontend:local
     container_name: ${COMPOSE_PROJECT_NAME:-tecnm-residencias}-frontend
     ports:

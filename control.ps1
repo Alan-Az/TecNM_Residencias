@@ -254,7 +254,7 @@ function Prepare-LocalBackend {
         $versions = & $Name --list-sdks
         return ($LASTEXITCODE -eq 0 -and [bool]($versions -match '^10\.'))
     } | Out-Null
-    $project = Join-Path $ScriptDir "backend/TecNM.Residency.csproj"
+    $project = Join-Path $ScriptDir "src/backend/TecNM.Residency.csproj"
     dotnet restore $project
     if ($LASTEXITCODE -ne 0) { throw "Falló la restauración de paquetes de .NET (código $LASTEXITCODE)." }
 }
@@ -268,14 +268,14 @@ function Prepare-LocalFrontend {
         if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v(?<major>\d+)\.(?<minor>\d+)') { return $false }
         $major = [int]$Matches.major
         $minor = [int]$Matches.minor
-        # frontend/package-lock.json, engines.node de Vite.
+        # src/frontend/package-lock.json, engines.node de Vite.
         return (($major -eq 20 -and $minor -ge 19) -or
                 ($major -eq 22 -and $minor -ge 12) -or $major -gt 22)
     } | Out-Null
     if (-not (Get-Command "npm.cmd" -ErrorAction SilentlyContinue)) {
         throw "Falta npm.cmd en la instalación de Node.js. Repara Node.js antes de iniciar."
     }
-    $frontend = Join-Path $ScriptDir "frontend"
+    $frontend = Join-Path $ScriptDir "src/frontend"
     npm.cmd --prefix $frontend ls --all --include=dev --silent | Out-Null
     if ($LASTEXITCODE -ne 0 -or
         -not (Test-Path -LiteralPath (Join-Path $frontend "node_modules/.bin/vite.cmd") -PathType Leaf) -or
@@ -502,7 +502,7 @@ function Start-BackendInMode {
         $env:ConnectionStrings__DefaultConnection = $connection.ConnectionString
         $env:ConnectionStrings__ReadReplicaConnection = $connection.ConnectionString
         $env:Jwt__Secret = $EnvConfig["JWT_SECRET"]
-        $project = Join-Path $ScriptDir "backend/TecNM.Residency.csproj"
+        $project = Join-Path $ScriptDir "src/backend/TecNM.Residency.csproj"
         $arguments = 'run --no-restore --project "{0}" --launch-profile http' -f $project
         $p = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -WindowStyle Hidden
         $p.Id | Out-File (Join-Path $RunDir "backend.pid")
@@ -517,7 +517,7 @@ function Start-FrontendInMode {
     } else {
         if (-not $Prepared) { Prepare-LocalFrontend }
         Stop-LocalPid (Join-Path $RunDir "frontend.pid") "Frontend"
-        $feDir = Join-Path $ScriptDir "frontend"
+        $feDir = Join-Path $ScriptDir "src/frontend"
         $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/d", "/c", "npm.cmd run dev" -WorkingDirectory $feDir -PassThru -WindowStyle Hidden
         $p.Id | Out-File (Join-Path $RunDir "frontend.pid")
     }

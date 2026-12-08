@@ -1,0 +1,21 @@
+services:
+  postgres:
+    profiles: [container-db]
+
+  postgres_replica:
+    profiles: [container-db]
+
+  backend:
+    depends_on: !reset []
+    environment:
+      - ConnectionStrings__DefaultConnection=Host=${NATIVE_DB_HOST:-host.docker.internal};Port=${NATIVE_DB_PORT:-5439};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
+      - ConnectionStrings__ReadReplicaConnection=Host=${NATIVE_DB_REPLICA_HOST:-host.docker.internal};Port=${NATIVE_DB_REPLICA_PORT:-5440};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
+      - Backups__Host=${NATIVE_DB_HOST:-host.docker.internal}
+      - Backups__Port=${NATIVE_DB_PORT:-5439}
+
+  backend-2:
+    environment:
+      - ConnectionStrings__DefaultConnection=Host=${NATIVE_DB_HOST:-host.docker.internal};Port=${NATIVE_DB_PORT:-5439};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
+      - ConnectionStrings__ReadReplicaConnection=Host=${NATIVE_DB_REPLICA_HOST:-host.docker.internal};Port=${NATIVE_DB_REPLICA_PORT:-5440};Database=${DB_NAME:-postgre_recidencias};Username=${DB_APP_USER:-residency_app};Password="${DB_APP_PASSWORD:?Configura DB_APP_PASSWORD en .env}"
+      - Backups__Host=${NATIVE_DB_HOST:-host.docker.internal}
+      - Backups__Port=${NATIVE_DB_PORT:-5439}

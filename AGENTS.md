@@ -1,6 +1,6 @@
 # Reglas de desarrollo de Residencias
 
-Lee [README.md](README.md) y [CONTRIBUTING.md](CONTRIBUTING.md) antes de editar. Aplica también las reglas de [backend](backend/AGENTS.md) o [frontend](frontend/AGENTS.md) según el alcance.
+Lee [README.md](README.md) y [CONTRIBUTING.md](CONTRIBUTING.md) antes de editar. Aplica también las reglas de [backend](src/backend/AGENTS.md) o [frontend](src/frontend/AGENTS.md) según el alcance.
 
 - Conserva cambios existentes y revisa rama, estado y diff. Limita cada cambio a su unidad de trabajo.
 - Define contratos y aceptación en [docs/specs](docs/specs). Registra trabajo de varias sesiones en [odd/tasks](odd/tasks).

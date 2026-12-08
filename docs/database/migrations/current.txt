@@ -2,3 +2,5 @@
 20261210_auth_roles.sql
 20261211_01_active_proposal.sql
 20261211_02_search_views.sql
+20261212_01_audit_partitioning.sql
+20261212_01_backup_snapshots.sql

@@ -32,11 +32,15 @@ DB_NAME="${DB_NAME:-postgre_recidencias}"
 DB_USER="${DB_USER:-residency_user}"
 DB_PASSWORD="${DB_PASSWORD:-}"
 DB_EXTERNAL_PORT="${DB_EXTERNAL_PORT:-5439}"
+DB_REPLICA_EXTERNAL_PORT="${DB_REPLICA_EXTERNAL_PORT:-5440}"
 BACKEND_PORT="${BACKEND_PORT:-5185}"
+BACKEND_2_PORT="${BACKEND_2_PORT:-5186}"
 FRONTEND_PORT="${FRONTEND_PORT:-5085}"
 PROXY_PORT="${PROXY_PORT:-8080}"
 DB_CONTAINER="residencia-v2-db"
+DB_REPLICA_CONTAINER="residencia-v2-db-replica"
 BACKEND_CONTAINER="residencia-v2-backend"
+BACKEND_2_CONTAINER="residencia-v2-backend-2"
 FRONTEND_CONTAINER="residencia-v2-frontend"
 PROXY_CONTAINER="residencia-v2-proxy"
 
@@ -99,7 +103,9 @@ print_header() {
     printf "  ${WHITE}%-22s${NC} | ${YELLOW}%-12s${NC} | %s\n" "Servicio" "Puerto" "Estado"
     echo -e "  ${GRAY}-----------------------+--------------+-------------------------------${NC}"
     printf "  %-22s | %-12s | %b\n" "🐘 PostgreSQL (BD)"     "$DB_EXTERNAL_PORT" "$(get_service_status_line "$DB_EXTERNAL_PORT" "$DB_CONTAINER" "")"
+    printf "  %-22s | %-12s | %b\n" "🐘 PostgreSQL (Réplica)" "$DB_REPLICA_EXTERNAL_PORT" "$(get_service_status_line "$DB_REPLICA_EXTERNAL_PORT" "$DB_REPLICA_CONTAINER" "")"
     printf "  %-22s | %-12s | %b\n" "⚙️  Backend (.NET 10)"  "$BACKEND_PORT"     "$(get_service_status_line "$BACKEND_PORT" "$BACKEND_CONTAINER" "$PID_DIR/backend.pid")"
+    printf "  %-22s | %-12s | %b\n" "⚙️  Backend HA (.NET 10)" "$BACKEND_2_PORT"  "$(get_service_status_line "$BACKEND_2_PORT" "$BACKEND_2_CONTAINER" "")"
     printf "  %-22s | %-12s | %b\n" "🌐 Frontend (Vue 3)"   "$FRONTEND_PORT"    "$(get_service_status_line "$FRONTEND_PORT" "$FRONTEND_CONTAINER" "$PID_DIR/frontend.pid")"
     printf "  %-22s | %-12s | %b\n" "🛡️  Nginx Proxy"        "$PROXY_PORT"       "$(get_service_status_line "$PROXY_PORT" "$PROXY_CONTAINER" "")"
     echo -e "${CYAN}${BOLD}========================================================================${NC}\n"
@@ -148,9 +154,9 @@ ask_service_mode() {
 stop_conflicting_db() {
     local target_mode="$1"
     if [ "$target_mode" != "docker" ]; then
-        if is_container_running "$DB_CONTAINER"; then
-            echo -e "   ${YELLOW}🔄 Deteniendo contenedor '${DB_CONTAINER}' para usar PostgreSQL local en puerto ${DB_EXTERNAL_PORT}...${NC}"
-            dc_cmd stop postgres
+        if is_container_running "$DB_CONTAINER" || is_container_running "$DB_REPLICA_CONTAINER"; then
+            echo -e "   ${YELLOW}🔄 Deteniendo contenedores de BD Docker para usar PostgreSQL local en puerto ${DB_EXTERNAL_PORT}...${NC}"
+            dc_cmd stop postgres postgres_replica 2>/dev/null || true
         fi
     fi
 }
@@ -189,8 +195,8 @@ start_db_in_mode() {
     if [ "$db_mode" = "docker" ]; then
         ensure_dependency "docker" "Docker" "docker"
         ensure_docker_compose
-        echo -e "\n${YELLOW}[BD]${NC} ${CYAN}Levantando PostgreSQL en contenedor Docker...${NC}"
-        dc_cmd up -d postgres
+        echo -e "\n${YELLOW}[BD]${NC} ${CYAN}Levantando PostgreSQL (primario + réplica) en Docker...${NC}"
+        dc_cmd up -d postgres postgres_replica
         apply_migrations_docker
     else
         echo -e "\n${YELLOW}[BD]${NC} ${CYAN}Verificando PostgreSQL nativo en el SO (puerto ${DB_EXTERNAL_PORT})...${NC}"
@@ -208,11 +214,11 @@ start_backend_in_mode() {
         ensure_dependency "docker" "Docker" "docker"
         ensure_docker_compose
         if [ "$db_mode" = "local" ]; then
-            echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Levantando Backend en Docker → conectado a BD Nativa (host.docker.internal:${DB_EXTERNAL_PORT})...${NC}"
-            DB_HOST="host.docker.internal" DB_PORT="$DB_EXTERNAL_PORT" dc_cmd up -d --build --no-deps --force-recreate backend
+            echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Levantando Backend + Backend-2 en Docker → conectado a BD Nativa (host.docker.internal:${DB_EXTERNAL_PORT})...${NC}"
+            DB_HOST="host.docker.internal" DB_PORT="$DB_EXTERNAL_PORT" dc_cmd up -d --build --no-deps --force-recreate backend backend-2
         else
-            echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Levantando Backend en Docker → conectado a BD Docker (postgres:5432)...${NC}"
-            DB_HOST="postgres" DB_PORT="5432" dc_cmd up -d --build --no-deps --force-recreate backend
+            echo -e "\n${YELLOW}[Backend]${NC} ${CYAN}Levantando Backend + Backend-2 en Docker → conectado a BD Docker (postgres:5432)...${NC}"
+            DB_HOST="postgres" DB_PORT="5432" dc_cmd up -d --build --no-deps --force-recreate backend backend-2
         fi
         echo -e "   ${GREEN}✅ Backend Docker iniciado.${NC}"
     else
@@ -270,7 +276,9 @@ apply_migrations_docker() {
         fi
         sleep 1
     done
-    if [ -d "$SCRIPT_DIR/docs/database/migrations" ]; then
+    local has_legacy_users
+    has_legacy_users="$(docker exec "$DB_CONTAINER" psql -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='users';" -U "$DB_USER" -d "$DB_NAME" 2>/dev/null || echo "")"
+    if [ "$has_legacy_users" = "1" ] && [ -d "$SCRIPT_DIR/docs/database/migrations" ]; then
         for mig_file in "$SCRIPT_DIR"/docs/database/migrations/*.sql; do
             if [ -f "$mig_file" ]; then
                 echo "Aplicando $(basename "$mig_file")..."
@@ -280,6 +288,15 @@ apply_migrations_docker() {
                 fi
             fi
         done
+    else
+        echo -e "   ${GRAY}Esquema federado detectado; omitiendo migraciones legacy de tabla 'users'.${NC}"
+    fi
+    if [ -f "$SCRIPT_DIR/docs/database/02_views_and_triggers.sql" ]; then
+        echo "Aplicando 02_views_and_triggers.sql..."
+        if ! docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$SCRIPT_DIR/docs/database/02_views_and_triggers.sql"; then
+            echo "Falló 02_views_and_triggers.sql. Se detuvo el proceso; revisa el estado de la base." >&2
+            return 1
+        fi
     fi
     echo -e "   ${GREEN}✅ Migraciones verificadas.${NC}"
 }
@@ -355,7 +372,7 @@ action_stop() {
     case "$scope" in
         1)
             stop_local_pid "$PID_DIR/backend.pid" "Backend"
-            is_container_running "$BACKEND_CONTAINER" && dc_cmd stop backend
+            (is_container_running "$BACKEND_CONTAINER" || is_container_running "$BACKEND_2_CONTAINER") && dc_cmd stop backend backend-2
             ;;
         2)
             stop_local_pid "$PID_DIR/frontend.pid" "Frontend"
@@ -364,10 +381,10 @@ action_stop() {
         3)
             stop_local_pid "$PID_DIR/backend.pid" "Backend"
             stop_local_pid "$PID_DIR/frontend.pid" "Frontend"
-            command -v docker >/dev/null 2>&1 && dc_cmd stop backend frontend 2>/dev/null || true
+            command -v docker >/dev/null 2>&1 && dc_cmd stop backend backend-2 frontend 2>/dev/null || true
             ;;
         4)
-            is_container_running "$DB_CONTAINER" && dc_cmd stop postgres
+            (is_container_running "$DB_CONTAINER" || is_container_running "$DB_REPLICA_CONTAINER") && dc_cmd stop postgres postgres_replica
             if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet postgresql 2>/dev/null; then
                 read -r -p "👉 ¿Detener también el servicio PostgreSQL nativo del SO? [s/N]: " stop_pg
                 [[ "$stop_pg" =~ ^[sS] ]] && run_privileged systemctl stop postgresql
@@ -384,8 +401,8 @@ action_stop() {
 }
 
 restart_backend_auto() {
-    if is_container_running "$BACKEND_CONTAINER"; then
-        dc_cmd restart backend
+    if is_container_running "$BACKEND_CONTAINER" || is_container_running "$BACKEND_2_CONTAINER"; then
+        dc_cmd restart backend backend-2
     else
         local active_db="local"
         is_container_running "$DB_CONTAINER" && active_db="docker"
@@ -412,6 +429,7 @@ action_restart() {
         3) restart_backend_auto; restart_frontend_auto ;;
         4)
             is_container_running "$DB_CONTAINER" && dc_cmd restart postgres
+            is_container_running "$DB_REPLICA_CONTAINER" && dc_cmd restart postgres_replica
             restart_backend_auto
             restart_frontend_auto
             is_container_running "$PROXY_CONTAINER" && dc_cmd restart proxy
@@ -437,10 +455,10 @@ action_recreate_services() {
 
     echo -e "\n${CYAN}🔨 Reconstruyendo y recreando contenedores seleccionados (BD: ${DB_HOST}:${DB_PORT})...${NC}"
     case "$scope" in
-        1) dc_cmd up -d --build --force-recreate --no-deps backend ;;
+        1) dc_cmd up -d --build --force-recreate --no-deps backend backend-2 ;;
         2) dc_cmd up -d --build --force-recreate --no-deps frontend ;;
-        3) dc_cmd up -d --build --force-recreate --no-deps backend frontend ;;
-        4) dc_cmd up -d --build --force-recreate --no-deps backend frontend proxy ;;
+        3) dc_cmd up -d --build --force-recreate --no-deps backend backend-2 frontend ;;
+        4) dc_cmd up -d --build --force-recreate --no-deps backend backend-2 frontend proxy ;;
         *) echo -e "${RED}❌ Opción inválida.${NC}"; return 1 ;;
     esac
     echo -e "${GREEN}✅ Servicios recreados correctamente.${NC}"
@@ -514,11 +532,11 @@ action_recreate_db() {
         if [ "$db_env" = "1" ]; then
             ensure_dependency "docker" "Docker" "docker"
             ensure_docker_compose
-            echo -e "\n${YELLOW}[Paso 2/4]${NC} ${CYAN}Recreando contenedor y volumen de PostgreSQL...${NC}"
-            dc_cmd stop postgres || true
-            dc_cmd rm -f postgres || true
-            docker volume rm residenciastecnm-v2_postgres_v2_data 2>/dev/null || true
-            dc_cmd up -d postgres
+            echo -e "\n${YELLOW}[Paso 2/4]${NC} ${CYAN}Recreando contenedores y volúmenes de PostgreSQL (primario + réplica)...${NC}"
+            dc_cmd stop postgres postgres_replica || true
+            dc_cmd rm -f postgres postgres_replica || true
+            docker volume rm residenciastecnm-v2_postgres_v2_data residenciastecnm-v2_postgres_v2_replica_data 2>/dev/null || true
+            dc_cmd up -d postgres postgres_replica
             for _ in {1..20}; do
                 docker exec "$DB_CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1 && break
                 sleep 1
@@ -555,11 +573,11 @@ action_recreate_db() {
         if [ "$db_env" = "1" ]; then
             ensure_dependency "docker" "Docker" "docker"
             ensure_docker_compose
-            echo -e "\n${YELLOW}[Paso 1/2]${NC} ${CYAN}Eliminando volumen y recreando contenedor PostgreSQL desde 0...${NC}"
-            dc_cmd stop postgres || true
-            dc_cmd rm -f postgres || true
-            docker volume rm residenciastecnm-v2_postgres_v2_data 2>/dev/null || true
-            dc_cmd up -d postgres
+            echo -e "\n${YELLOW}[Paso 1/2]${NC} ${CYAN}Eliminando volúmenes y recreando PostgreSQL (primario + réplica) desde 0...${NC}"
+            dc_cmd stop postgres postgres_replica || true
+            dc_cmd rm -f postgres postgres_replica || true
+            docker volume rm residenciastecnm-v2_postgres_v2_data residenciastecnm-v2_postgres_v2_replica_data 2>/dev/null || true
+            dc_cmd up -d postgres postgres_replica
             echo -e "\n${YELLOW}[Paso 2/2]${NC} ${CYAN}Aplicando migraciones iniciales...${NC}"
             apply_migrations_docker
         else

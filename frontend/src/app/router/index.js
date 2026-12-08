@@ -13,6 +13,15 @@ const routes = [
     meta: { isPublic: true, title: 'Iniciar Sesión - Sistema de Residencias' },
   },
   {
+    path: '/auth/remote-login',
+    name: 'RemoteLogin',
+    meta: { isPublic: true, title: 'Verificando acceso - Sistema de Residencias' },
+    beforeEnter: () => {
+      window.location.replace(`/api/v1/auth/central/callback${window.location.search || ''}`)
+      return false
+    },
+  },
+  {
     path: '/dashboard',
     name: 'Dashboard',
     component: () => import('@/modules/dashboard/views/DashboardView.vue'),

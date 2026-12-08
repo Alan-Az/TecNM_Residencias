@@ -274,7 +274,11 @@ public class RoleService : IRoleService
 
     public async Task<Result<bool>> AssignUserRolesAsync(long userId, AssignUserRolesDto dto)
     {
-        var success = await _roleRepository.AssignUserRolesAsync(userId, dto.RoleIds ?? new List<long>(), _currentUser.UserId);
+        var distinctRoles = (dto.RoleIds ?? new List<long>()).Distinct().ToList();
+        if (distinctRoles.Count > 1)
+            return Result<bool>.Failure("Cada usuario solo puede tener un rol asignado.", 400);
+
+        var success = await _roleRepository.AssignUserRolesAsync(userId, distinctRoles, _currentUser.UserId);
         if (!success)
             return Result<bool>.Failure("Usuario no encontrado o inactivo", 404);
 
@@ -571,7 +575,13 @@ public class RoleService : IRoleService
     {
         UserId = u.Id,
         Email = u.Email,
-        Role = u.Role.ToString().ToLowerInvariant(),
+        Role = u.Role switch
+        {
+            UserRole.CareerHead => "jefecarrera",
+            UserRole.Coordinator => "coordinadora",
+            UserRole.Academic => "academico",
+            _ => u.Role.ToString().ToLowerInvariant()
+        },
         IsAdmin = u.IsAdmin,
         IsActive = u.IsActive,
         IsVisible = u.IsVisible,

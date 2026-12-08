@@ -262,6 +262,10 @@ public class RoleRepository : IRoleRepository
 
     public async Task<bool> AssignUserRolesAsync(long userId, List<long> roleIds, long performedByUserId)
     {
+        var distinctRoles = (roleIds ?? new List<long>()).Distinct().ToList();
+        if (distinctRoles.Count > 1)
+            throw new InvalidOperationException("Cada usuario solo puede tener un rol asignado.");
+
         var anchor = await _context.UserRoles.FindAsync(userId);
         if (anchor == null) return false;
 
@@ -273,34 +277,45 @@ public class RoleRepository : IRoleRepository
             .Where(ur => ur.Email.ToLower() == lower)
             .ToListAsync();
 
-        _context.UserRoles.RemoveRange(existingAssignments);
-        await _context.SaveChangesAsync();
-
-        if (roleIds.Count > 0)
+        if (distinctRoles.Count == 0)
         {
-            var validRoleIds = await _context.Roles
-                .Where(r => roleIds.Contains(r.Id) && r.IsActive)
-                .Select(r => r.Id)
-                .ToListAsync();
-
-            foreach (var roleId in validRoleIds)
-            {
-                _context.UserRoles.Add(new UserRoleAssignment
-                {
-                    Email = email,
-                    LoginControlUserId = anchor.LoginControlUserId,
-                    IsAdmin = isAdmin,
-                    RoleId = roleId,
-                    IsActive = true,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow,
-                    CreatedBy = null
-                });
-            }
-
+            _context.UserRoles.RemoveRange(existingAssignments);
             await _context.SaveChangesAsync();
+            return true;
         }
 
+        var targetRoleId = await _context.Roles
+            .Where(r => r.Id == distinctRoles[0] && r.IsActive)
+            .Select(r => (long?)r.Id)
+            .FirstOrDefaultAsync();
+
+        if (targetRoleId == null) return false;
+
+        var primary = existingAssignments.FirstOrDefault();
+        if (primary != null)
+        {
+            var extras = existingAssignments.Where(x => x.Id != primary.Id).ToList();
+            if (extras.Count > 0) _context.UserRoles.RemoveRange(extras);
+            primary.RoleId = targetRoleId.Value;
+            primary.IsAdmin = isAdmin;
+            primary.IsActive = true;
+            primary.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
+        _context.UserRoles.Add(new UserRoleAssignment
+        {
+            Email = email,
+            LoginControlUserId = anchor.LoginControlUserId,
+            IsAdmin = isAdmin,
+            RoleId = targetRoleId.Value,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            CreatedBy = null
+        });
+        await _context.SaveChangesAsync();
         return true;
     }
 
@@ -353,20 +368,24 @@ public class RoleRepository : IRoleRepository
 
     public async Task<FederatedUserRecord> CreateUserAsync(string email, bool isAdmin, List<long> roleIds, long performedByUserId)
     {
+        var distinctRoles = (roleIds ?? new List<long>()).Distinct().ToList();
+        if (distinctRoles.Count > 1)
+            throw new InvalidOperationException("Cada usuario solo puede tener un rol asignado.");
+
         var cleanEmail = email.Trim().ToLowerInvariant();
-        var validRoleIds = await _context.Roles
-            .Where(r => roleIds.Contains(r.Id) && r.IsActive)
-            .Select(r => r.Id)
-            .ToListAsync();
+        var validRoleId = await _context.Roles
+            .Where(r => distinctRoles.Contains(r.Id) && r.IsActive)
+            .Select(r => (long?)r.Id)
+            .FirstOrDefaultAsync();
 
         long firstId = 0;
-        foreach (var roleId in validRoleIds)
+        if (validRoleId.HasValue)
         {
             var entry = new UserRoleAssignment
             {
                 Email = cleanEmail,
                 IsAdmin = isAdmin,
-                RoleId = roleId,
+                RoleId = validRoleId.Value,
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
@@ -374,7 +393,7 @@ public class RoleRepository : IRoleRepository
             };
             _context.UserRoles.Add(entry);
             await _context.SaveChangesAsync();
-            if (firstId == 0) firstId = entry.Id;
+            firstId = entry.Id;
         }
 
         return await GetUserByIdAsync(firstId) ?? new FederatedUserRecord { Id = firstId, Email = cleanEmail, IsAdmin = isAdmin, IsActive = true };
@@ -446,11 +465,14 @@ public class RoleRepository : IRoleRepository
     public async Task EnsureUserRoleAsync(string email, string roleCode, long performedByUserId)
     {
         var lower = (email ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(lower)) return;
+
+        // 1 usuario = 1 rol: si ya tiene un rol asignado, no se agrega un segundo registro.
+        var existing = await _context.UserRoles.FirstOrDefaultAsync(ur => ur.Email.ToLower() == lower);
+        if (existing != null) return;
+
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code.ToLower() == roleCode.ToLower() && r.IsActive);
         if (role == null) return;
-
-        var existing = await _context.UserRoles.FirstOrDefaultAsync(ur => ur.Email.ToLower() == lower && ur.RoleId == role.Id);
-        if (existing != null) return;
 
         _context.UserRoles.Add(new UserRoleAssignment
         {

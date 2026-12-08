@@ -991,6 +991,6 @@ SELECT
     true
 FROM roles r
 WHERE r.code = 'admin'
-ON CONFLICT (email, role_id) DO NOTHING;
+ON CONFLICT (email) DO NOTHING;
 
 COMMIT;

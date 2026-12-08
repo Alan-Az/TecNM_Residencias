@@ -234,21 +234,117 @@ ensure_docker_compose() {
     return 0
 }
 
+_read_env_value() {
+    local env_file="$1" key="$2" line val
+    [ -f "$env_file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        if [[ "$line" =~ ^[[:space:]]*${key}=(.*)$ ]]; then
+            val="${BASH_REMATCH[1]}"
+            val="${val#\"}" ; val="${val%\"}"
+            val="${val#\'}" ; val="${val%\'}"
+            printf '%s' "$val"
+            return 0
+        fi
+    done < "$env_file"
+}
+
+_upsert_env_value() {
+    local env_file="$1" key="$2" val="$3"
+    local tmp="${env_file}.tmp.$$" updated=false line
+    touch "$env_file"
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        if [[ "$line" =~ ^[[:space:]]*${key}= ]]; then
+            printf '%s=%s\n' "$key" "$val" >> "$tmp"
+            updated=true
+        else
+            printf '%s\n' "$line" >> "$tmp"
+        fi
+    done < "$env_file"
+    if [ "$updated" = false ]; then
+        printf '%s=%s\n' "$key" "$val" >> "$tmp"
+    fi
+    mv "$tmp" "$env_file"
+    chmod 600 "$env_file" 2>/dev/null || true
+}
+
+_generate_random_secret() {
+    local bytes="${1:-24}"
+    if command -v openssl >/dev/null 2>&1; then
+        openssl rand -hex "$bytes"
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -c "import secrets; print(secrets.token_hex($bytes))"
+    else
+        LC_ALL=C tr -dc 'a-f0-9' < /dev/urandom | head -c "$((bytes * 2))"
+        printf '\n'
+    fi
+}
+
+# Garantizar .env, DB_PASSWORD (admin), DB_APP_PASSWORD y JWT_SECRET sin sobrescribir valores válidos
+ensure_env_credentials() {
+    local env_file="${1:-.env}"
+    local example_file="${2:-${env_file}.example}"
+    if [ ! -f "$env_file" ]; then
+        if [ -f "$example_file" ]; then
+            cp "$example_file" "$env_file"
+            chmod 600 "$env_file" 2>/dev/null || true
+            echo -e "   ${GREEN}📄 Archivo ${env_file} creado desde ${example_file}.${NC}"
+        else
+            touch "$env_file"
+            chmod 600 "$env_file" 2>/dev/null || true
+        fi
+    fi
+
+    local db_user db_app_user db_pass db_app_pass
+    db_user="$(_read_env_value "$env_file" "DB_USER")"
+    db_user="${db_user:-residency_user}"
+    db_app_user="$(_read_env_value "$env_file" "DB_APP_USER")"
+    db_app_user="${db_app_user:-residency_app}"
+
+    db_pass="$(_read_env_value "$env_file" "DB_PASSWORD")"
+    if [ -z "$db_pass" ]; then
+        if [ -t 0 ]; then
+            echo -e "\n${CYAN}🔑 Configuración inicial de credenciales PostgreSQL (se guardan una sola vez en ${env_file})${NC}"
+            read -r -s -p "👉 Contraseña ADMIN PostgreSQL (${db_user}) [Enter = generar para BD nueva]: " db_pass
+            echo ""
+        fi
+        if [ -z "$db_pass" ]; then
+            if [ -t 0 ]; then
+                db_pass="$(_generate_random_secret 24)"
+                echo -e "   ${GREEN}🔐 DB_PASSWORD generado para BD nueva en ${env_file}.${NC}"
+            else
+                echo -e "${RED}❌ Falta DB_PASSWORD en ${env_file} (requiere contraseña admin PostgreSQL).${NC}" >&2
+                return 1
+            fi
+        fi
+        _upsert_env_value "$env_file" "DB_PASSWORD" "$db_pass"
+    fi
+    export DB_PASSWORD="$db_pass"
+
+    db_app_pass="$(_read_env_value "$env_file" "DB_APP_PASSWORD")"
+    if [ -z "$db_app_pass" ] || [ "$db_app_pass" = "$db_pass" ]; then
+        if [ -t 0 ]; then
+            read -r -s -p "👉 Contraseña de API PostgreSQL (${db_app_user}, distinta a la admin) [Enter = generar]: " db_app_pass
+            echo ""
+        fi
+        if [ -z "$db_app_pass" ] || [ "$db_app_pass" = "$db_pass" ]; then
+            db_app_pass="$(_generate_random_secret 24)"
+            echo -e "   ${GREEN}🔐 DB_APP_PASSWORD generado en ${env_file}.${NC}"
+        fi
+        _upsert_env_value "$env_file" "DB_APP_PASSWORD" "$db_app_pass"
+    fi
+    export DB_APP_PASSWORD="$db_app_pass"
+
+    ensure_jwt_secret "$env_file"
+}
+
 # Garantizar JWT_SECRET válido (>= 32 bytes y no valor de ejemplo) en .env
 ensure_jwt_secret() {
     local env_file="${1:-.env}"
     [ -f "$env_file" ] || return 0
     local current=""
-    current=$(python3 -c '
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-for line in p.read_text().splitlines():
-    s = line.strip()
-    if s.startswith("JWT_SECRET="):
-        print(s.split("=", 1)[1].strip().strip("\"").strip("\x27"))
-        break
-' "$env_file")
+    current="$(_read_env_value "$env_file" "JWT_SECRET")"
     case "$current" in
         ""|"CHANGE_ME_VIA_ENV_MIN_32_CHARACTERS_LONG"|"CAMBIA_ESTE_SECRETO_JWT_MINIMO_32_CARACTERES_2026"|"super_secret_jwt_key_min_32_chars_long_2026_tecnm"|"dev_local_jwt_secret_key_min_32_chars_long_2026_tecnm"|"dev_local_jwt_secret_min_32_chars_long_2026")
             current=""
@@ -259,25 +355,8 @@ for line in p.read_text().splitlines():
         return 0
     fi
     local generated
-    generated=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
-    python3 -c '
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-secret = sys.argv[2]
-lines = p.read_text().splitlines()
-updated = False
-out = []
-for line in lines:
-    if line.strip().startswith("JWT_SECRET="):
-        out.append(f"JWT_SECRET={secret}")
-        updated = True
-    else:
-        out.append(line)
-if not updated:
-    out.append(f"JWT_SECRET={secret}")
-p.write_text("\n".join(out) + "\n")
-' "$env_file" "$generated"
+    generated="$(_generate_random_secret 32)"
+    _upsert_env_value "$env_file" "JWT_SECRET" "$generated"
     export JWT_SECRET="$generated"
     echo -e "   ${GREEN}🔐 JWT_SECRET generado automáticamente en ${env_file}.${NC}"
 }

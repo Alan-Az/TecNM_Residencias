@@ -16,7 +16,7 @@ server_preflight() {
             ensure_dependency "$tool" "$tool" || return 1
         done
         ensure_docker_compose true || return 1
-        ensure_jwt_secret "$SCRIPT_DIR/.env" || return 1
+        ensure_env_credentials "$SCRIPT_DIR/.env" "$SCRIPT_DIR/.env.example" || return 1
     else
         for tool in docker python3 curl; do
             command -v "$tool" >/dev/null 2>&1 || {

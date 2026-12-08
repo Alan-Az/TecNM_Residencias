@@ -31,7 +31,35 @@ $EnvConfig = @{
     PROXY_PORT        = "8080"
 }
 
+function New-HexSecret {
+    param([int]$Bytes = 24)
+    $buffer = New-Object byte[] $Bytes
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($buffer)
+    return ([System.BitConverter]::ToString($buffer) -replace '-', '').ToLowerInvariant()
+}
+
+function Set-EnvFileValue {
+    param([string]$Path, [string]$Key, [string]$Value)
+    $lines = if (Test-Path -LiteralPath $Path) { @(Get-Content -LiteralPath $Path -Encoding UTF8) } else { @() }
+    $updated = $false
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match "^\s*$([regex]::Escape($Key))=") {
+            $lines[$i] = "$Key=$Value"
+            $updated = $true
+            break
+        }
+    }
+    if (-not $updated) { $lines += "$Key=$Value" }
+    Set-Content -LiteralPath $Path -Value $lines -Encoding UTF8
+}
+
+if (-not $env:COMPOSE_FILE) { $env:COMPOSE_FILE = Join-Path $ScriptDir "docker-compose.yml" }
 $EnvFile = Join-Path $ScriptDir ".env"
+$EnvExampleFile = Join-Path $ScriptDir ".env.example"
+if (-not (Test-Path -LiteralPath $EnvFile) -and (Test-Path -LiteralPath $EnvExampleFile)) {
+    Copy-Item -LiteralPath $EnvExampleFile -Destination $EnvFile
+    Write-Host "   📄 Archivo .env creado desde .env.example." -ForegroundColor Green
+}
 if (Test-Path $EnvFile) {
     Get-Content -LiteralPath $EnvFile -Encoding UTF8 | ForEach-Object {
         if ($_ -match "^\s*([^#][^=]+)=(.*)$") {
@@ -43,6 +71,41 @@ if (Test-Path $EnvFile) {
             }
             $EnvConfig[$k] = $v
         }
+    }
+    if ([string]::IsNullOrWhiteSpace($EnvConfig["DB_PASSWORD"])) {
+        $adminUser = $EnvConfig["DB_USER"]
+        $entered = ""
+        if ([Environment]::UserInteractive) {
+            Write-Host "`n🔑 Configuración inicial de credenciales PostgreSQL (se guardan una sola vez en .env)" -ForegroundColor Cyan
+            $sec = Read-Host "👉 Contraseña ADMIN PostgreSQL ($adminUser) [Enter = generar para BD nueva]" -AsSecureString
+            if ($sec.Length -gt 0) {
+                $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+                try { $entered = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+            }
+        }
+        $EnvConfig["DB_PASSWORD"] = if ([string]::IsNullOrWhiteSpace($entered)) { New-HexSecret 24 } else { $entered }
+        Set-EnvFileValue $EnvFile "DB_PASSWORD" $EnvConfig["DB_PASSWORD"]
+        Write-Host "   🔐 DB_PASSWORD guardado en .env." -ForegroundColor Green
+    }
+    if ([string]::IsNullOrWhiteSpace($EnvConfig["DB_APP_PASSWORD"]) -or
+        $EnvConfig["DB_APP_PASSWORD"] -eq $EnvConfig["DB_PASSWORD"]) {
+        $appUser = $EnvConfig["DB_APP_USER"]
+        $enteredApp = ""
+        if ([Environment]::UserInteractive) {
+            $secApp = Read-Host "👉 Contraseña de API PostgreSQL ($appUser, distinta a la admin) [Enter = generar]" -AsSecureString
+            if ($secApp.Length -gt 0) {
+                $bstrApp = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secApp)
+                try { $enteredApp = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstrApp) } finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstrApp) }
+            }
+        }
+        $EnvConfig["DB_APP_PASSWORD"] = if ([string]::IsNullOrWhiteSpace($enteredApp) -or $enteredApp -eq $EnvConfig["DB_PASSWORD"]) { New-HexSecret 24 } else { $enteredApp }
+        Set-EnvFileValue $EnvFile "DB_APP_PASSWORD" $EnvConfig["DB_APP_PASSWORD"]
+        Write-Host "   🔐 DB_APP_PASSWORD guardado en .env." -ForegroundColor Green
+    }
+    if ([string]::IsNullOrWhiteSpace($EnvConfig["JWT_SECRET"]) -or $EnvConfig["JWT_SECRET"].Length -lt 32) {
+        $EnvConfig["JWT_SECRET"] = New-HexSecret 32
+        Set-EnvFileValue $EnvFile "JWT_SECRET" $EnvConfig["JWT_SECRET"]
+        Write-Host "   🔐 JWT_SECRET generado automáticamente en .env." -ForegroundColor Green
     }
 }
 

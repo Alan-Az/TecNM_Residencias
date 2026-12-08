@@ -14,6 +14,9 @@ cd "$SCRIPT_DIR"
 source "$SCRIPT_DIR/scripts/lib/deps.sh"
 source "$SCRIPT_DIR/scripts/lib/server-ops.sh"
 
+export COMPOSE_FILE="${COMPOSE_FILE:-$SCRIPT_DIR/docker-compose.yml}"
+ensure_env_credentials "$SCRIPT_DIR/.env" "$SCRIPT_DIR/.env.example"
+
 # Cargar variables de .env de forma segura (soporta valores con espacios sin comillas)
 if [ -f "$SCRIPT_DIR/.env" ]; then
     while IFS= read -r line || [ -n "$line" ]; do

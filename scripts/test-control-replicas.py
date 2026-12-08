@@ -36,6 +36,7 @@ DB_CONTAINER=residencia-v2-db DB_REPLICA_CONTAINER=residencia-v2-db-replica
 BACKEND_CONTAINER=residencia-v2-backend BACKEND_2_CONTAINER=residencia-v2-backend-2
 ensure_dependency(){ :; }
 ensure_env_credentials(){ :; }
+run_privileged(){ echo "privileged $*"; }
 ensure_docker_compose(){ :; }
 control_compose_ready(){ :; }
 control_require_tls(){ :; }

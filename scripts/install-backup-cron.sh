@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script: scripts/install-backup-cron.sh
-# Descripción: Instala de forma idempotente las tareas cron de respaldo completo
-#   semanal y respaldo incremental WAL diario para TecNM_Residencias.
+# Descripción: Instala de forma idempotente respaldo SQL completo semanal,
+#   copia física diaria con WAL y mantenimiento mensual de particiones.
 # Uso:
 #   ./scripts/install-backup-cron.sh [--dry-run] [-h|--help]
 # ==============================================================================

@@ -301,13 +301,13 @@ Definidas en `SearchService.EnsureViewsExistAsync` (`src/backend/Modules/Searche
   - `setup-local-postgres.sh`: Provisiona PostgreSQL nativo (puerto `5439`, rol, BD y esquemas).
   - `setup-replication.sh`: Configura rol de replicación y streaming en PostgreSQL nativo.
   - `backup-db.sh`: Respaldo completo lógico (`pg_dump --clean --if-exists | gzip`) con escritura atómica (`umask 077`, `mktemp`), verificación `gzip -t` y retención de 14 días (modo `--docker` o `--local`).
-  - `backup-incremental.sh`: Fuerza `pg_switch_wal()` y empaqueta snapshot WAL con `pg_basebackup -Ft -z -Xs` en `backups/incremental/`.
+  - `backup-incremental.sh`: Copia física completa diaria con `pg_switch_wal()` y `pg_basebackup -Ft -z -Xs`; pese al nombre histórico, no produce deltas.
   - `restore-db.sh`: Restauración controlada de `.sql`, `.sql.gz` o `.dump` (`PGDMP`) con validación previa de integridad.
   - `attachments-backup.py`: Empaquetado y restauración segura de adjuntos (`src/backend/uploads/`) validando contra *path traversal* y enlaces simbólicos.
   - `import_students_from_pdf.py`: Utilidad de importación de alumnos desde PDF.
 - **Operación y observabilidad (`scripts/` y raíz):**
   - `scripts/generate-tls-certs.sh`: Genera certificado autofirmado RSA 2048 con SAN en `docker/nginx/certs/`.
-  - `scripts/install-backup-cron.sh`: Instala de forma idempotente (soporta `--dry-run`) el cron semanal completo (domingos `02:00`) y diario incremental WAL (lunes a sábado `02:00`).
+  - `scripts/install-backup-cron.sh`: Instala (soporta `--dry-run`) respaldo SQL semanal, copia física diaria con WAL y mantenimiento mensual de particiones.
   - `scripts/measure-http.py`: Mide disponibilidad puntual y latencia `p95` sobre URLs GET de solo lectura.
   - `scripts/monitor-resources.py`: Recolecta uso de disco, salud HTTPS (`/api/v1/health`) y `docker stats --no-stream` de contenedores `residencia-v2-*`.
   - `deploy-server.sh` y `update-server.sh`: Despliegue inicial y actualización segura en producción con respaldo preventivo.

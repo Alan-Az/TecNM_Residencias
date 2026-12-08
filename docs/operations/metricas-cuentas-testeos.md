@@ -37,7 +37,7 @@ $$\text{RTO}_{\text{lab}} = t_{\text{respaldo}} + t_{\text{restauración + verif
 
 $$\text{RPO} = t_{\text{incidente}} - t_{\text{último\_punto\_recuperable\_verificado}}$$
 
-- **Meta propuesta:** $\text{RPO} \le 24\text{ h}$ mediante respaldo completo semanal (`database/scripts/backup-db.sh`) e incremental WAL diario (`database/scripts/backup-incremental.sh`).
+- **Meta propuesta:** $\text{RPO} \le 24\text{ h}$ mediante respaldos exitosos no más antiguos que 24 horas. Hoy hay respaldo SQL completo semanal y copia física completa diaria con WAL; el respaldo físico diferencial incremental/restaurable sigue pendiente.
 
 ### 1.5 Uso de disco y recursos (`scripts/monitor-resources.py`)
 
@@ -78,9 +78,9 @@ Para los contenedores `residencia-v2-*`, consulta `docker stats --no-stream --fo
 | Prueba | Comando / Método | Cuentas y resultado observado |
 | --- | --- | --- |
 | **Simulacro DR aislado (RTO)** | `backup-db.sh --docker -y` + restauración en `dr_drill_tmp` (`database/scripts/restore-db.sh`) + verificación + limpieza | Respaldo: **`0.21 s`** (`12,822` bytes).<br>Restauración y verificación (`roles=8`, `eligibility_requirements=4`): **`4.87 s`**.<br>**RTO total observado:** **`5.30 s`** (meta $\le 900\text{ s}$ / $15\text{ min}$). |
-| **Respaldo incremental WAL** | `./database/scripts/backup-incremental.sh` | **OK.** Archivo `wal_incremental_postgre_recidencias_20261202_165202.tar.gz` de **`3.9M`**, verificado con `gzip -t` válido. |
+| **Copia física con WAL** | `./database/scripts/backup-incremental.sh` | **OK como copia completa.** Archivo histórico `wal_incremental_postgre_recidencias_20261202_165202.tar.gz` de **`3.9M`**, validado con `gzip -t`; no prueba delta ni restauración física. |
 | **Replicación streaming PostgreSQL** | `pg_stat_replication` en `residencia-v2-db` y `pg_is_in_recovery()` en `residencia-v2-db-replica` | Maestro: `172.30.0.4 \| streaming \| async`.<br>Réplica: `pg_is_in_recovery = t`, `roles = 6`. |
-| **Programación Cron (`--dry-run`)** | `bash scripts/install-backup-cron.sh --dry-run` | **OK** (sin modificar `crontab`). Imprime:<br>- `0 2 * * 0 .../backup-db.sh --docker -y`<br>- `0 2 * * 1-6 .../backup-incremental.sh` |
+| **Programación Cron (`--dry-run`)** | `bash scripts/install-backup-cron.sh --dry-run` | **OK** (sin modificar `crontab`): respaldo SQL completo semanal, copia física diaria y mantenimiento mensual de particiones. |
 
 *(Pendiente operativo documentado en `docs/operations/integrator-remediation.md`: ejecutar `scripts/install-backup-cron.sh` sin `--dry-run` en el servidor Debian destino para activar las entradas en `crontab`.)*
 

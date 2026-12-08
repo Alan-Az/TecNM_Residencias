@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script: database/scripts/backup-incremental.sh
-# Descripción: Respaldo incremental/WAL de PostgreSQL (IFF-1026) mediante
-#   pg_basebackup / rotación WAL y empaquetado verificado.
+# Descripción: Respaldo físico completo diario de PostgreSQL con WAL incluido.
+#   Conserva el nombre histórico del script; no genera deltas --incremental.
 # Cron recomendado (Debian/Linux):
 #   0 2 * * 0 /ruta/repo/database/scripts/backup-db.sh --docker -y
 #   0 2 * * 1-6 /ruta/repo/database/scripts/backup-incremental.sh --docker
@@ -48,7 +48,7 @@ OUT_FILE="${BACKUP_DIR}/wal_incremental_${DB_NAME}_${TIMESTAMP}.tar.gz"
 TMP_DIR="$(mktemp -d "${BACKUP_DIR}/.inc_XXXXXXXX")"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
 
-echo "Forzando cambio de segmento WAL y generando respaldo incremental (${MODE})..."
+echo "Forzando cambio de segmento WAL y generando respaldo físico completo (${MODE})..."
 if [ "$MODE" = docker ]; then
     if ! docker ps --format '{{.Names}}' | grep -Fxq "$DB_CONTAINER"; then
         echo "Contenedor ${DB_CONTAINER} no está en ejecución." >&2
@@ -77,4 +77,4 @@ tar -czf "$OUT_FILE" -C "$TMP_DIR" snapshot
 gzip -t "$OUT_FILE"
 find "$BACKUP_DIR" -type f -name "wal_incremental_*.tar.gz" -mtime +"$RETENTION_DAYS" -delete
 
-echo "Respaldo incremental generado y verificado: $OUT_FILE ($(du -h "$OUT_FILE" | cut -f1))"
+echo "Respaldo físico completo con WAL generado y verificado: $OUT_FILE ($(du -h "$OUT_FILE" | cut -f1))"

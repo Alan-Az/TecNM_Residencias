@@ -311,13 +311,10 @@ public class StudentService : IStudentService
 
     public async Task<Result<StudentResponseDto>> GetMeAsync(long userId)
     {
-        var email = _currentUser.Email;
-        if (string.IsNullOrWhiteSpace(email) && userId <= 0)
+        if (_currentUser.UserId <= 0)
             return Result<StudentResponseDto>.Failure("Sesión no autenticada.", 401);
 
-        var student = !string.IsNullOrWhiteSpace(email)
-            ? await _context.FindAccessibleStudentByEmailAsync(_currentUser, email)
-            : await _context.FindAccessibleStudentByIdAsync(_currentUser,userId);
+        var student = await _context.FindCurrentStudentAsync(_currentUser);
         if (student is null)
             return Result<StudentResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
 
@@ -1045,7 +1042,7 @@ public class StudentService : IStudentService
     {
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
         {
-            var myAdvisorId = _context.Advisors.Where(a => a.Email.ToLower() == (_currentUser.Email ?? "").ToLower()).Select(a => (long?)a.Id).FirstOrDefault();
+            var myAdvisorId = _currentUser.AdvisorId;
             if (careerId.HasValue && careerId.Value > 0)
                 q = q.Where(s => s.CareerId == careerId.Value);
             else if (!advisorId.HasValue || advisorId.Value <= 0)
@@ -1208,7 +1205,7 @@ public class StudentService : IStudentService
 
     private async Task<List<Student>> GetStudentOptionsAsync()
     {
-        IQueryable<Student> q = _context.Students.AsNoTracking();
+        IQueryable<Student> q = _context.Students.AsNoTracking().Where(s => s.IsActive);
 
         if (_currentUser.Role == UserRole.CareerHead && _currentUser.CareerId.HasValue)
             q = q.Where(s => s.CareerId == _currentUser.CareerId.Value);

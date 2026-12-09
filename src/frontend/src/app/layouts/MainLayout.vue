@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/modules/auth'
 import { AuditModal, ConfirmModal, GlobalSearchModal, UiHeader, UiShell, UiSidebar, UiToggle } from '@/shared/components'
 import { useTheme } from '@/shared/composables/useTheme'
@@ -8,7 +8,6 @@ import { NotificationBell } from '@/modules/notifications'
 import { buildSidebarNavigation, mainLayoutConfig } from './mainLayout.config'
 
 const route = useRoute()
-const router = useRouter()
 const authStore = useAuthStore()
 const { dark } = useTheme()
 
@@ -25,7 +24,7 @@ onMounted(() => {
 
 function handleLogout() {
   authStore.logout()
-  router.push('/auth/login')
+  window.location.replace(import.meta.env.VITE_LOGIN_CONTROL_URL || 'https://localhost:5175')
 }
 </script>
 

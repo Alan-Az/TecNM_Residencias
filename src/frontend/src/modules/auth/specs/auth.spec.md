@@ -15,3 +15,4 @@ Inicio de sesión, integración con Login Control y manejo de sesión.
 - Prevención de doble petición (`disabled` / `loading` y guardas de reentrancia) en todas las mutaciones.
 - Textos en español de México (`es-MX`), fechas `DD/NombreMes/YYYY` y tokens de identidad TecNM 2024.
 - Verificación limpia con `vue-tsc --noEmit`, `vite build`, `node scripts/check-layout.mjs` y pruebas Vitest aplicables.
+- El cierre voluntario borra la sesión local y lleva al portal de LoginControl. Las respuestas 401 de peticiones pendientes tras cerrar sesión no muestran la pantalla de sesión expirada; esa pantalla se reserva para una sesión que vence mientras sigue activa.

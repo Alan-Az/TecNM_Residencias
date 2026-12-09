@@ -12,9 +12,9 @@ internal static class StudentQueryExtensions
 
         if (currentUser.Role == UserRole.CareerHead && currentUser.CareerId.HasValue && student.CareerId != currentUser.CareerId.Value)
         {
-            var myEmail = (currentUser.Email ?? "").ToLowerInvariant();
-            return (student.AdvisorId.HasValue && await context.Advisors.AnyAsync(a => a.Email.ToLower() == myEmail && a.Id == student.AdvisorId.Value))
-                || await context.Projects.AnyAsync(p => p.StudentId == student.Id && p.IsActive && context.Advisors.Any(a => a.Email.ToLower() == myEmail && a.Id == p.AdvisorId));
+            return currentUser.AdvisorId.HasValue &&
+                (student.AdvisorId == currentUser.AdvisorId
+                    || await context.Projects.AnyAsync(p => p.StudentId == student.Id && p.IsActive && p.AdvisorId == currentUser.AdvisorId));
         }
 
         if (currentUser.Role == UserRole.Coordinator && !currentUser.CareerIds.Contains(student.CareerId))
@@ -34,15 +34,11 @@ internal static class StudentQueryExtensions
         return await context.IsAccessibleToAsync(currentUser, student) ? student : null;
     }
 
-    internal static async Task<Student?> FindAccessibleStudentByEmailAsync(this AppDbContext context, ICurrentUserService currentUser, string email)
+    internal static Task<Student?> FindCurrentStudentAsync(this AppDbContext context, ICurrentUserService currentUser)
     {
-        var clean = (email ?? "").Trim().ToLowerInvariant();
-        var student = await context.Students
-            .Include(s => s.Advisor)
-            .Include(s => s.RequirementStatuses)
-                .ThenInclude(rs => rs.Requirement)
-            .FirstOrDefaultAsync(s => s.Email.ToLower() == clean);
+        if (!currentUser.IsInRole(UserRole.Student) || currentUser.UserId <= 0)
+            return Task.FromResult<Student?>(null);
 
-        return await context.IsAccessibleToAsync(currentUser, student) ? student : null;
+        return context.FindAccessibleStudentByIdAsync(currentUser, currentUser.UserId);
     }
 }

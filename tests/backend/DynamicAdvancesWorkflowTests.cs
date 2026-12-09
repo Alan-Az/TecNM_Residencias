@@ -309,6 +309,7 @@ public class DynamicAdvancesWorkflowTests
 
         var mockCurrentUser = new Mock<ICurrentUserService>();
         mockCurrentUser.Setup(u => u.UserId).Returns(advisor.Id);
+        mockCurrentUser.Setup(u => u.AdvisorId).Returns(advisor.Id);
         mockCurrentUser.Setup(u => u.Email).Returns(advisorEmail);
         mockCurrentUser.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(true);
         mockCurrentUser.Setup(u => u.IsInRole(It.IsNotIn(UserRole.Advisor))).Returns(false);

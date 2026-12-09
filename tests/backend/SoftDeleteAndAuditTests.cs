@@ -10,6 +10,7 @@ public class SoftDeleteAndAuditTests
     private sealed class FakeCurrentUser(string? email) : ICurrentUserService
     {
         public long UserId => 0;
+        public long? AdvisorId => null;
         public long? CareerId => null;
         public IReadOnlyList<long> CareerIds => [];
         public string? Email => email;

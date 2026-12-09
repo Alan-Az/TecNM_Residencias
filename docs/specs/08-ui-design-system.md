@@ -18,6 +18,8 @@ Styles load in this order.
 
 Use semantic tokens for view colors and shared components for page, table and dialog structure. Keep asynchronous submit controls disabled while their mutation is pending. See the [frontend design guide](../../src/frontend/DESIGN.md) for implementation details.
 
+The light/dark switch saves the selected theme in browser local storage. On reload, the saved theme is applied before the application renders. With no saved selection, the page follows the operating system color scheme, including changes while the page is open.
+
 ---
 
 ## 2. Institutional Color Palette (TecNM 2024)
@@ -151,4 +153,3 @@ Use semantic tokens for view colors and shared components for page, table and di
 All dates rendered in the user interface (tables, cards, modal details, audit columns) MUST follow the standardized format:
 - **Format**: `DD/NombreMes/YYYY` (e.g. `10/Agosto/2026`).
 - **Implementation**: Provided globally via `window.formatTecNMDate(iso)` in `public/assets/js/layout.js`.
-

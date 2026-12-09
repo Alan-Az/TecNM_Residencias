@@ -389,6 +389,7 @@ CREATE TABLE companies (
     trade_name VARCHAR(150) NULL,
     rfc VARCHAR(13) NULL,
     sector VARCHAR(100) NULL,
+    company_size VARCHAR(50) NULL,
     address VARCHAR(300) NULL,
     street VARCHAR(150) NULL,
     number VARCHAR(50) NULL,

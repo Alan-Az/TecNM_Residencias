@@ -2,7 +2,7 @@
 
 Este documento describe el servicio propuesto para TecNM Campus Monclova. Los responsables, horarios y objetivos de recuperación son propuestas del equipo que requieren acuerdo institucional. Las metas son objetivos de evaluación, no una afirmación de cumplimiento; las mediciones y simulacros siguen pendientes.
 
-Para una medición puntual y de solo lectura, ejecutar `python3 scripts/measure-http.py --samples 20 --interval 1`. El script cuenta respuestas HTTP 2xx y calcula p95 del tiempo hasta recibir cabeceras de respuestas exitosas; no envía credenciales ni mide el trámite completo, el cuerpo de la respuesta o disponibilidad mensual. Una muestra corta no demuestra el cumplimiento del SLA. `python3 scripts/test-measure-http.py` comprueba el cálculo sin red.
+Para una medición puntual y de solo lectura, ejecutar `python3 scripts/measure-http.py --url https://127.0.0.1:8443/api/v1/health --samples 100 --workers 10 --interval 0 --insecure-local --json`. El script cuenta respuestas HTTP 2xx y calcula p50/p95/p99 y máximo hasta recibir el cuerpo completo; no envía credenciales ni mide el trámite autenticado o la disponibilidad mensual. Una muestra corta no demuestra el cumplimiento del SLA. `python3 scripts/test-measure-http.py` comprueba el cálculo sin red. Los resultados puntuales y el simulacro de recuperación están en [métricas y pruebas](metricas-cuentas-testeos.md).
 
 ## Catálogo del servicio
 

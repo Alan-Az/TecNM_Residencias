@@ -43,12 +43,9 @@ public class StudentDocumentDeadlineService : IStudentDocumentDeadlineService
 
     public async Task<Result<StudentDeadlineInfoDto>> GetMyDocumentDeadlinesAsync(long userId)
     {
-        var email = (_currentUser.Email ?? string.Empty).Trim().ToLowerInvariant();
-        var student = !string.IsNullOrWhiteSpace(email)
-            ? await _context.Students.FirstOrDefaultAsync(s => s.Email.ToLower() == email && s.IsActive)
-            : await _context.Students.FirstOrDefaultAsync(s => s.Id == userId && s.IsActive);
+        var student = await _context.FindCurrentStudentAsync(_currentUser);
 
-        if (student is null)
+        if (student is null || !student.IsActive)
             return Result<StudentDeadlineInfoDto>.Failure("Perfil de estudiante no encontrado", 404);
 
         return await BuildStudentDeadlineInfoAsync(student);

@@ -47,7 +47,7 @@ public class ProjectAccreditationService : IProjectAccreditationService
         if (!_currentUser.IsInRole(UserRole.Student))
             return Result<ProjectResponseDto>.Failure("Solo los estudiantes pueden solicitar la acreditación de residencia.", 403);
 
-        var student = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
+        var student = await _context.FindCurrentStudentAsync(_currentUser);
         if (student == null)
             return Result<ProjectResponseDto>.Failure("No se encontró un expediente de estudiante asociado a tu cuenta.", 404);
 
@@ -175,7 +175,7 @@ public class ProjectAccreditationService : IProjectAccreditationService
         if (fileError != null) return Result<ProjectResponseDto>.Failure(fileError);
 
         var student = _currentUser.IsInRole(UserRole.Student)
-            ? await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty)
+            ? await _context.FindCurrentStudentAsync(_currentUser)
             : null;
 
         var project = await _repository.GetByIdAsync(id);

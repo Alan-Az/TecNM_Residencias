@@ -4,6 +4,30 @@
 **Fecha:** 2026-12-02  
 **Fuentes verificadas:** `docs/operations/sla-dr-evidence.md`, `docs/operations/integrator-remediation.md` y `scripts/monitor-resources.py`.
 
+## Medición nueva: 8 de diciembre de 2026 (19:55–19:57, America/Monterrey)
+
+Se ejecutaron sondas HTTPS desde este equipo hacia el proxy local y un simulacro de restauración en un contenedor PostgreSQL 19 temporal, aislado de la red. Los respaldos temporales se eliminaron al terminar; no se detuvieron ni modificaron los contenedores de servicio.
+
+| Indicador | Cálculo y resultado observado | Alcance |
+| --- | --- | --- |
+| Disponibilidad de `GET /` | `100 / 100 × 100 = 100.00 %` | 100 respuestas HTTP 2xx en una muestra concurrente local, 10 trabajadores. No equivale a disponibilidad mensual. |
+| Disponibilidad de `GET /api/v1/health` | `100 / 100 × 100 = 100.00 %` | El endpoint declaró sanos principal y réplica durante la muestra; no prueba un trámite autenticado completo. |
+| Latencia de `GET /` | `p50=0.098 s`, `p95=0.190 s`, `p99=0.198 s`, `máximo=0.200 s` | Tiempo hasta leer el cuerpo completo. Las 100 respuestas exitosas quedaron por debajo de 2 s. |
+| Latencia de `GET /api/v1/health` | `p50=0.095 s`, `p95=0.186 s`, `p99=0.195 s`, `máximo=0.197 s` | Tiempo hasta leer el cuerpo completo. La prueba no incluye interacción de navegador ni LoginControl. |
+| Recuperación de datos en simulacro | `1.607 s` desde iniciar PostgreSQL temporal hasta verificar la BD y los adjuntos restaurados | Se comprobó el conteo de 56 tablas, 4 requisitos y los SHA-256 de 4 adjuntos. **No es el RTO del servicio**, pues no se levantó ni verificó la aplicación. |
+| Antigüedad del punto en incidente simulado | `0.243 s = t_incidente_simulado − t_inicio_respaldo` | El WAL y los adjuntos no cambiaron durante la copia; se restauraron y verificaron. **No es el RPO operativo ni mensual**: el incidente se simuló inmediatamente tras el respaldo. |
+
+Comandos reproducibles:
+
+```bash
+python3 scripts/test-measure-http.py
+python3 scripts/measure-http.py --url https://127.0.0.1:8443/ --samples 100 --workers 10 --interval 0 --timeout 5 --insecure-local --json
+python3 scripts/measure-http.py --url https://127.0.0.1:8443/api/v1/health --samples 100 --workers 10 --interval 0 --timeout 5 --insecure-local --json
+python3 scripts/measure-recovery.py
+```
+
+`--insecure-local` solo se acepta para HTTPS en `localhost`, porque el certificado de este entorno es autofirmado. La sonda lee la respuesta completa y calcula percentiles por rango más cercano sobre las respuestas exitosas. La restauración usa `pg_dump` de solo lectura, copia los adjuntos a un directorio temporal privado y ejecuta `pg_restore` en un PostgreSQL desechable sin red. Para medir el SLA mensual se requieren sondas durante todo el horario acordado; para RTO/RPO operativos hace falta restaurar una cadena completa de BD y adjuntos y comprobar el trámite desde la aplicación.
+
 ---
 
 ## 1. Fórmulas Aplicadas

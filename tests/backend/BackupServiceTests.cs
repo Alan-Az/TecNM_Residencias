@@ -55,6 +55,7 @@ public class BackupServiceTests : IDisposable
     private sealed class FakeCurrentUser : ICurrentUserService
     {
         public long UserId => 1;
+        public long? AdvisorId => null;
         public long? CareerId => null;
         public IReadOnlyList<long> CareerIds => [];
         public string? Email => "admin@monclova.tecnm.mx";

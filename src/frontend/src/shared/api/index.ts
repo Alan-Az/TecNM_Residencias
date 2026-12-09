@@ -30,7 +30,7 @@ apiClient.interceptors.response.use(
   (error) => {
     const url = error.config?.url || ''
     const isAuthRequest = url.includes('/auth/login') || url.includes('auth/login') || url.includes('/auth/central/complete')
-    if (error.response?.status === 401 && !isAuthRequest) {
+    if (error.response?.status === 401 && !isAuthRequest && sessionStorage.getItem('authToken')) {
       sessionStorage.removeItem('authToken')
       sessionStorage.removeItem('authUser')
       if (window.location.pathname !== '/auth/login') {

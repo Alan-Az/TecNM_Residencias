@@ -26,6 +26,15 @@ public class CurrentUserService : ICurrentUserService
         }
     }
 
+    public long? AdvisorId
+    {
+        get
+        {
+            var claim = _httpContextAccessor.HttpContext?.User?.FindFirstValue("advisor_id");
+            return long.TryParse(claim, out var parsed) && parsed > 0 ? parsed : null;
+        }
+    }
+
     public long? CareerId
     {
         get

@@ -29,7 +29,7 @@ flowchart TB
 ```
 
 ### Principios arquitectónicos clave
-1. **Identidad federada sin cuentas locales:** No existe tabla `users` ni almacenamiento local de contraseñas. La autenticación delega en `TecNM_LoginControl` y la autorización vive en `user_roles`, `career_heads`, `advisors` y `students` mediante `login_control_user_id` (`UUID`) y `email` institucional.
+1. **Identidad federada sin cuentas locales:** No existe tabla `users` ni almacenamiento local de contraseñas. La autenticación delega en `TecNM_LoginControl` y la autorización vive en `user_roles`, `career_heads`, `advisors` y `students`. El vínculo de identidad es `login_control_user_id` (`UUID`); `email` es un dato de contacto.
 2. **Separación de cargas de lectura y escritura:** `AppDbContext` apunta al nodo maestro para transacciones y escrituras; `AppReadDbContext` apunta a la réplica `hot_standby` con `NoTracking` para reportes, métricas y consultas analíticas.
 3. **Interoperabilidad B2B con tolerancia a fallos:** Los requisitos previos de Residencias se modelan en **3FN** (`eligibility_requirements` y `student_requirement_statuses`) con soporte híbrido (`manual`, `excel`, `external_api`).
 4. **Cero exposición directa de contenedores:** Todos los puertos publicados en `docker-compose.yml` se enlazan exclusivamente a `127.0.0.1` y la capa de datos reside en la red aislada `tecnm_internal` (`internal: true`).
@@ -156,7 +156,7 @@ sequenceDiagram
     P->>P: Valida state (FixedTimeEquals)
     P->>LC: POST ExchangeUrl (Bearer ApiKey, {moduleId, code})
     LC-->>P: { user: { id, emails, nombres }, session: { id, expiresAt } }
-    P->>DB: Resuelve perfil (user_roles -> career_heads -> advisors -> students) y vincula UUID
+    P->>DB: Resuelve perfil por UUID (user_roles -> career_heads -> advisors -> students)
     P-->>U: Set-Cookie residencias_central_result + 302 /auth/login?central=1
     U->>P: POST /api/v1/auth/central/complete (Sec-Fetch-Site != cross-site)
     P-->>U: 200 OK { token JWT local, usuario, roles, permisos }
@@ -169,12 +169,12 @@ sequenceDiagram
    - `HttpClient("LoginControl")` (`src/backend/Program.cs`): deshabilita redirecciones (`AllowAutoRedirect = false`) y soporta *certificate pinning* SHA-256 mediante `LoginControl:CertificateSha256` verificando vigencia temporal del certificado.
    - El resultado del login se almacena 2 minutos en `IMemoryCache` (`central-result:<id>`) y se entrega al SPA mediante `POST complete` (que bloquea peticiones `Sec-Fetch-Site: cross-site` con `403`).
 2. **Resolución de perfiles (`AuthService.CentralStudentLoginAsync`, `src/backend/Modules/Auth/AuthService.cs`):**
-   - Busca por `LoginControlUserId` (`UUID`) o por los correos (`googleEmail`, `microsoftEmail`) normalizados en minúsculas siguiendo esta prioridad:
+   - Busca exclusivamente por `LoginControlUserId` (`UUID`) siguiendo esta prioridad:
      1. `user_roles` (`UserRoleAssignment`): roles administrativos/staff (`admin`, `coordinator`, `department_head`, `vinculacion`, `director`, `academic`, etc.).
      2. `career_heads` (`CareerHead`): Jefes de Carrera (`career_id`, `employee_code`, `full_name`).
      3. `advisors` (`Advisor`): Asesores internos/externos (`department_id`, `advisor_type`, `employee_code`, `full_name`).
      4. `students` (`Student`): Estudiantes (`control_number`, `career_id`, requisitos 3FN y bloqueos `student_blocks`).
-   - En el primer inicio de sesión vincula `login_control_user_id` y sincroniza nombre/apellidos desde `LoginControl`.
+   - Los perfiles existentes requieren que un administrador asigne el UUID de LoginControl antes del acceso. El correo no vincula identidades. Los alumnos nuevos pueden registrar un perfil con el UUID central; si ya existe un expediente con el mismo correo, se rechaza el alta automática. El nombre puede sincronizarse desde LoginControl.
 3. **Validación continua de sesión (`CentralSessionValidator`, `src/backend/Modules/Auth/CentralSessionValidator.cs`):**
    - Invocado en `JwtBearerEvents.OnTokenValidated` en cada petición HTTP autenticada.
    - Verifica claims `central_user_id`, `central_session_id`, `central_session_expires_at` y realiza `POST /api/modules/validate-session` contra `LoginControl` (timeout de 5 s; válido únicamente con `204 NoContent`).

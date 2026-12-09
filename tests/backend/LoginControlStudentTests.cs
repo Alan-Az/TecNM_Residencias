@@ -29,12 +29,13 @@ public class LoginControlStudentTests
         return reqs;
     }
 
-    private static async Task<Student> AddStudent(AppDbContext db, string email)
+    private static async Task<Student> AddStudent(AppDbContext db, string email, Guid? centralId = null)
     {
         var reqs = await EnsureRequirementsAsync(db);
         var student = new Student
         {
             Email = email,
+            LoginControlUserId = centralId,
             ControlNumber = Guid.NewGuid().ToString()[..8],
             FirstName = "Prueba",
             LastName = "Alumno",
@@ -57,7 +58,7 @@ public class LoginControlStudentTests
         return student;
     }
 
-    private static async Task AddStaffRoleAsync(AppDbContext db, string email, string roleCode, bool isAdmin, bool isActive = true)
+    private static async Task AddStaffRoleAsync(AppDbContext db, string email, string roleCode, bool isAdmin, bool isActive = true, Guid? centralId = null)
     {
         var role = await db.Roles.FirstOrDefaultAsync(r => r.Code == roleCode);
         if (role == null)
@@ -66,7 +67,7 @@ public class LoginControlStudentTests
             db.Roles.Add(role);
             await db.SaveChangesAsync();
         }
-        db.UserRoles.Add(new UserRoleAssignment { Email = email, RoleId = role.Id, IsAdmin = isAdmin, IsActive = isActive });
+        db.UserRoles.Add(new UserRoleAssignment { Email = email, RoleId = role.Id, IsAdmin = isAdmin, IsActive = isActive, LoginControlUserId = centralId });
         await db.SaveChangesAsync();
     }
 
@@ -74,9 +75,10 @@ public class LoginControlStudentTests
     public async Task ResidencyTokenNeverOutlivesCentralSession()
     {
         using var db = Database();
-        await AddStaffRoleAsync(db, "personal@monclova.tecnm.mx", "admin", isAdmin: true);
+        var centralId = Guid.NewGuid();
+        await AddStaffRoleAsync(db, "personal@monclova.tecnm.mx", "admin", isAdmin: true, centralId: centralId);
         var centralExpires = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds());
-        var result = await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "personal@monclova.tecnm.mx", Guid.NewGuid(), centralExpires);
+        var result = await Service(db).CentralStudentLoginAsync(centralId, null, "personal@monclova.tecnm.mx", Guid.NewGuid(), centralExpires);
         Assert.True(result.IsSuccess);
         var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(result.Data!.Token);
         Assert.True(token.ValidTo <= centralExpires.UtcDateTime);
@@ -84,11 +86,11 @@ public class LoginControlStudentTests
     }
 
     [Fact]
-    public async Task UniqueEmailLinksAndSubsequentLoginUsesUuidAndSyncsOperationalName()
+    public async Task LinkedUuidAllowsLoginAndSyncsOperationalNameEvenWhenEmailChanges()
     {
         using var db = Database();
-        var student = await AddStudent(db, "alumno@monclova.tecnm.mx");
         var id = Guid.NewGuid();
+        var student = await AddStudent(db, "alumno@monclova.tecnm.mx", id);
         var result = await Service(db).CentralStudentLoginAsync(
             id, null, "ALUMNO@monclova.tecnm.mx", Guid.NewGuid(), DateTimeOffset.UtcNow.AddHours(1),
             "Juan Carlos", "Pérez", "López");
@@ -101,29 +103,41 @@ public class LoginControlStudentTests
     }
 
     [Fact]
-    public async Task PendingSemesterAndMissingUserAreRejected()
+    public async Task ExistingStudentWithSameEmailAndNoUuidCannotBeClaimed()
     {
         using var db = Database();
         var student = await AddStudent(db, "alumno@monclova.tecnm.mx");
+        var result = await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email);
+        Assert.False(result.IsSuccess);
+        Assert.Null(student.LoginControlUserId);
+    }
+
+    [Fact]
+    public async Task PendingSemesterAndUnknownUserAreRejected()
+    {
+        using var db = Database();
+        var student = await AddStudent(db, "alumno@monclova.tecnm.mx", Guid.NewGuid());
         student.RequirementStatuses.First(r => r.Requirement!.Code == "REQUIRED_SEMESTER").IsMet = false;
         await db.SaveChangesAsync();
-        Assert.False((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
-        Assert.Null(student.LoginControlUserId);
+        Assert.False((await Service(db).CentralStudentLoginAsync(student.LoginControlUserId!.Value, null, student.Email)).IsSuccess);
 
-        // AutoRegisterStudentAsync requiere al menos una carrera activa en BD para auto-aprovisionar alumnos ausentes
+        // Una identidad sin rol no debe crear un expediente de alumno por defecto.
         db.Careers.Add(new Career { Id = 1, Code = "ISC", Name = "Ingeniería en Sistemas Computacionales", IsActive = true });
         await db.SaveChangesAsync();
+        var unknownId = Guid.NewGuid();
+        Assert.False((await Service(db).CentralStudentLoginAsync(unknownId, null, "ausente@monclova.tecnm.mx")).IsSuccess);
+        Assert.Null(await db.Students.SingleOrDefaultAsync(s => s.LoginControlUserId == unknownId));
 
-        Assert.True((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "ausente@monclova.tecnm.mx")).IsSuccess);
+        await AddStaffRoleAsync(db, "ausente@monclova.tecnm.mx", "student", isAdmin: false, centralId: unknownId);
+        Assert.True((await Service(db).CentralStudentLoginAsync(unknownId, null, "ausente@monclova.tecnm.mx")).IsSuccess);
+        Assert.NotNull(await db.Students.SingleOrDefaultAsync(s => s.LoginControlUserId == unknownId));
     }
 
     [Fact]
     public async Task LinkedEmailCannotBeClaimedByDifferentIdentity()
     {
         using var db = Database();
-        var student = await AddStudent(db, "alumno@monclova.tecnm.mx");
-        student.LoginControlUserId = Guid.NewGuid();
-        await db.SaveChangesAsync();
+        var student = await AddStudent(db, "alumno@monclova.tecnm.mx", Guid.NewGuid());
         Assert.False((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
     }
 
@@ -131,7 +145,7 @@ public class LoginControlStudentTests
     public async Task MissingRequirementsAndInactiveOrBlockedStudentsCannotLogin()
     {
         using var db = Database();
-        var student = await AddStudent(db, "alumno@monclova.tecnm.mx");
+        var student = await AddStudent(db, "alumno@monclova.tecnm.mx", Guid.NewGuid());
         var service = Service(db);
 
         var soc = student.RequirementStatuses.First(r => r.Requirement!.Code == "SOCIAL_SERVICE");
@@ -140,24 +154,23 @@ public class LoginControlStudentTests
 
         soc.IsMet = false;
         await db.SaveChangesAsync();
-        Assert.False((await service.CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
+        Assert.False((await service.CentralStudentLoginAsync(student.LoginControlUserId!.Value, null, student.Email)).IsSuccess);
 
         soc.IsMet = true; comp.IsMet = false;
         await db.SaveChangesAsync();
-        Assert.False((await service.CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
+        Assert.False((await service.CentralStudentLoginAsync(student.LoginControlUserId!.Value, null, student.Email)).IsSuccess);
 
         comp.IsMet = true; spec.IsMet = false;
         await db.SaveChangesAsync();
-        Assert.False((await service.CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
+        Assert.False((await service.CentralStudentLoginAsync(student.LoginControlUserId!.Value, null, student.Email)).IsSuccess);
 
         spec.IsMet = true; student.IsActive = false;
         await db.SaveChangesAsync();
-        Assert.False((await service.CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
+        Assert.False((await service.CentralStudentLoginAsync(student.LoginControlUserId!.Value, null, student.Email)).IsSuccess);
 
         student.IsActive = true; student.Blocks.Add(new StudentBlock { Reason = "Bloqueo", BlockedByEmail = "admin@monclova.tecnm.mx", IsActive = true });
         await db.SaveChangesAsync();
-        Assert.False((await service.CentralStudentLoginAsync(Guid.NewGuid(), null, student.Email)).IsSuccess);
-        Assert.Null(student.LoginControlUserId);
+        Assert.False((await service.CentralStudentLoginAsync(student.LoginControlUserId!.Value, null, student.Email)).IsSuccess);
     }
 
     [Fact]
@@ -173,10 +186,28 @@ public class LoginControlStudentTests
     public async Task ExistingStaffUsesCentralIdentityAndKeepsLocalRole()
     {
         using var db = Database();
-        await AddStaffRoleAsync(db, "personal@monclova.tecnm.mx", "admin", isAdmin: true);
-        var result = await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "PERSONAL@monclova.tecnm.mx");
+        var centralId = Guid.NewGuid();
+        await AddStaffRoleAsync(db, "personal@monclova.tecnm.mx", "admin", isAdmin: true, centralId: centralId);
+        var result = await Service(db).CentralStudentLoginAsync(centralId, null, "PERSONAL@monclova.tecnm.mx");
         Assert.True(result.IsSuccess);
         Assert.Equal("admin", result.Data!.User.Role);
+        Assert.False((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "personal@monclova.tecnm.mx")).IsSuccess);
+    }
+
+    [Fact]
+    public async Task StaffLoginDeactivatesOldStudentProfileWithoutDeletingHistory()
+    {
+        using var db = Database();
+        var centralId = Guid.NewGuid();
+        var student = await AddStudent(db, "personal@monclova.tecnm.mx", centralId);
+        await AddStaffRoleAsync(db, student.Email, "admin", isAdmin: true, centralId: centralId);
+
+        var result = await Service(db).CentralStudentLoginAsync(centralId, student.Email, null);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("admin", result.Data!.User.Role);
+        Assert.False((await db.Students.SingleAsync(s => s.Id == student.Id)).IsActive);
+        Assert.Equal(centralId, student.LoginControlUserId);
     }
 
     [Fact]
@@ -185,6 +216,20 @@ public class LoginControlStudentTests
         using var db = Database();
         await AddStaffRoleAsync(db, "personal@monclova.tecnm.mx", "admin", isAdmin: true, isActive: false);
         Assert.False((await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "personal@monclova.tecnm.mx")).IsSuccess);
+    }
+
+    [Fact]
+    public async Task UnlinkedStaffEmailCannotAutoRegisterAsStudent()
+    {
+        using var db = Database();
+        await AddStaffRoleAsync(db, "personal@monclova.tecnm.mx", "admin", isAdmin: true);
+        db.Careers.Add(new Career { Id = 1, Code = "ISC", Name = "Sistemas", IsActive = true });
+        await db.SaveChangesAsync();
+
+        var result = await Service(db).CentralStudentLoginAsync(Guid.NewGuid(), null, "personal@monclova.tecnm.mx");
+
+        Assert.False(result.IsSuccess);
+        Assert.Empty(await db.Students.ToListAsync());
     }
 }
 

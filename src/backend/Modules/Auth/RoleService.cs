@@ -535,7 +535,7 @@ public class RoleService : IRoleService
                 await SyncUserCareersAsync(updated.Email, careersToSync);
             }
 
-            await CleanupProfilesForEmailAsync(updated.Email, updated.Role);
+            await CleanupProfilesForEmailAsync(updated.Email, updated.Role, updated.UserRoles.FirstOrDefault()?.LoginControlUserId);
 
             var responseDto = MapUserToDto(updated);
             if (updated.Role == UserRole.Coordinator)
@@ -880,6 +880,8 @@ public class RoleService : IRoleService
         if (wasCareerHead != roles.Any(r => CareerHeadRole.IsCode(r.Code)))
             throw new RoleAssignmentException("Usa la edición de usuario para cambiar el rol de jefe de carrera.");
         await ReplaceRolesAsync(rows, roles, anchor.Email, anchor.LoginControlUserId, isAdmin);
+        await SetStudentProfileActiveForRoleAsync(anchor.Email, anchor.LoginControlUserId,
+            !isAdmin && roles.Count == 1 && MapCodeToUserRole(roles[0].Code) == UserRole.Student);
         return true;
     }
 
@@ -934,6 +936,8 @@ public class RoleService : IRoleService
             row.UpdatedBy = null;
         }
         await _context.SaveChangesAsync();
+        await SetStudentProfileActiveForRoleAsync(anchor.Email, anchor.LoginControlUserId,
+            !isAdmin && rows.Any(r => r.IsActive && MapCodeToUserRole(r.Role?.Code ?? "") == UserRole.Student));
         return true;
     }
 
@@ -1146,6 +1150,10 @@ public class RoleService : IRoleService
         }
         else
         {
+            existingStudent.IsActive = true;
+            existingStudent.IsVisible = true;
+            existingStudent.DeletedAt = null;
+            existingStudent.DeletedBy = null;
             if (!string.IsNullOrWhiteSpace(controlNum)) existingStudent.ControlNumber = StringSanitizer.SanitizeControlNumber(controlNum);
             if (!string.IsNullOrWhiteSpace(firstName)) existingStudent.FirstName = StringSanitizer.SanitizeText(firstName);
             if (!string.IsNullOrWhiteSpace(lastName)) existingStudent.LastName = StringSanitizer.SanitizeText(lastName);
@@ -1274,7 +1282,29 @@ public class RoleService : IRoleService
             (int)AdvisorType.Internal);
     }
 
-    public async Task CleanupProfilesForEmailAsync(string email, UserRole role)
+    private async Task SetStudentProfileActiveForRoleAsync(string email, Guid? centralId, bool isStudent)
+    {
+        var lower = (email ?? "").Trim().ToLowerInvariant();
+        var students = await _context.Students
+            .Where(s => centralId.HasValue
+                ? s.LoginControlUserId == centralId.Value
+                : s.LoginControlUserId == null && s.Email.ToLower() == lower)
+            .ToListAsync();
+
+        foreach (var student in students)
+        {
+            if (student.IsActive == isStudent) continue;
+            student.IsActive = isStudent;
+            student.IsVisible = isStudent;
+            student.UpdatedAt = DateTime.UtcNow;
+            student.UpdatedBy = _currentUser.Email;
+            student.DeletedAt = isStudent ? null : DateTime.UtcNow;
+            student.DeletedBy = isStudent ? null : _currentUser.Email;
+        }
+        if (students.Any()) await _context.SaveChangesAsync();
+    }
+
+    public async Task CleanupProfilesForEmailAsync(string email, UserRole role, Guid? centralId = null)
     {
         var lower = (email ?? "").Trim().ToLowerInvariant();
         if (role != UserRole.Advisor && role != UserRole.Academic && role != UserRole.CareerHead)
@@ -1284,10 +1314,7 @@ public class RoleService : IRoleService
         }
 
         if (role != UserRole.Student)
-        {
-            var students = await _context.Students.Where(s => s.Email.ToLower() == lower).ToListAsync();
-            if (students.Any()) _context.Students.RemoveRange(students);
-        }
+            await SetStudentProfileActiveForRoleAsync(lower, centralId, false);
 
         if (role != UserRole.CareerHead)
         {

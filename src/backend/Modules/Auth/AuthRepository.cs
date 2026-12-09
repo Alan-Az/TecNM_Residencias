@@ -49,25 +49,25 @@ public class AuthRepository : IAuthRepository
         return result;
     }
 
-    public async Task<List<UserRoleAssignment>> GetActiveRoleAssignmentsAsync(Guid centralId, string[] normalizedEmails)
+    public async Task<List<UserRoleAssignment>> GetActiveRoleAssignmentsAsync(Guid centralId)
     {
         return await _context.UserRoles
             .Include(ur => ur.Role)
             .Where(ur => ur.IsActive && ur.Role != null && ur.Role.IsActive &&
-                         (ur.LoginControlUserId == centralId || normalizedEmails.Contains(ur.Email.ToLower())))
+                         ur.LoginControlUserId == centralId)
             .ToListAsync();
     }
 
-    public async Task<Advisor?> GetActiveAdvisorByCentralIdOrEmailsAsync(Guid centralId, string[] normalizedEmails)
+    public async Task<Advisor?> GetActiveAdvisorByCentralIdAsync(Guid centralId)
     {
         return await _context.Advisors
-            .FirstOrDefaultAsync(a => a.IsActive && (a.LoginControlUserId == centralId || normalizedEmails.Contains(a.Email.ToLower())));
+            .FirstOrDefaultAsync(a => a.IsActive && a.LoginControlUserId == centralId);
     }
 
-    public async Task<CareerHead?> GetActiveCareerHeadByCentralIdOrEmailsAsync(Guid centralId, string[] normalizedEmails)
+    public async Task<CareerHead?> GetActiveCareerHeadByCentralIdAsync(Guid centralId)
     {
         return await _context.CareerHeads
-            .FirstOrDefaultAsync(ch => ch.IsActive && (ch.LoginControlUserId == centralId || normalizedEmails.Contains(ch.Email.ToLower())));
+            .FirstOrDefaultAsync(ch => ch.IsActive && ch.LoginControlUserId == centralId);
     }
 
     public async Task<Student?> GetStudentForLoginByCentralIdAsync(Guid centralId)
@@ -79,17 +79,6 @@ public class AuthRepository : IAuthRepository
             .SingleOrDefaultAsync(s => s.LoginControlUserId == centralId);
     }
 
-    public async Task<List<Student>> GetStudentsForLoginByEmailsAsync(string[] normalizedEmails)
-    {
-        return await _context.Students
-            .Include(s => s.Blocks)
-            .Include(s => s.RequirementStatuses)
-                .ThenInclude(rs => rs.Requirement)
-            .Where(s => normalizedEmails.Contains(s.Email.ToLower()))
-            .Take(2)
-            .ToListAsync();
-    }
-
     public async Task<Student?> AutoRegisterStudentAsync(Guid centralId, string email, string? firstNames, string? paternalLastName, string? maternalLastName)
     {
         var careerId = await _context.Careers.OrderBy(c => c.Id).Select(c => c.Id).FirstOrDefaultAsync();
@@ -97,6 +86,11 @@ public class AuthRepository : IAuthRepository
             return null;
 
         var normalizedEmail = email.Trim().ToLowerInvariant();
+        if (await _context.Students.AnyAsync(s => s.Email.ToLower() == normalizedEmail)
+            || await _context.UserRoles.AnyAsync(ur => ur.Email.ToLower() == normalizedEmail && ur.LoginControlUserId != centralId)
+            || await _context.Advisors.AnyAsync(a => a.Email.ToLower() == normalizedEmail)
+            || await _context.CareerHeads.AnyAsync(ch => ch.Email.ToLower() == normalizedEmail))
+            return null;
         var localPart = normalizedEmail.Split('@')[0];
         var cleanLocal = new string(localPart.Where(char.IsLetterOrDigit).ToArray());
         var controlNumber = string.IsNullOrWhiteSpace(cleanLocal)
@@ -140,29 +134,31 @@ public class AuthRepository : IAuthRepository
         return _context.SaveChangesAsync();
     }
 
-    public async Task SyncStaffIdentityAsync(string email, Guid centralId, string? firstNames, string? paternalLastName, string? maternalLastName)
+    public async Task SyncStaffIdentityAsync(Guid centralId, string? firstNames, string? paternalLastName, string? maternalLastName)
     {
-        var lower = email.Trim().ToLowerInvariant();
         var composedName = $"{firstNames} {paternalLastName} {maternalLastName}".Trim();
 
-        var rolesToSync = await _context.UserRoles.Where(ur => ur.Email.ToLower() == lower && ur.LoginControlUserId == null).ToListAsync();
-        foreach (var ur in rolesToSync) ur.LoginControlUserId = centralId;
+        var student = await _context.Students.FirstOrDefaultAsync(s => s.LoginControlUserId == centralId && s.IsActive);
+        if (student != null)
+        {
+            student.IsActive = false;
+            student.IsVisible = false;
+            student.DeletedAt = DateTime.UtcNow;
+            student.UpdatedAt = DateTime.UtcNow;
+            student.UpdatedBy = "role_change";
+            student.DeletedBy = "role_change";
+        }
 
-        var careersToSync = await _context.UserCareers.Where(uc => uc.Email.ToLower() == lower && uc.LoginControlUserId == null).ToListAsync();
-        foreach (var uc in careersToSync) uc.LoginControlUserId = centralId;
-
-        var advisor = await _context.Advisors.FirstOrDefaultAsync(a => a.Email.ToLower() == lower);
+        var advisor = await _context.Advisors.FirstOrDefaultAsync(a => a.LoginControlUserId == centralId);
         if (advisor != null)
         {
-            if (advisor.LoginControlUserId == null) advisor.LoginControlUserId = centralId;
             if (!string.IsNullOrWhiteSpace(composedName) && string.IsNullOrWhiteSpace(advisor.FullName))
                 advisor.FullName = composedName;
         }
 
-        var ch = await _context.CareerHeads.FirstOrDefaultAsync(c => c.Email.ToLower() == lower);
+        var ch = await _context.CareerHeads.FirstOrDefaultAsync(c => c.LoginControlUserId == centralId);
         if (ch != null)
         {
-            if (ch.LoginControlUserId == null) ch.LoginControlUserId = centralId;
             if (!string.IsNullOrWhiteSpace(composedName) && string.IsNullOrWhiteSpace(ch.FullName))
                 ch.FullName = composedName;
         }
@@ -170,32 +166,32 @@ public class AuthRepository : IAuthRepository
         await _context.SaveChangesAsync();
     }
 
-    public async Task<(long Id, string FullName)?> GetActiveAdvisorSummaryByEmailAsync(string normalizedEmail)
+    public async Task<(long Id, string FullName)?> GetActiveAdvisorSummaryByCentralIdAsync(Guid centralId)
     {
         var adv = await _context.Advisors.AsNoTracking()
-            .Where(a => a.Email.ToLower() == normalizedEmail && a.IsActive)
+            .Where(a => a.LoginControlUserId == centralId && a.IsActive)
             .Select(a => new { a.Id, a.FullName })
             .FirstOrDefaultAsync();
 
         return adv == null ? null : (adv.Id, adv.FullName);
     }
 
-    public async Task<(string FullName, long CareerId)?> GetActiveCareerHeadSummaryByEmailAsync(string normalizedEmail)
+    public async Task<(string FullName, long CareerId)?> GetActiveCareerHeadSummaryByCentralIdAsync(Guid centralId)
     {
         var ch = await _context.CareerHeads.AsNoTracking()
-            .Where(c => c.Email.ToLower() == normalizedEmail && c.IsActive)
+            .Where(c => c.LoginControlUserId == centralId && c.IsActive)
             .Select(c => new { c.FullName, c.CareerId })
             .FirstOrDefaultAsync();
 
         return ch == null ? null : (ch.FullName, ch.CareerId);
     }
 
-    public async Task<List<UserCareer>> GetActiveUserCareersByEmailAsync(string normalizedEmail)
+    public async Task<List<UserCareer>> GetActiveUserCareersByCentralIdAsync(Guid centralId)
     {
         return await _context.UserCareers
             .AsNoTracking()
             .Include(uc => uc.Career)
-            .Where(uc => uc.Email.ToLower() == normalizedEmail && uc.IsActive)
+            .Where(uc => uc.LoginControlUserId == centralId && uc.IsActive)
             .ToListAsync();
     }
 

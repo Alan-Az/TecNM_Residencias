@@ -27,6 +27,7 @@ public class PersistencePostgresTests
     private sealed record TestUser(UserRole RoleValue, long? CareerId = null) : ICurrentUserService
     {
         public long UserId => 1;
+        public long? AdvisorId => null;
         public IReadOnlyList<long> CareerIds => [];
         public string Email => "test@example.invalid";
         public UserRole? Role => RoleValue;

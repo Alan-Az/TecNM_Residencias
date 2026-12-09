@@ -7,20 +7,21 @@ LoginControl autentica a los alumnos. Residencias conserva el perfil local, sus 
 ## Contrato
 
 - Registrar Residencias como módulo y seguir el protocolo de ticket, state y canje descrito en `TecNM_LoginControl/module-integration.md`. El canje se realiza exclusivamente desde el backend; la clave del módulo no llega al navegador.
-- Identificar al alumno previamente importado por coincidencia única, sin distinguir mayúsculas, de uno de los correos institucionales devueltos por LoginControl con el correo de su usuario local. Rechazar coincidencias múltiples, usuarios inactivos o perfiles ausentes. Guardar el UUID central solo después de la verificación; en accesos posteriores usarlo como identificador estable.
+- Identificar alumnos y personal exclusivamente por el UUID `users.id` entregado por LoginControl, comparándolo con `login_control_user_id`. El correo es un dato de contacto y no autoriza vincular ni recuperar perfiles. Los expedientes importados con UUID vacío requieren asignación administrativa explícita del UUID antes del acceso; no se vinculan durante el login.
 - Impedir que un UUID central se vincule a más de un alumno. Ante una vinculación diferente a la existente, rechazar el acceso y solicitar revisión administrativa.
 - Exigir actividades complementarias, servicio social, requisitos especiales y semestre verificado, además de respetar los bloqueos activos. Rechazar el acceso si falta cualquiera y no emitir una sesión local. El semestre es un indicador administrado, no un cálculo automático.
-- No aceptar contraseñas locales para ningún rol. El personal debe existir como usuario activo en Residencias y se vincula por coincidencia única de correo institucional autenticado. La API protege por defecto todos los endpoints salvo el intercambio central.
+- No aceptar contraseñas locales para ningún rol. El personal debe existir como usuario activo en Residencias con UUID central asignado previamente. La API protege por defecto todos los endpoints salvo el intercambio central.
+- El inicio de sesión no crea un expediente de alumno para una identidad desconocida. Solo puede crear el perfil cuando existe una asignación activa y explícita del rol `student` para ese UUID; un alumno ya vinculado por UUID conserva su acceso. Si una identidad pasa a un rol de personal, el perfil de alumno se desactiva lógicamente y se conserva su historial académico. El listado y las opciones de alumnos omiten perfiles inactivos por defecto.
 - Las altas y ediciones de perfiles de usuarios, alumnos y asesores no solicitan ni generan contraseñas locales. El esquema nuevo no tiene `password_hash`; en bases existentes, la migración manual `docs/database/manual-migrations/20261203_remove_local_password_hash.sql` elimina los hashes heredados. No se modifican las credenciales de LoginControl.
 - Configurar URL de autorización, URL de canje, identificador de módulo y clave mediante variables de entorno. No incluir secretos en Git. Para Docker, las URL del navegador y del backend deben ser alcanzables desde sus respectivos entornos.
 
 ## Migración y aceptación
 
-La migración es aditiva: conserva IDs, perfiles, proyectos y documentos, añade un UUID central opcional y el indicador de semestre, inicialmente falso. No vincula usuarios de forma automática ni modifica bases de LoginControl. Aplicarla explícitamente tras probarla en una copia aislada.
+La migración es aditiva: conserva IDs, perfiles, proyectos y documentos, añade un UUID central opcional y el indicador de semestre, inicialmente falso. No vincula usuarios de forma automática ni modifica bases de LoginControl. Antes de activar el acceso estricto por UUID, asignar y revisar los UUID pendientes en una copia aislada y luego en producción mediante un cambio administrativo aprobado. Un registro sin UUID no puede reclamar la identidad por correo.
 
 La eliminación de `password_hash` es una migración separada y destructiva para los hashes heredados, pero conserva usuarios y relaciones. Respaldar primero, desplegar coordinadamente el backend actualizado y aplicar la migración manual; el backend anterior no funciona con la columna eliminada. La columna heredada obligatoria también impide crear usuarios con el backend nuevo hasta migrar o volverla nullable. No se alteran las contraseñas técnicas de PostgreSQL o servicios externos.
 
-Verificar el protocolo completo con LoginControl, vencimiento y uso único de códigos, state inválido, errores del servicio, alumnos sin coincidencia, correos duplicados, identidad ya vinculada y cada requisito pendiente. Comprobar simultaneidad de vínculos, acceso central de otros roles y conservación de relaciones tras migrar.
+Verificar el protocolo completo con LoginControl, vencimiento y uso único de códigos, state inválido, errores del servicio, alumnos sin UUID coincidente, correos duplicados, identidad ya vinculada y cada requisito pendiente. Comprobar que un correo igual con UUID distinto o vacío nunca concede el perfil existente, el acceso central de otros roles y la conservación de relaciones tras migrar.
 
 ## Revocación central y despliegue coordinado
 

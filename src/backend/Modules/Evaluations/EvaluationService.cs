@@ -40,8 +40,7 @@ public class EvaluationService : IEvaluationService
     private async Task<long?> GetSessionAdvisorIdAsync()
     {
         if (!_currentUser.IsInRole(UserRole.Advisor) && !_currentUser.IsInRole(UserRole.CareerHead)) return null;
-        var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
-        return advisor?.Id;
+        return _currentUser.AdvisorId;
     }
 
     private bool IsStaff() =>

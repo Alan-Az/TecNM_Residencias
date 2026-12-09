@@ -5,6 +5,7 @@ namespace TecNM.Residency.Common;
 public interface ICurrentUserService
 {
     long UserId { get; }
+    long? AdvisorId { get; }
     long? CareerId { get; }
     IReadOnlyList<long> CareerIds { get; }
     string? Email { get; }

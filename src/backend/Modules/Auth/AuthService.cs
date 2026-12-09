@@ -41,8 +41,8 @@ public class AuthService : IAuthService
             .Distinct()
             .ToArray();
 
-        // 1. Buscar asignación de rol staff/administrativo primero (por centralId o email)
-        var roleAssignments = await _authRepository.GetActiveRoleAssignmentsAsync(centralId, emails);
+        // 1. Resolver identidades solo por el UUID entregado por LoginControl.
+        var roleAssignments = await _authRepository.GetActiveRoleAssignmentsAsync(centralId);
 
         if (roleAssignments.Any(a => a.LoginControlUserId.HasValue && a.LoginControlUserId != centralId)
             || roleAssignments.Select(a => a.Email).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any()
@@ -60,7 +60,7 @@ public class AuthService : IAuthService
         if (primaryAssignment != null && resolvedRole != UserRole.Student)
         {
             var identityEmail = primaryAssignment.Email;
-            await SyncStaffIdentityAsync(identityEmail, centralId, firstNames, paternalLastName, maternalLastName);
+            await SyncStaffIdentityAsync(centralId, firstNames, paternalLastName, maternalLastName);
 
             return await CreateStaffSessionAsync(
                 identityEmail,
@@ -77,9 +77,9 @@ public class AuthService : IAuthService
         }
 
         // 2. Verificar si es asesor o jefe de carrera registrado directamente sin UserRoles
-        var advisorProfile = await _authRepository.GetActiveAdvisorByCentralIdOrEmailsAsync(centralId, emails);
+        var advisorProfile = await _authRepository.GetActiveAdvisorByCentralIdAsync(centralId);
 
-        var careerHeadProfile = await _authRepository.GetActiveCareerHeadByCentralIdOrEmailsAsync(centralId, emails);
+        var careerHeadProfile = await _authRepository.GetActiveCareerHeadByCentralIdAsync(centralId);
 
         if (careerHeadProfile?.LoginControlUserId is Guid linkedHead && linkedHead != centralId
             || advisorProfile?.LoginControlUserId is Guid linkedAdvisor && linkedAdvisor != centralId
@@ -89,7 +89,7 @@ public class AuthService : IAuthService
 
         if (careerHeadProfile != null)
         {
-            await SyncStaffIdentityAsync(careerHeadProfile.Email, centralId, firstNames, paternalLastName, maternalLastName);
+            await SyncStaffIdentityAsync(centralId, firstNames, paternalLastName, maternalLastName);
             return await CreateStaffSessionAsync(
                 careerHeadProfile.Email,
                 careerHeadProfile.Id,
@@ -106,7 +106,7 @@ public class AuthService : IAuthService
 
         if (advisorProfile != null)
         {
-            await SyncStaffIdentityAsync(advisorProfile.Email, centralId, firstNames, paternalLastName, maternalLastName);
+            await SyncStaffIdentityAsync(centralId, firstNames, paternalLastName, maternalLastName);
             return await CreateStaffSessionAsync(
                 advisorProfile.Email,
                 advisorProfile.Id,
@@ -126,27 +126,23 @@ public class AuthService : IAuthService
 
         if (student == null)
         {
-            var matches = await _authRepository.GetStudentsForLoginByEmailsAsync(emails);
+            if (primaryAssignment == null || resolvedRole != UserRole.Student)
+                return Result<AuthTokenResponseDto>.Failure("Tu cuenta no tiene un rol asignado en Residencias. Solicita el alta al administrador.", 403);
 
-            if (matches.Count > 1 || (matches.Count == 1 && matches[0].LoginControlUserId != null))
-                return Result<AuthTokenResponseDto>.Failure("No existe un usuario autorizado o su identidad requiere revisión.", 403);
-
-            if (matches.Count == 1)
+            var primaryEmail = emails.FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(primaryEmail))
+                return Result<AuthTokenResponseDto>.Failure("Identidad inválida.", 403);
+            try
             {
-                student = matches[0];
-            }
-            else
-            {
-                var primaryEmail = emails.FirstOrDefault();
-                if (string.IsNullOrWhiteSpace(primaryEmail))
-                    return Result<AuthTokenResponseDto>.Failure("Identidad inválida.", 403);
-
                 student = await _authRepository.AutoRegisterStudentAsync(
                     centralId, primaryEmail, firstNames, paternalLastName, maternalLastName);
-
-                if (student == null)
-                    return Result<AuthTokenResponseDto>.Failure("No existe un usuario autorizado o su identidad requiere revisión.", 403);
             }
+            catch (DbUpdateException)
+            {
+                return Result<AuthTokenResponseDto>.Failure("El expediente requiere vinculación administrativa por UUID.", 409);
+            }
+            if (student == null)
+                return Result<AuthTokenResponseDto>.Failure("El expediente requiere vinculación administrativa por UUID.", 403);
         }
 
         if (!student.IsActive)
@@ -166,11 +162,6 @@ public class AuthService : IAuthService
             return Result<AuthTokenResponseDto>.Failure(block.Reason, 403);
 
         bool modified = false;
-        if (student.LoginControlUserId == null)
-        {
-            student.LoginControlUserId = centralId;
-            modified = true;
-        }
         if (!string.IsNullOrWhiteSpace(firstNames) && student.FirstName != firstNames.Trim())
         {
             student.FirstName = firstNames.Trim();
@@ -222,9 +213,9 @@ public class AuthService : IAuthService
         return await _authRepository.GetUserDisplayNamesByIdsAsync(userIds);
     }
 
-    private Task SyncStaffIdentityAsync(string email, Guid centralId, string? firstNames, string? paternalLastName, string? maternalLastName)
+    private Task SyncStaffIdentityAsync(Guid centralId, string? firstNames, string? paternalLastName, string? maternalLastName)
     {
-        return _authRepository.SyncStaffIdentityAsync(email, centralId, firstNames, paternalLastName, maternalLastName);
+        return _authRepository.SyncStaffIdentityAsync(centralId, firstNames, paternalLastName, maternalLastName);
     }
 
     private async Task<Result<AuthTokenResponseDto>> CreateStaffSessionAsync(
@@ -240,7 +231,6 @@ public class AuthService : IAuthService
         string? paternalLastName,
         string? maternalLastName)
     {
-        var lower = email.Trim().ToLowerInvariant();
         string? fullName = $"{firstNames} {paternalLastName} {maternalLastName}".Trim();
         long? careerId = null;
         long? advisorId = null;
@@ -249,7 +239,7 @@ public class AuthService : IAuthService
 
         if (role == UserRole.Advisor || role == UserRole.CareerHead)
         {
-            var adv = await _authRepository.GetActiveAdvisorSummaryByEmailAsync(lower);
+            var adv = await _authRepository.GetActiveAdvisorSummaryByCentralIdAsync(centralId);
             if (adv != null)
             {
                 advisorId = adv.Value.Id;
@@ -259,7 +249,7 @@ public class AuthService : IAuthService
 
         if (role == UserRole.CareerHead)
         {
-            var ch = await _authRepository.GetActiveCareerHeadSummaryByEmailAsync(lower);
+            var ch = await _authRepository.GetActiveCareerHeadSummaryByCentralIdAsync(centralId);
             if (ch != null)
             {
                 careerId = ch.Value.CareerId;
@@ -269,7 +259,7 @@ public class AuthService : IAuthService
 
         if (role == UserRole.Coordinator)
         {
-            var ucList = await _authRepository.GetActiveUserCareersByEmailAsync(lower);
+            var ucList = await _authRepository.GetActiveUserCareersByCentralIdAsync(centralId);
 
             coordinatorCareerIds = ucList.Select(x => x.CareerId).ToList();
             coordinatorCareerNames = ucList.Select(x => x.Career != null ? x.Career.Name : "").Where(n => !string.IsNullOrEmpty(n)).ToList();

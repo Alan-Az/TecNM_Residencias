@@ -15,3 +15,4 @@ Propuestas, revisión, aprobación y ciclo de vida de proyectos de residencia.
 - Controllers delgados y servicios cohesivos con LINQ asíncrono sobre `AppDbContext` / `AppReadDbContext` (sin `Repository` ni SQL crudo).
 - Herencia de `BaseEntity`, protocolo `IsActive` (soft delete / reactivate) y mensajes de error en `es-MX`.
 - Compilación limpia (`dotnet build src/backend/TecNM.Residency.csproj`) y pruebas pasando (`dotnet test tests/backend/RTecNM_V2_Backend.Tests.csproj`).
+- Las operaciones "mis propuestas" y el acceso a una propuesta resuelven al estudiante por el ID local firmado en la sesión. Para asesores se utiliza el `advisor_id` firmado. Compartir correo con otro expediente no concede acceso.

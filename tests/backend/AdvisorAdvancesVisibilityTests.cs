@@ -95,6 +95,7 @@ public class AdvisorAdvancesVisibilityTests
         // 6. Mock del contexto de usuario como Asesor autenticado
         var currentUserMock = new Mock<ICurrentUserService>();
         currentUserMock.Setup(u => u.UserId).Returns(advisor.Id);
+        currentUserMock.Setup(u => u.AdvisorId).Returns(advisor.Id);
         currentUserMock.Setup(u => u.Email).Returns(advisorEmail);
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
         currentUserMock.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(true);
@@ -204,6 +205,7 @@ public class AdvisorAdvancesVisibilityTests
 
         var currentUserMock = new Mock<ICurrentUserService>();
         currentUserMock.Setup(u => u.UserId).Returns(advisor.Id);
+        currentUserMock.Setup(u => u.AdvisorId).Returns(advisor.Id);
         currentUserMock.Setup(u => u.Email).Returns(advisorEmail);
         currentUserMock.Setup(u => u.Role).Returns(UserRole.Advisor);
         currentUserMock.Setup(u => u.IsInRole(UserRole.Advisor)).Returns(true);

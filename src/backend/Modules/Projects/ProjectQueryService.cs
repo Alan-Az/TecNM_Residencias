@@ -55,6 +55,11 @@ public class ProjectQueryService : IProjectQueryService
         _currentUser.IsInRole(UserRole.Director) ||
         _currentUser.IsInRole(UserRole.DepartmentHead);
 
+    private Task<Advisor?> GetSessionAdvisorAsync() =>
+        _currentUser.AdvisorId is long advisorId && advisorId > 0
+            ? _advisorRepository.GetByIdAsync(advisorId)
+            : Task.FromResult<Advisor?>(null);
+
     public async Task<Result<ProjectResponseDto>> GetProjectByIdAsync(long id)
     {
         var access = await CanAccessProjectAsync(id);
@@ -82,7 +87,7 @@ public class ProjectQueryService : IProjectQueryService
         if (!_currentUser.IsInRole(UserRole.Student))
             return Result<ProjectResponseDto>.Failure("Este recurso es exclusivo para estudiantes.", 403);
 
-        var student = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
+        var student = await _context.FindCurrentStudentAsync(_currentUser);
         if (student is null)
             return Result<ProjectResponseDto>.Failure("Este recurso es exclusivo para estudiantes.", 403);
 
@@ -198,7 +203,7 @@ public class ProjectQueryService : IProjectQueryService
         if (!_currentUser.IsInRole(UserRole.Student))
             return Result<PaginatedResult<ProjectResponseDto>>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
 
-        var student = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
+        var student = await _context.FindCurrentStudentAsync(_currentUser);
         if (student is null)
             return Result<PaginatedResult<ProjectResponseDto>>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
 
@@ -210,7 +215,7 @@ public class ProjectQueryService : IProjectQueryService
     {
         if (_currentUser.IsInRole(UserRole.Advisor) || _currentUser.IsInRole(UserRole.CareerHead))
         {
-            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+            var advisor = await GetSessionAdvisorAsync();
             if (advisor is not null)
             {
                 var paged = await _repository.GetPagedByAdvisorIdAsync(advisor.Id, query);
@@ -234,14 +239,14 @@ public class ProjectQueryService : IProjectQueryService
 
         if (_currentUser.IsInRole(UserRole.Student))
         {
-            var student = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
+            var student = await _context.FindCurrentStudentAsync(_currentUser);
             if (student is null)
                 return Result<List<ProjectOptionDto>>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
             studentId = student.Id;
         }
         else if (_currentUser.IsInRole(UserRole.Advisor))
         {
-            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+            var advisor = await GetSessionAdvisorAsync();
             if (advisor is null)
                 return Result<List<ProjectOptionDto>>.Failure("No se encontró un perfil de asesor asociado a tu cuenta.", 404);
             advisorId = advisor.Id;
@@ -263,8 +268,8 @@ public class ProjectQueryService : IProjectQueryService
 
         if (_currentUser.IsInRole(UserRole.Student))
         {
-            var student = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
-            if ((student is not null && project.StudentId == student.Id) || (project.Student is not null && string.Equals(project.Student.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
+            var student = await _context.FindCurrentStudentAsync(_currentUser);
+            if (student is not null && project.StudentId == student.Id)
                 return Result<bool>.Success(true);
 
             return Result<bool>.Failure("No tiene acceso a este anteproyecto.", 403);
@@ -272,10 +277,10 @@ public class ProjectQueryService : IProjectQueryService
 
         if (_currentUser.IsInRole(UserRole.Advisor))
         {
-            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+            var advisor = await GetSessionAdvisorAsync();
             if (advisor is not null)
             {
-                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && string.Equals(project.Advisor.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
+                if (project.AdvisorId == advisor.Id)
                     return Result<bool>.Success(true);
 
                 var studentAdvisorId = project.Student?.AdvisorId;
@@ -299,10 +304,10 @@ public class ProjectQueryService : IProjectQueryService
 
         if (_currentUser.IsInRole(UserRole.CareerHead))
         {
-            var advisor = await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+            var advisor = await GetSessionAdvisorAsync();
             if (advisor is not null)
             {
-                if (project.AdvisorId == advisor.Id || (project.Advisor is not null && string.Equals(project.Advisor.Email, _currentUser.Email, StringComparison.OrdinalIgnoreCase)))
+                if (project.AdvisorId == advisor.Id)
                     return Result<bool>.Success(true);
 
                 var studentAdvisorId = project.Student?.AdvisorId;

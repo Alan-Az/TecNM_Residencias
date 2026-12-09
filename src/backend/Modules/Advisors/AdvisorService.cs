@@ -84,13 +84,12 @@ public class AdvisorService : IAdvisorService
 
     public async Task<Result<AdvisorResponseDto>> GetMeAsync(long userId)
     {
-        var email = _currentUser.Email;
-        if (string.IsNullOrWhiteSpace(email) && userId <= 0)
+        if (!_currentUser.IsAuthenticated)
             return Result<AdvisorResponseDto>.Failure("Sesión no autenticada.", 401);
 
-        var advisor = !string.IsNullOrWhiteSpace(email)
-            ? await _advisorRepository.GetByEmailAsync(email)
-            : await _advisorRepository.GetByIdAsync(userId);
+        var advisor = _currentUser.AdvisorId is long advisorId && advisorId > 0
+            ? await _advisorRepository.GetByIdAsync(advisorId)
+            : null;
         if (advisor == null)
             return Result<AdvisorResponseDto>.Failure("No se encontró un perfil de asesor asociado a tu cuenta.", 404);
 

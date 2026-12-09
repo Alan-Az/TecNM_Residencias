@@ -59,13 +59,15 @@ public class ProjectService : IProjectService
     private async Task<Student?> GetSessionStudentAsync()
     {
         if (!_currentUser.IsInRole(UserRole.Student)) return null;
-        return await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
+        return await _context.FindCurrentStudentAsync(_currentUser);
     }
 
     private async Task<Advisor?> GetSessionAdvisorAsync()
     {
         if (!_currentUser.IsInRole(UserRole.Advisor) && !_currentUser.IsInRole(UserRole.CareerHead)) return null;
-        return await _advisorRepository.GetByEmailAsync(_currentUser.Email ?? string.Empty);
+        return _currentUser.AdvisorId is long advisorId && advisorId > 0
+            ? await _advisorRepository.GetByIdAsync(advisorId)
+            : null;
     }
 
     public async Task<Result<ProjectResponseDto>> CreateProjectAsync(CreateProjectDto dto)
@@ -99,7 +101,7 @@ public class ProjectService : IProjectService
 
         if (_currentUser.IsInRole(UserRole.Student))
         {
-            targetStudent = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
+            targetStudent = await _context.FindCurrentStudentAsync(_currentUser);
             if (targetStudent is null)
                 return Result<ProjectResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 403);
 
@@ -512,7 +514,7 @@ public class ProjectService : IProjectService
                 );
             }
 
-            var student = await _context.FindAccessibleStudentByEmailAsync(_currentUser, _currentUser.Email ?? string.Empty);
+            var student = await _context.FindCurrentStudentAsync(_currentUser);
             if (student is null)
                 return Result<ProjectResponseDto>.Failure("No se encontró un perfil de estudiante asociado a tu cuenta.", 404);
         }

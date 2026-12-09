@@ -5,3 +5,4 @@
 20261212_01_audit_partitioning.sql
 20261212_01_backup_snapshots.sql
 20261213_01_backup_incremental.sql
+20261208_02_companies_company_size.sql

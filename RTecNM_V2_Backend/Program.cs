@@ -142,48 +142,52 @@ using (var scope = app.Services.CreateScope())
         Directory.CreateDirectory(uploadsDir);
     }
 
-    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    try
+    ExcelTemplateSeeder.EnsureTemplatesExist(app.Environment.ContentRootPath, app.Logger);
+
+    var runStartupMaintenance = app.Configuration.GetValue<bool?>("StartupMaintenance:Enabled")
+        ?? app.Environment.IsDevelopment();
+    if (runStartupMaintenance)
     {
-        // Bootstrap de catálogos RBAC y admin inicial: corre SIEMPRE (producción incluida).
-        var adminPassword = app.Configuration["Seed:AdminPassword"];
-        if (string.IsNullOrWhiteSpace(adminPassword))
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        try
         {
-            adminPassword = "Admin2026!";
-            if (!app.Environment.IsDevelopment())
-                Console.WriteLine("[Seed Warning] 'Seed:AdminPassword' no configurada; usando contraseña por defecto para el admin inicial.");
+            // Mantenimiento explícito: compatibilidad de esquema, catálogos y remediaciones.
+            var adminPassword = app.Configuration["Seed:AdminPassword"];
+            if (string.IsNullOrWhiteSpace(adminPassword))
+            {
+                adminPassword = "Admin2026!";
+                if (!app.Environment.IsDevelopment())
+                    Console.WriteLine("[Seed Warning] 'Seed:AdminPassword' no configurada; usando contraseña por defecto para el admin inicial.");
+            }
+            if (dbContext.Database.IsRelational())
+            {
+                await dbContext.Database.ExecuteSqlRawAsync(
+                    "ALTER TABLE documents ADD COLUMN IF NOT EXISTS score numeric(5,2) NULL;");
+            }
+
+            await DbSeeder.BootstrapSystemAsync(dbContext, adminPassword);
+
+            // Remediación idempotente de acreditaciones InnovaTec completadas indebidamente
+            await AccreditationRemediation.RemediateAutocompletedAccreditationsAsync(dbContext, app.Logger);
+
+            // Confirmar solicitudes para todos los estudiantes con anteproyecto activo enviado
+            await SolicitudRemediation.RemediateActiveProjectSolicitudesAsync(dbContext, app.Logger);
+
+            // Sincronizar perfil dual de Asesor para Jefes de Carrera
+            await CareerHeadAdvisorRemediation.RemediateCareerHeadAdvisorsAsync(dbContext, app.Logger);
+
+            // Datos demo (usuarios de prueba y anteproyecto con cronograma): solo desarrollo.
+            var demoEnabled = app.Environment.IsDevelopment()
+                              || app.Configuration.GetValue<bool>("Seed:Enabled");
+            if (demoEnabled)
+            {
+                await DbSeeder.SeedDemoDataAsync(dbContext);
+            }
         }
-        if (dbContext.Database.IsRelational())
+        catch (Exception ex)
         {
-            await dbContext.Database.ExecuteSqlRawAsync(
-                "ALTER TABLE documents ADD COLUMN IF NOT EXISTS score numeric(5,2) NULL;");
+            Console.WriteLine($"[Database Warning] {ex.ToString()}");
         }
-
-        await DbSeeder.BootstrapSystemAsync(dbContext, adminPassword);
-
-        // Remediación idempotente de acreditaciones InnovaTec completadas indebidamente
-        await AccreditationRemediation.RemediateAutocompletedAccreditationsAsync(dbContext, app.Logger);
-
-        // Confirmar solicitudes para todos los estudiantes con anteproyecto activo enviado
-        await SolicitudRemediation.RemediateActiveProjectSolicitudesAsync(dbContext, app.Logger);
-
-        // Sincronizar perfil dual de Asesor para Jefes de Carrera
-        await CareerHeadAdvisorRemediation.RemediateCareerHeadAdvisorsAsync(dbContext, app.Logger);
-
-        // Generar/Asegurar plantillas Excel por defecto (Plantilla_Alumnos.xlsx y Plantilla_Empresas.xlsx)
-        ExcelTemplateSeeder.EnsureTemplatesExist(app.Environment.ContentRootPath, app.Logger);
-
-        // Datos demo (usuarios de prueba y anteproyecto con cronograma): solo desarrollo.
-        var demoEnabled = app.Environment.IsDevelopment()
-                          || app.Configuration.GetValue<bool>("Seed:Enabled");
-        if (demoEnabled)
-        {
-            await DbSeeder.SeedDemoDataAsync(dbContext);
-        }
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"[Database Warning] {ex.ToString()}");
     }
 }
 

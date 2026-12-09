@@ -1399,10 +1399,7 @@ public class StudentService : IStudentService
 
     private async Task<Result<StudentDeadlineInfoDto>> BuildStudentDeadlineInfoAsync(Student student)
     {
-        var project = await _context.Projects
-            .Where(p => p.StudentId == student.Id && p.IsActive)
-            .OrderByDescending(p => p.Id)
-            .FirstOrDefaultAsync();
+        var project = await _projectRepository.GetPrimaryProjectByStudentIdAsync(student.Id);
 
         var docs = project != null
             ? await _context.Documents

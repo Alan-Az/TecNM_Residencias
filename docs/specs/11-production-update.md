@@ -1,0 +1,14 @@
+# Actualización del servidor de producción
+
+`update-server.sh` actualiza los contenedores desde los archivos ya presentes en el servidor; no descarga cambios de Git. La actualización puede interrumpir el servicio durante la recreación de contenedores y no realiza una reversión automática.
+
+- Antes de construir las imágenes, genera un respaldo SQL en `${TECNM_BACKUP_DIR}` o, por defecto, fuera del repositorio en `${XDG_STATE_HOME:-$HOME/.local/state}/tecnm-residencias/backups`. Un fallo del respaldo o una base de datos detenida detiene el proceso. `--no-backup` omite esta protección explícitamente.
+- Antes de compilar, comprueba PostgreSQL y que la configuración efectiva del backend deshabilite el mantenimiento automático. Las consultas de esquema se ejecutan en transacciones de solo lectura y revisan un conjunto limitado de columnas necesarias para el flujo de documentos; no constituyen una auditoría completa de la base.
+- Si faltan columnas requeridas o no se puede comprobar la configuración o el esquema, muestra el problema y cancela: continuar no sería seguro. No modifica ni elimina registros ni aplica migraciones. Una migración necesaria debe prepararse y verificarse aparte con respaldo.
+- Si existen las columnas antiguas `company_agreements.company_id` o `status`, muestra un aviso y pide confirmar si se continúa conservándolas. `--yes` confirma esta advertencia; en ejecución no interactiva sin `--yes` se cancela.
+- Compila ambas imágenes antes de recrear servicios. La actualización no inicia ni recrea PostgreSQL, no ejecuta migraciones ni archivos SQL de remediación, y el backend del Compose mantiene `StartupMaintenance__Enabled=false` en sus reinicios.
+- Para instalaciones nuevas o cambios de esquema futuros se requiere una preparación y migración explícita y revisada. El esquema inicial por sí solo no incluye todas las tablas necesarias. No active el mantenimiento automático en una base existente sin revisar sus efectos y contar con un respaldo restaurable.
+- Tras recrear los servicios, la API debe responder HTTP 200, 401 o 403 en `/api/v1/roles` y el frontend debe responder correctamente en `/`. Un servicio sin respuesta produce un error, no un mensaje de éxito. Estas comprobaciones no prueban todas las operaciones de negocio ni que la inicialización de base de datos haya terminado sin advertencias.
+- En caso de error, revise `docker compose logs backend`, `docker compose logs frontend` y el resultado de cada migración. La copia de la base de datos no incluye los archivos de `uploads`.
+
+Verificación aislada: `scripts/test-update-server.sh` comprueba éxito, fallos de respaldo, disponibilidad de PostgreSQL, esquema incompleto, configuración insegura, aviso de columnas antiguas y falta de respuesta sin actuar sobre Docker real. Para verificar SQL y despliegue, use una base y contenedores desechables; nunca use datos reales como fixtures.

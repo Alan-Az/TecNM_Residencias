@@ -566,7 +566,32 @@ public class DynamicAdvancesWorkflowTests
             db);
     }
 
-    private DocumentService CreateDocumentService(AppDbContext db)
+    [Theory]
+    [InlineData("formato_29")]
+    [InlineData("formato_29v2")]
+    [InlineData("formato_30")]
+    public async Task UploadDocument_StudentCannotReplaceApprovedFormat(string format)
+    {
+        using var db = CreateInMemoryDbContext();
+        db.Documents.Add(new Document { ProjectId = 42, DocumentType = format, Status = DocumentStatus.Approved, IsActive = true });
+        await db.SaveChangesAsync();
+        var service = CreateDocumentService(db, student: true);
+        using var content = new MemoryStream(new byte[] { 1 });
+        var dto = new UploadDocumentDto
+        {
+            ProjectId = 42,
+            DocumentType = format,
+            File = new Microsoft.AspNetCore.Http.FormFile(content, 0, 1, "file", "test.pdf")
+        };
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.UploadDocumentAsync(dto, Path.GetTempPath()));
+
+        Assert.Contains("ya fue aprobado", error.Message);
+        Assert.True(db.Documents.Single().IsActive);
+    }
+
+    private DocumentService CreateDocumentService(AppDbContext db, bool student = false)
     {
         var mockDocRepo = new Mock<IDocumentRepository>();
         var mockProjectRepo = new Mock<IProjectRepository>();
@@ -574,6 +599,8 @@ public class DynamicAdvancesWorkflowTests
         var mockCurrentUser = new Mock<ICurrentUserService>();
         var mockEmailQueue = new Mock<IEmailQueue>();
         var mockEmailTemplate = new Mock<IEmailTemplateService>();
+
+        mockCurrentUser.Setup(u => u.IsInRole(UserRole.Student)).Returns(student);
 
         mockProjectRepo.Setup(r => r.GetByIdAsync(It.IsAny<long>()))
             .ReturnsAsync((long id) => db.Projects.Find(id));

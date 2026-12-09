@@ -67,6 +67,15 @@ public class DocumentService : IDocumentService
             throw new ArgumentException($"Tipo de documento no válido: '{dto.DocumentType}'.");
         }
 
+        var formatType = dto.DocumentType.Trim().ToLowerInvariant();
+        if (_currentUser.IsInRole(UserRole.Student) &&
+            formatType is DocumentType.Formato29 or DocumentType.Formato29V2 or DocumentType.Formato30 &&
+            await _context.Documents.AnyAsync(d => d.ProjectId == dto.ProjectId && d.IsActive &&
+                d.DocumentType.ToLower() == formatType && d.Status.ToLower() == DocumentStatus.Approved))
+        {
+            throw new InvalidOperationException("Este formato ya fue aprobado y no puede volver a subirse.");
+        }
+
         // Validate format upload order and deadlines
         await CheckFormatUploadOrderAsync(dto.ProjectId, dto.DocumentType);
 

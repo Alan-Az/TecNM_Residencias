@@ -63,3 +63,10 @@ Tech Stack: **C# .NET 10** (ASP.NET Core Web API), **Entity Framework Core 10**,
    - Audit columns (`is_active`, `is_visible`, `display_order`, `created_by`, `updated_by`, `deleted_by`, `created_at`, `updated_at`, `deleted_at`).
 
 3. **File Storage Location**: Uploaded files are stored OUTSIDE the web root (default `<ContentRoot>/uploads`, configurable via `Uploads:Path` / `Uploads__Path`). They are never served by static files; the only access path is `GET /api/v1/documents/{id}/download` (authenticated).
+
+## 4. Flujo de entregas del estudiante
+
+- La carta de aceptación y los documentos activos que determinan los requisitos se consultan para el proyecto completo, independientemente de la página, búsqueda u orden de la tabla.
+- La aprobación del primer `formato_29` habilita `formato_29v2` y `formato_30`, sujetos a los demás requisitos vigentes. El servidor comprueba el formato activo más reciente sin limitarse a una página.
+- El reporte `proyecto_final` requiere dos avances válidos, los formatos 29, 29v2 y 30 aprobados, la carta de terminación registrada y las asesorías requeridas.
+- Los estudiantes no pueden reemplazar un formato 29, 29v2 o 30 activo y aprobado; los formatos pendientes o rechazados pueden volver a cargarse. La información de fechas y el expediente del estudiante corresponden al mismo proyecto principal.

@@ -12,6 +12,7 @@ import TecnmAdvisorFilter from '@/components/common/TecnmAdvisorFilter.vue'
 import TecnmTableToolbar from '@/components/common/TecnmTableToolbar.vue'
 import TecnmExportButton from '@/components/common/TecnmExportButton.vue'
 import apiClient, { getUploadErrorMessage } from '@/services/api'
+import { loadProjectDocuments } from '@/services/documentWorkflow'
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -140,6 +141,7 @@ const isExportingMatrix = ref(false)
 
 const currentProject = ref(null)
 const documents = ref([])
+const workflowDocuments = ref([])
 const isLoading = ref(false)
 const errorMessage = ref('')
 const alertMessage = ref('')
@@ -192,7 +194,7 @@ watch(() => currentProject.value?.id, (newId) => {
 
 // Gestión y Carga de Asesor Académico en Expediente
 const cartaAceptacionDoc = computed(() => {
-  return documents.value.find(
+  return workflowDocuments.value.find(
     (d) => ['carta_aceptacion', 'carta_aprobacion'].includes((d.documentType || '').toLowerCase()) && d.isActive
   ) || null
 })
@@ -319,31 +321,31 @@ const isProjectApproved = computed(() => {
 })
 
 const hasApprovedFormato29 = computed(() => {
-  return (documents.value || []).some(
+  return (workflowDocuments.value || []).some(
     (d) => d.documentType === 'formato_29' && (d.status === 'approved' || d.status === 1) && d.isActive
   )
 })
 
 const hasApprovedFormato29v2 = computed(() => {
-  return (documents.value || []).some(
+  return (workflowDocuments.value || []).some(
     (d) => d.documentType === 'formato_29v2' && (d.status === 'approved' || d.status === 1) && d.isActive
   )
 })
 
 const hasApprovedFormato30 = computed(() => {
-  return (documents.value || []).some(
+  return (workflowDocuments.value || []).some(
     (d) => d.documentType === 'formato_30' && (d.status === 'approved' || d.status === 1) && d.isActive
   )
 })
 
 const hasApprovedCartaTerminacion = computed(() => {
-  return (documents.value || []).some(
+  return (workflowDocuments.value || []).some(
     (d) => d.documentType === 'carta_terminacion' && ['approved', 'uploaded', 1].includes(d.status) && d.isActive
   )
 })
 
 const activeAdvances = computed(() => {
-  return (documents.value || []).filter(d => {
+  return (workflowDocuments.value || []).filter(d => {
     const t = (d.documentType || '').toLowerCase()
     return t.startsWith('avance_') && d.isActive && d.status !== 'rejected' && d.status !== 2
   })
@@ -372,7 +374,7 @@ const nextAdvanceLabel = computed(() => {
 const advanceOptionsList = computed(() => {
   const nums = new Set([1, 2])
   nums.add(nextAdvanceNumber.value)
-  for (const d of documents.value || []) {
+  for (const d of workflowDocuments.value || []) {
     const match = (d.documentType || '').toLowerCase().match(/^avance_(\d+)$/)
     if (match) nums.add(parseInt(match[1], 10))
   }
@@ -781,6 +783,7 @@ async function selectProject(project) {
 async function loadDocuments() {
   if (!currentProject.value?.id) {
     documents.value = []
+    workflowDocuments.value = []
     totalCount.value = 0
     totalPages.value = 0
     return
@@ -799,10 +802,11 @@ async function loadDocuments() {
       includeInactive: includeInactive.value,
     }
 
-    const res = await apiClient.get(
-      `/v1/documents/project/${currentProject.value.id}`,
-      { params }
-    )
+    const [res, allDocuments] = await Promise.all([
+      apiClient.get(`/v1/documents/project/${currentProject.value.id}`, { params }),
+      loadProjectDocuments(apiClient, currentProject.value.id),
+    ])
+    workflowDocuments.value = allDocuments
     const data = res.data || {}
     const items = data.items || []
     documents.value = items.filter(
@@ -814,6 +818,7 @@ async function loadDocuments() {
     errorMessage.value =
       err.response?.data?.message || 'Error al obtener los documentos del expediente.'
     documents.value = []
+    workflowDocuments.value = []
     totalCount.value = 0
     totalPages.value = 0
   } finally {
@@ -857,6 +862,18 @@ async function openUploadModal() {
     return
   }
 
+  if (isStudent.value) {
+    await loadDocuments()
+    if (errorMessage.value) {
+      showAlert('No se pudo actualizar el expediente. Intente nuevamente.', 'danger')
+      return
+    }
+    await fetchStudentDeadlineInfo()
+    if (studentDeadlineInfo.value.isDocumentBlocked) {
+      showAlert(studentDeadlineInfo.value.blockedReason || 'Acceso restringido: Las fechas límite han vencido. Únicamente puede cargar los formatos requeridos pendientes.', 'warning')
+    }
+  }
+
   // Estudiantes InnovaTec pueden subir diplomas continuamente sin bloqueos ni alertas
   if (isAccreditationActive.value) {
     const st = String(currentProject.value?.status || '').toLowerCase()
@@ -877,13 +894,6 @@ async function openUploadModal() {
     return
   }
 
-  if (isStudent.value) {
-    await fetchStudentDeadlineInfo()
-    if (studentDeadlineInfo.value.isDocumentBlocked) {
-      showAlert(studentDeadlineInfo.value.blockedReason || 'Acceso restringido: Las fechas límite han vencido. Únicamente puede cargar los formatos requeridos pendientes.', 'warning')
-    }
-  }
-
   if (!isStaff.value && isProjectReadOnly.value) {
     if (isProjectCompleted.value) {
       showAlert('El expediente de este proyecto concluido se encuentra en modo solo lectura.', 'info')
@@ -901,7 +911,7 @@ async function openUploadModal() {
     defaultDocType = String(route.query.documentType)
   }
   if (isStudent.value && studentDeadlineInfo.value.isDocumentBlocked && defaultDocType !== 'carta_aceptacion') {
-    if (studentDeadlineInfo.value.formato29Status !== 'approved') {
+    if (!hasApprovedFormato29.value) {
       defaultDocType = 'formato_29'
     } else if (studentDeadlineInfo.value.formato29V2Status !== 'approved' && studentDeadlineInfo.value.formato30Status === 'approved') {
       defaultDocType = 'formato_29v2'
@@ -995,6 +1005,13 @@ async function handleUploadSubmit() {
     return
   }
 
+  if (isStudent.value && ((uploadForm.value.documentType === 'formato_29' && hasApprovedFormato29.value) ||
+    (uploadForm.value.documentType === 'formato_29v2' && hasApprovedFormato29v2.value) ||
+    (uploadForm.value.documentType === 'formato_30' && hasApprovedFormato30.value))) {
+    showAlert('Este formato ya fue aprobado y no puede volver a subirse.', 'warning')
+    return
+  }
+
   // Validación estricta: formatos subsecuentes requieren Carta de Aceptación obligatoria
   const subsequentFormats = ['formato_29', 'formato_29v2', 'formato_30', 'carta_terminacion', 'proyecto_final']
   const isAdvanceUpload = uploadForm.value.documentType.toLowerCase().startsWith('avance_')
@@ -1015,13 +1032,11 @@ async function handleUploadSubmit() {
       }
     }
 
-    // Obtener documentos existentes para este proyecto
-    const existingDocs = documents.value || []
     const tipoSeleccionado = uploadForm.value.documentType.toLowerCase()
 
     // Regla: Formato 29v2 y Formato 30 requieren que Formato 29 esté aprobado por la Coordinación
     if (tipoSeleccionado === 'formato_29v2' || tipoSeleccionado === 'formato_30') {
-      if (!studentDeadlineInfo.value.canUploadSecondPhase) {
+      if (!hasApprovedFormato29.value) {
         showAlert('No se puede subir Formato 29 (segunda entrega) ni Formato 30. Primero debe ser validado y aprobado el Formato 29 por la Coordinación.', 'warning')
         return
       }
@@ -1030,7 +1045,7 @@ async function handleUploadSubmit() {
     // Regla: Restricción de subida si fecha límite ha vencido (no bloquea formatos de aprobación previa como carta de aceptación)
     const isPreApprovalFormat = ['carta_aceptacion', 'carta_aprobacion', 'constancia_acreditacion'].includes(tipoSeleccionado)
     if (studentDeadlineInfo.value.isDocumentBlocked && !isPreApprovalFormat) {
-      if (studentDeadlineInfo.value.formato29Status !== 'approved' && tipoSeleccionado !== 'formato_29') {
+      if (!hasApprovedFormato29.value && tipoSeleccionado !== 'formato_29') {
         showAlert('La fecha límite del Formato 29 ha vencido. Únicamente tiene permitido cargar el Formato 29 pendiente.', 'warning')
         return
       }
@@ -1043,7 +1058,7 @@ async function handleUploadSubmit() {
   }
 
   if (uploadForm.value.documentType === 'proyecto_final') {
-    const existingDocs = documents.value || []
+    const existingDocs = workflowDocuments.value || []
     const isF29Approved = existingDocs.some(d => d.documentType === 'formato_29' && (d.status === 'approved' || d.status === 1) && d.isActive)
     const isF29v2Approved = existingDocs.some(d => d.documentType === 'formato_29v2' && (d.status === 'approved' || d.status === 1) && d.isActive)
     const isF30Approved = existingDocs.some(d => d.documentType === 'formato_30' && (d.status === 'approved' || d.status === 1) && d.isActive)
@@ -2174,7 +2189,7 @@ onMounted(() => {
                 </template>
                 <template v-else>
                   <option
-                    v-if="nextAdvanceNumber === 1 || studentDeadlineInfo.canUploadSecondPhase"
+                    v-if="nextAdvanceNumber === 1 || hasApprovedFormato29"
                     :value="`avance_${nextAdvanceNumber}`"
                   >
                     {{ nextAdvanceLabel }}
@@ -2182,19 +2197,19 @@ onMounted(() => {
                 </template>
               </template>
               <option
-                v-if="(hasCartaAceptacion || isAccreditationProject) && (isProjectApproved || isStaff) && (!isStudent || !studentDeadlineInfo.isDocumentBlocked || (studentDeadlineInfo.isDocumentBlocked && studentDeadlineInfo.formato29Status !== 'approved'))"
+                v-if="(hasCartaAceptacion || isAccreditationProject) && (isProjectApproved || isStaff) && (!isStudent || !hasApprovedFormato29) && (!isStudent || !studentDeadlineInfo.isDocumentBlocked || (studentDeadlineInfo.isDocumentBlocked && !hasApprovedFormato29))"
                 value="formato_29"
               >
                 Formato 29 (Primer Seguimiento)
               </option>
               <option
-                v-if="(hasCartaAceptacion || isAccreditationProject) && (isProjectApproved || isStaff) && (!isStudent || studentDeadlineInfo.canUploadSecondPhase) && (!isStudent || !studentDeadlineInfo.isDocumentBlocked || (studentDeadlineInfo.isDocumentBlocked && studentDeadlineInfo.formato29Status === 'approved'))"
+                v-if="(hasCartaAceptacion || isAccreditationProject) && (isProjectApproved || isStaff) && (!isStudent || (hasApprovedFormato29 && !hasApprovedFormato29v2)) && (!isStudent || !studentDeadlineInfo.isDocumentBlocked || (studentDeadlineInfo.isDocumentBlocked && hasApprovedFormato29))"
                 value="formato_29v2"
               >
                 Formato 29 (Segundo Seguimiento)
               </option>
               <option
-                v-if="(hasCartaAceptacion || isAccreditationProject) && (isProjectApproved || isStaff) && (!isStudent || studentDeadlineInfo.canUploadSecondPhase) && (!isStudent || !studentDeadlineInfo.isDocumentBlocked || (studentDeadlineInfo.isDocumentBlocked && studentDeadlineInfo.formato29Status === 'approved'))"
+                v-if="(hasCartaAceptacion || isAccreditationProject) && (isProjectApproved || isStaff) && (!isStudent || (hasApprovedFormato29 && !hasApprovedFormato30)) && (!isStudent || !studentDeadlineInfo.isDocumentBlocked || (studentDeadlineInfo.isDocumentBlocked && hasApprovedFormato29))"
                 value="formato_30"
               >
                 Formato 30 (Evaluación Final)
@@ -2229,11 +2244,11 @@ onMounted(() => {
               v-if="isStudent && studentDeadlineInfo.isDocumentBlocked"
               style="margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: #fff5f5; border: 1px solid #fecaca; border-radius: 4px; color: #b91c1c; font-size: 0.85rem;"
             >
-              <strong>Atención:</strong> Acceso restringido por fecha límite vencida. Únicamente puede cargar y entregar los formatos oficiales pendientes ({{ studentDeadlineInfo.formato29Status !== 'approved' ? 'Formato 29' : 'Formato 29v2 y Formato 30' }}).
+              <strong>Atención:</strong> Acceso restringido por fecha límite vencida. Únicamente puede cargar y entregar los formatos oficiales pendientes ({{ !hasApprovedFormato29 ? 'Formato 29' : 'Formato 29v2 y Formato 30' }}).
             </div>
 
             <small
-              v-if="isStudent && !studentDeadlineInfo.canUploadSecondPhase && !studentDeadlineInfo.isDocumentBlocked"
+              v-if="isStudent && !hasApprovedFormato29 && !studentDeadlineInfo.isDocumentBlocked"
               class="tecnm-form-hint"
               style="color: var(--tecnm-gray-600); margin-top: 0.35rem; display: block;"
             >

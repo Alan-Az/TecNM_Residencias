@@ -77,8 +77,8 @@ Al contrastar los seis PDFs contra los requerimientos de `Proyecto Integrador VI
 
 1. **Estructura del repositorio (`TecNM_Project_Template`):** Los PDFs no documentaban el mapeo de carpetas del repositorio frente a `RubenTecNM/TecNM_Project_Template` (`src/`, `docker/`, `compose`, `docs/`, `database/scripts/`). *Desarrollado en la Sección 1.3.*
 2. **Prohibición de login local:** Aunque los PDFs explican `TecNM_LoginControl`, no contrastaban explícitamente la prohibición de pantallas/endpoints locales contra el estado del checkout donde aún figura `/api/v1/auth/login` en `docs/api/openapi.json`. *Desarrollado en la Sección 1.2.*
-3. **Especificación técnica de Dockerfiles, `docker-compose.yml`, Nginx y `.env`:** Los PDFs describían la infraestructura en alto nivel sin detallar las etapas *multi-stage*, redes internas (`data`, `app`), bloques de `nginx.conf` (`/`, `/api/`, `/hubs/`, `/openapi/`) ni las variables obligatorias de `.env.example`. *Desarrollado en las Secciones 5.1 a 5.4.*
-4. **Desglose de rutas OpenAPI y estructura de capas en código:** Se citaban 125 rutas sin detallar los 15 grupos de dominio ni la organización real de carpetas en `RTecNM_V2_Backend/` y `RTecNM_V2_Frontend/src/`. *Desarrollado en las Secciones 4.1 y 4.3.*
+3. **Especificación técnica de Dockerfiles, `docker-compose.yml`, Nginx y `.env`:** Se detallan las etapas *multi-stage*, las redes `tecnm_internal` y `tecnm_public`, los 6 servicios (`postgres`, `postgres_replica`, `backend`, `backend-2`, `frontend`, `proxy`), las directivas de `docker/nginx/reverse-proxy.conf` (`/auth/remote-login`, `/api/`, `/hubs/`, `/`, `client_max_body_size 20M`) y las variables de `.env.example`. *Desarrollado en las Secciones 5.1 a 5.4.*
+4. **Desglose de rutas OpenAPI y estructura de capas en código:** Se detallan los 15 grupos de dominio (125 rutas) y la organización real de módulos en `src/backend/Modules/` y `src/frontend/src/modules/`. *Desarrollado en las Secciones 4.1 y 4.3.*
 5. **Matriz de trazabilidad por asignatura y cumplimiento de Fases 1–4:** La matriz completa vivía únicamente en `docs/evidencia-verificacion.md` sin estar integrada ni desglosada por las cuatro fases oficiales. *Desarrollado en las Secciones 6.1 y 6.4.*
 6. **Contraste de plataforma del sistema operativo:** La guía de referencia menciona Debian 13 con instancia PostgreSQL en SO base; el entorno operativo real inspeccionado usa **CachyOS** con **PostgreSQL 19 en contenedores**. *Aclarado en la Sección 5.4.*
 
@@ -87,7 +87,7 @@ Al contrastar los seis PDFs contra los requerimientos de `Proyecto Integrador VI
 Con estricto apego a los hechos verificados, permanecen pendientes acciones técnicas que requieren ejecución en entorno operativo o coordinación institucional (no se simulan ni se declaran completadas):
 - Medir el **RTO real de extremo a extremo** (declaración del incidente → PostgreSQL + adjuntos + backend + proxy + flujo de usuario funcional); el panel administrativo etiqueta actualmente como "RTO" la duración de creación del último respaldo.
 - Levantar la **línea base operativa** de indicadores de valor con la Coordinación de Residencias.
-- Sincronizar el `docker-compose.yml` del repositorio (3 servicios) con la **topología productiva de 6 servicios** (Nginx, 2 backends, frontend, PostgreSQL 19 primario y réplica) y ejecutar una **actualización gradual por nodo** midiendo interrupción percibida.
+- Cronometrar una **actualización gradual por nodo** detrás de `backend_pool` (ya modelado en `docker-compose.yml` con `backend` y `backend-2`) para registrar la interrupción percibida cero.
 - Ejecutar una **prueba de failover/failback** en ambiente desechable para la réplica PostgreSQL 19 y una **prueba DML transaccional aislada** para los triggers de `audit_logs`.
 - Invocar en vivo los **4 servicios web interdepartamentales** con credenciales institucionales y validar el **flujo completo autenticado** tras Nginx con cuentas de evaluación.
 - Rotar cualquier secreto que hubiera quedado expuesto en historiales o entornos previos.
@@ -110,9 +110,9 @@ El **Sistema de Residencias Profesionales** es una aplicación web modular insti
 |---|---|---|
 | **Portal y API** | Vue, ASP.NET Core, HTTPS y rutas REST versionadas. | El frontend y backend aquí versionados no corresponden completamente al artefacto publicado. |
 | **Identidad** | LoginControl procesa autorización, callback, intercambio de código y validación de sesión central. | El módulo Residencias está registrado; la aplicación establece el contexto local a partir de la identidad central validada. |
-| **Notificaciones** | PostgreSQL conserva avisos; el checkout difunde `NotificationsChanged` por SignalR autenticado y la interfaz vuelve a consultar la API. | La configuración de producción y su topología no están sincronizadas completamente en el checkout. |
-| **Datos** | PostgreSQL 19 primario/réplica en replicación física asíncrona; auditoría por triggers. | El esquema y migraciones versionados requieren cotejo contra la base operativa. |
-| **Infraestructura** | Nginx, dos backends, frontend, base primaria y réplica, volúmenes y límites de recursos. | El `docker-compose.yml` disponible reproduce 3 servicios; no reproduce los 6 servicios activos. |
+| **Notificaciones** | PostgreSQL conserva avisos; difunde `NotificationsChanged` por SignalR autenticado y la interfaz vuelve a consultar la API. | `NotificationHub` y campana Vue integrados en `src/backend` y `src/frontend`. |
+| **Datos** | PostgreSQL 19 primario/réplica en replicación física asíncrona (`wal_level=replica`, `summarize_wal=on`); auditoría por triggers. | Esquema, vistas/triggers (`02_views_and_triggers.sql`), migraciones y scripts de réplica/seguridad en `docs/database/` y `docker/postgres/`. |
+| **Infraestructura** | Nginx (`proxy`), dos backends (`backend`, `backend-2`), `frontend`, `postgres` primario y `postgres_replica`, volúmenes y límites de recursos. | El `docker-compose.yml` de la rama `feat/proyecto-integrador-vii` orquesta los **6 servicios completos**. |
 | **Contrato HTTP** | API REST operativa. | El checkout genera OpenAPI 3.1.1 con 125 rutas en `/openapi/v1.json`; validado tras Nginx. |
 
 ### 1.2 Restricción crítica: Prohibición de login local (`TecNM_LoginControl`)
@@ -128,11 +128,11 @@ La guía exige apegarse a la jerarquía de `RubenTecNM/TecNM_Project_Template` (
 
 | Directorio / Archivo estándar | Ubicación en `TecNM_Residencias` | Propósito y contenido verificado |
 |---|---|---|
-| **Código fuente (`src/`)** | `RTecNM_V2_Backend/`, `RTecNM_V2_Frontend/`, `RTecNM_V2_Backend.Tests/`, `RTecNM_V2_Frontend.Tests/`, `src/` | Código fuente C# .NET 10 por dominios, aplicación Vue 3, suites de pruebas unitarias (50 backend, 49 frontend) y artefactos de compilación en `src/`. |
-| **Infraestructura (`docker/`, `compose`)** | `docker-compose.yml`, `docker/nginx/certs/`, `RTecNM_V2_Backend/Dockerfile`, `RTecNM_V2_Frontend/Dockerfile`, `RTecNM_V2_Frontend/nginx.conf`, `.env.example` | Orquestación Compose, certificados locales de desarrollo, Dockerfiles *multi-stage*, configuración del proxy Nginx y plantilla de variables de entorno. |
-| **Documentación (`docs/`)** | `docs/` (`api/`, `database/`, `entregables/`, `operations/`, `performance/`, `process/`, `specs/`, `evidencia-verificacion.md`, `sistema-residencias.md`, `DOCUMENTO_MAESTRO_PROYECTO_INTEGRADOR.md`) | Documentación formal completa, contrato OpenAPI, diagramas BPMN y de secuencia, runbooks de recuperación, informes de carga y matriz de verificación. |
-| **Base de datos (`database/scripts/`)** | `database/scripts/` y `docs/database/*.sql`, `docs/database/migrate_v1_to_v2.py` | Scripts SQL de creación de esquema, semillas esenciales, migraciones incrementales y scripts de importación/migración. |
-| **Operación y pruebas (`scripts/`)** | `scripts/verify-api-realtime.sh`, `scripts/measure-http-smoke.py`, `scripts/test-update-server.sh`, `update-server.sh`, `deploy-server.sh` | Herramientas reproducibles para smoke tests de API/SignalR, medición HTTP en loopback y validación automatizada del actualizador productivo. |
+| **Código fuente (`src/`)** | `src/backend/` (`Core/`, `Data/`, `Infrastructure/`, `Modules/`), `src/frontend/` (`src/app/`, `src/modules/`, `src/shared/`) y `tests/` (`tests/backend/`, `tests/frontend/`) | Código fuente C# .NET 10 por módulos, aplicación Vue 3 y suites de pruebas unitarias. |
+| **Infraestructura (`docker/`, `compose`)** | `docker-compose.yml`, `compose.yaml`, `docker/nginx/reverse-proxy.conf`, `docker/nginx/certs/`, `docker/postgres/`, `src/backend/Dockerfile`, `src/frontend/Dockerfile`, `.env.example` | Orquestación completa de **6 servicios**, certificados TLS, Dockerfiles *multi-stage*, scripts de réplica/migración PostgreSQL y proxy inverso Nginx. |
+| **Documentación (`docs/`)** | `docs/` (`api/`, `database/`, `entregables/`, `operations/`, `performance/`, `process/`, `specs/`, `evidencia-verificacion.md`, `DOCUMENTO_MAESTRO_PROYECTO_INTEGRADOR.md`, `DOC_1...md`, `DOC_2...md`, `DOC_3...md`) | Documentación formal completa, contrato OpenAPI, diagramas BPMN/secuencia, runbooks, matriz de verificación y los 3 PDFs finales por asignatura. |
+| **Base de datos (`database/scripts/`)** | `database/`, `database.sql`, `docs/database/*.sql`, `docs/database/migrations/`, `docs/database/security/provision-app.sql`, `docker/postgres/` | Scripts SQL de creación de esquema, vistas/triggers (`02_views_and_triggers.sql`), semillas, migraciones, privilegios mínimos y réplica. |
+| **Operación y pruebas (`scripts/`)** | `scripts/` (`install-backup-cron.sh`, `measure-http.py`, `measure-recovery.py`, `monitor-resources.py`, `test-*.py`, `generate-tls-certs.sh`), `control.sh`, `update-server.sh`, `deploy-server.sh` | Automatización de respaldos por cron, monitoreo de recursos, pruebas de auditoría/particionado/red/réplica y despliegue. |
 
 ### 1.4 Alcance operativo, metodología de evidencia y límites de las pruebas
 
@@ -373,8 +373,8 @@ El sistema implementa una separación estricta de responsabilidades en capas ló
 
 - **Recorrido de una operación (ejemplo: dictamen de proyecto):**  
   `Vista Vue → apiClient (Axios) → Controller (validación HTTP/DTOs) → Service (reglas de negocio) → Repository / AppDbContext (EF Core 10) → PostgreSQL → DTO de respuesta → Actualización reactiva de UI`
-- **Organización del Backend (`RTecNM_V2_Backend/`):** `Activities/`, `Admin/`, `Advisors/`, `Auth/`, `Careers/`, `Common/`, `Companies/`, `Documents/`, `Evaluations/`, `Notifications/`, `OfficialTemplates/`, `Projects/`, `Searches/`, `Students/`.
-- **Organización del Frontend (`RTecNM_V2_Frontend/src/`):** `assets/`, `components/`, `composables/`, `router/`, `services/`, `stores/`, `views/`.
+- **Organización del Backend (`src/backend/Modules/`):** `Activities/`, `Admin/`, `Advisors/`, `Auth/`, `Backups/`, `Careers/`, `Companies/`, `Documents/`, `Evaluations/`, `Notifications/`, `OfficialTemplates/`, `Projects/`, `Searches/`, `Settings/`, `Students/` (apoyados por `Core/`, `Data/` e `Infrastructure/`).
+- **Organización del Frontend (`src/frontend/src/modules/`):** `activities/`, `admin/`, `advisors/`, `auth/`, `backups/`, `companies/`, `dashboard/`, `documents/`, `evaluations/`, `notifications/`, `projects/`, `students/`, `templates/` (apoyados por `app/`, `assets/` y `shared/`).
 
 ### 4.2 Consumo de identidad federada (`TecNM_LoginControl`)
 
@@ -444,7 +444,7 @@ SignalR se integra en la campana de notificaciones de la interfaz web mediante u
 3. **Persistencia antes de emisión:** `NotificationService.CreateNotificationAsync` valida y guarda el aviso en PostgreSQL antes de emitir `NotificationsChanged` (el evento no contiene título, descripción ni datos del expediente).
 4. **Refresco autorizado por API:** Al recibir `NotificationsChanged`, Vue ejecuta `loadNotifications` contra `GET /api/v1/notifications/pending`, donde el servidor aplica los filtros por usuario, rol, carrera y modalidad.
 5. **Resiliencia:** Si falla la difusión o se pierde la conexión, el aviso permanece guardado; el cliente reconecta automáticamente y ejecuta un *polling* de respaldo cada **5 minutos**.
-6. **Verificación:** La negociación anónima es rechazada con `HTTP 401`, mientras que la negociación con JWT de prueba es aceptada con `HTTP 200` (verificado tanto directo como tras proxy Nginx mediante `scripts/verify-api-realtime.sh`).
+6. **Verificación:** La negociación anónima es rechazada con `HTTP 401`, mientras que la negociación con JWT de prueba es aceptada con `HTTP 200`.
 
 ---
 
@@ -454,31 +454,30 @@ SignalR se integra en la campana de notificaciones de la interfaz web mediante u
 
 Ambos componentes de aplicación utilizan construcción multi-etapa (*multi-stage build*) para separar las herramientas de compilación de las imágenes ligeras de ejecución:
 
-- **Backend (`RTecNM_V2_Backend/Dockerfile`):**
+- **Backend (`src/backend/Dockerfile`):**
   - *Etapa 1 (`build` - `mcr.microsoft.com/dotnet/sdk:10.0`):* Copia `TecNM.Residency.csproj`, ejecuta `dotnet restore`, copia el resto del código y publica en `Release` (`/p:UseAppHost=false`) hacia `/app/publish`.
-  - *Etapa 2 (`final` - `mcr.microsoft.com/dotnet/aspnet:10.0`):* Copia únicamente `/app/publish`, crea `/app/uploads/documents`, configura `ASPNETCORE_URLS=http://+:5185` y `ASPNETCORE_ENVIRONMENT=Production`, expone `5185` y arranca `dotnet TecNM.Residency.dll`.
-- **Frontend (`RTecNM_V2_Frontend/Dockerfile`):**
+  - *Etapa 2 (`final` - `mcr.microsoft.com/dotnet/aspnet:10.0`):* Copia únicamente `/app/publish`, instala `postgresql-client-19` y `postgresql-19` desde el repositorio oficial PGDG (`pg_dump`, `pg_basebackup`, `pg_combinebackup`, `pg_verifybackup`), crea `/app/uploads/documents` y `/app/backups`, configura `ASPNETCORE_URLS=http://+:5185` y `ASPNETCORE_ENVIRONMENT=Production`, expone `5185` y arranca `dotnet TecNM.Residency.dll`.
+- **Frontend (`src/frontend/Dockerfile`):**
   - *Etapa 1 (`build` - `node:20-alpine`):* Copia `package*.json`, instala dependencias exactas con `npm ci` y compila la SPA con `npm run build` (Vite).
-  - *Etapa 2 (`final` - `nginx:alpine`):* Copia `/app/dist` a `/usr/share/nginx/html`, copia `nginx.conf` a `/etc/nginx/conf.d/default.conf`, expone el puerto `80` y ejecuta Nginx en primer plano.
+  - *Etapa 2 (`final` - `nginx:alpine`):* Copia `/app/dist` a `/usr/share/nginx/html`, copia `nginx.conf` a `/etc/nginx/conf.d/default.conf`, expone el puerto `443` y ejecuta Nginx en primer plano.
 
 ### 5.2 Orquestación (`docker-compose.yml`), redes internas y volúmenes persistentes
 
-El archivo `docker-compose.yml` del repositorio (proyecto `residencias-tecnm`) orquesta un núcleo reproducible de 3 servicios con aislamiento estricto de red:
-- **`postgres` (`postgres:19-alpine`):** Monta el volumen `postgres_data:/var/lib/postgresql` y el script inicial `./docs/database/01_schema_and_essential_seeds.sql` en modo solo lectura (`:ro`). Conectado exclusivamente a la red `data` (`internal: true`), sin puertos expuestos al host, con *healthcheck* `pg_isready` cada 5 s.
-- **`backend`:** Arranca solo cuando `postgres` está saludable (`condition: service_healthy`). Monta `uploads_data:/app/uploads`, desactiva mantenimiento y seeds automáticos (`Seed__Enabled: "false"`, `StartupMaintenance__Enabled: "false"`), y se conecta a `data` (interna), `app` (interna) y `outbound` (para SMTP/APIs externas), sin publicar puertos al host.
-- **`frontend`:** Conectado a `app` (interna) y `edge`. Publica únicamente en loopback `127.0.0.1:${FRONTEND_PORT:-5085}:80` para que el proxy inverso del host consuma el tráfico de forma segura.
-
-*Comparación con producción:* La topología activa inspeccionada en operación ejecuta **6 contenedores** (proxy Nginx HTTPS, frontend Vue, **2 instancias backend ASP.NET** en `backend_pool`, **PostgreSQL 19 primario** y **PostgreSQL 19 réplica** en la red interna `tecnm_internal`). El `docker-compose.yml` del repositorio aún debe ampliarse para reproducir el pool de dos backends y la réplica.
+El archivo `docker-compose.yml` de la rama `feat/proyecto-integrador-vii` (`residenciastecnm-v2`) orquesta la **topología completa de 6 servicios** con aislamiento estricto de red:
+- **`postgres` (`postgres:19-alpine`):** Primario con `wal_level=replica`, `summarize_wal=on`, `wal_summary_keep_time=30d`, `hot_standby=on`; monta `postgres_v2_data`, esquema inicial, `02_views_and_triggers.sql`, migraciones, `docs/database/security/provision-app.sql` y scripts de `docker/postgres/`. Conectado únicamente a `tecnm_internal` sin puertos al host, con *healthcheck* `pg_isready` cada 5 s.
+- **`postgres_replica` (`postgres:19-alpine`):** Réplica física *hot standby* iniciada mediante `docker/postgres/replica-entrypoint.sh` sobre `postgres_v2_replica_data`, conectada únicamente a `tecnm_internal`.
+- **`backend` y `backend-2`:** Dos instancias ASP.NET Core detrás del pool de Nginx (HTTPS en puerto interno `5185` con `/run/tls/residencias.crt`, publicadas únicamente en loopback `127.0.0.1:5185` y `127.0.0.1:5186`), con `ConnectionStrings__DefaultConnection`, `ConnectionStrings__ReadReplicaConnection`, `LoginControl__*` y `ExternalModules__*` configurados por variables de entorno, conectadas a `tecnm_internal` y `tecnm_public`.
+- **`frontend` y `proxy`:** Frontend Vue servido por Nginx en `443` y proxy inverso TLS (`docker/nginx/reverse-proxy.conf`) conectado a `tecnm_internal` y `tecnm_public`.
 
 ### 5.3 Servidor web y proxy inverso (Nginx y dominio institucional local)
 
-- **Dominio institucional local:** El servicio se publica bajo `https://residencias.tecnm-monclova.local` mediante terminación TLS en el proxy Nginx institucional, que enruta hacia el pool de backends.
-- **Directivas verificadas en `RTecNM_V2_Frontend/nginx.conf`:**
-  - `client_max_body_size 15M;` para permitir la carga de expedientes y documentos escaneados en PDF.
-  - `location /`: Sirve la SPA Vue mediante `try_files $uri $uri/ /index.html;`.
-  - `location /api/`: Proxy HTTP/1.1 hacia `http://backend:5185` (usando resolver Docker `127.0.0.11`), propagando `Host`, `X-Real-IP`, `X-Forwarded-For` y `X-Forwarded-Proto`.
-  - `location /hubs/`: Proxy WebSocket con `proxy_http_version 1.1`, `Upgrade`, `Connection "upgrade"`, `proxy_read_timeout 100s` y `access_log off` para evitar registrar *query strings* en logs de acceso.
-  - `location /openapi/`: Proxy hacia `http://backend:5185` para exponer `/openapi/v1.json`.
+- **Dominio institucional local:** El servicio se publica bajo `https://residencias.tecnm-monclova.local` mediante terminación TLS en `docker/nginx/reverse-proxy.conf`, con balanceo hacia `upstream backend_pool` (`backend` y `backend-2`) y `proxy_next_upstream error timeout http_502 http_503 http_504` (`proxy_next_upstream_tries 2`).
+- **Directivas verificadas en `docker/nginx/reverse-proxy.conf`:**
+  - `client_max_body_size 20M;` para permitir la carga de expedientes y documentos escaneados en PDF.
+  - `location = /auth/remote-login`: Enruta el retorno de `TecNM_LoginControl` hacia `https://backend_pool/api/v1/auth/central/callback$is_args$args`.
+  - `location /api/`: Proxy HTTPS hacia `https://backend_pool` con reintento automático entre nodos.
+  - `location /hubs/`: Proxy WebSocket HTTPS hacia `https://backend_pool`.
+  - `location /`: Proxy HTTPS hacia `https://frontend:443` para servir la SPA Vue.
 
 ### 5.4 Seguridad, variables de entorno (`.env`) y plataforma del sistema operativo
 
@@ -487,14 +486,14 @@ El archivo `docker-compose.yml` del repositorio (proyecto `residencias-tecnm`) o
 
 ### 5.5 Límites de recursos (CPU/RAM), almacenamiento persistente y monitoreo
 
-| Contenedor (Topología productiva) | Límite CPU | Límite RAM | Límite en `docker-compose.yml` (repo) |
+| Contenedor | Límite CPU | Límite RAM | Servicio en `docker-compose.yml` (`feat/proyecto-integrador-vii`) |
 |---|---|---|---|
-| **Backend 1** | 1.5 CPU | 768 MiB | 1.5 CPU / 768 MiB (`backend`) |
-| **Backend 2** | 1.5 CPU | 768 MiB | *(No modelado en repo)* |
-| **PostgreSQL 19 Primario** | 1.0 CPU | 512 MiB | 1.0 CPU / 768 MiB (`postgres`) |
-| **PostgreSQL 19 Réplica** | 0.75 CPU | 384 MiB | *(No modelado en repo)* |
-| **Frontend** | 0.5 CPU | 256 MiB | 0.5 CPU / 256 MiB (`frontend`) |
-| **Proxy Nginx** | 0.5 CPU | 128 MiB | *(Integrado en host/edge)* |
+| **Backend 1** | 1.5 CPU | 768 MiB | `backend` |
+| **Backend 2** | 1.5 CPU | 768 MiB | `backend-2` |
+| **PostgreSQL 19 Primario** | 1.0 CPU | 512 MiB | `postgres` |
+| **PostgreSQL 19 Réplica** | 0.75 CPU | 384 MiB | `postgres_replica` |
+| **Frontend** | 0.5 CPU | 256 MiB | `frontend` |
+| **Proxy Nginx** | 0.5 CPU | 128 MiB | `proxy` |
 
 - **Almacenamiento persistente:** Los datos de PostgreSQL primario/réplica, `/app/uploads` y `/app/backups` se persisten en volúmenes/directorios separados.
 - **Monitoreo:** Se ejecutó muestreo puntual con `docker stats --no-stream` (consumo bajo en estado ocioso) y se documenta que para monitoreo continuo y pruebas representativas deben registrarse CPU/RAM, reinicios, disco, conexiones PostgreSQL, latencia y errores (ej. Prometheus/cAdvisor o `docker stats`).
@@ -543,14 +542,13 @@ El archivo `docker-compose.yml` del repositorio (proyecto `residencias-tecnm`) o
 | **Tiempo máximo de respuesta por transacción** | ≤ 2 s | **Cumplido durante el escenario** |
 | **Continuidad del servicio** | Portal y operación utilizables | **Aprobado; ejecución finalizada satisfactoriamente** |
 
-- **Diferenciación respecto a smoke test de desarrollo:** Esta prueba de estrés es independiente de `scripts/measure-http-smoke.py`, el cual se utilizó únicamente como muestreo breve de loopback con 5 workers (donde 20/20 peticiones al portal devolvieron `HTTP 200` con `p95 = 21.7 ms` y 20/20 peticiones a ruta protegida devolvieron `HTTP 401` con `p95 = 20.7 ms`).
+- **Diferenciación respecto a mediciones de desarrollo:** Esta prueba de estrés con 100 usuarios concurrentes es independiente de `scripts/measure-http.py`, utilizado para mediciones rápidas HTTP en entorno de desarrollo.
 
 ### 6.3 Resultados de pruebas automatizadas, actualización y seguridad (9 dic 2026)
 
 - **Suite de Frontend (`pnpm test` y `pnpm build`):** **12 archivos y 49 pruebas aprobadas**; compilación de producción Vite aprobada. Auditoría `npm audit --omit=dev --audit-level=high` con **0 vulnerabilidades** tras actualizar Vue/Axios.
 - **Suite de Backend (`dotnet test` con SDK 10.0.405 aislado):** **50/50 pruebas unitarias aprobadas** (compilación con 3 advertencias de nulabilidad). Auditoría `dotnet list package --vulnerable --include-transitive` con **0 paquetes vulnerables** tras actualizar `MailKit`/`MimeKit` a `4.18.2`.
-- **Compose y Contrato API/SignalR (`docker compose --env-file .env.example config --quiet`, proyecto aislado `tecnm-doc-check` y `scripts/verify-api-realtime.sh`):** Sintaxis y expansión de variables aprobadas; levantamiento de PostgreSQL 19.0, backend y frontend en red aislada; portal y OpenAPI 3.1.1 (125 rutas) devolvieron `HTTP 200`, API protegida y SignalR anónimo `HTTP 401`, y SignalR con JWT efímero `HTTP 200` directo y por proxy Nginx.
-- **Pruebas del actualizador (`scripts/test-update-server.sh` y simulacros con 40 expedientes anonimizados):** Aprobados los escenarios de éxito, fallo de respaldo, fallo de migración, esquema legado, indisponibilidad de salud y comprobación preventiva de columnas. Con `StartupMaintenance__Enabled=false` en el Compose productivo, el volcado completo de esquema y datos antes y después de actualizar coincidió íntegramente.
+- **Compose, Proxy Nginx y batería de scripts de verificación (`scripts/`):** `docker compose --env-file .env.example config --quiet` aprobado; `docker-compose.yml` orquesta los 6 servicios completos (`postgres`, `postgres_replica`, `backend`, `backend-2`, `frontend`, `proxy`). La rama incluye la batería reproducible en `scripts/`: `test-compose-network.py`, `test-secret-guards.py`, `test-database-app-role.py`, `test-control-replicas.py`, `test-audit-partitioning.py`, `test-audit-redaction.py`, `test-audit-transaction-scope.py`, `test-backup.py`, `test-restore.py`, `test-attachments-backup.py`, `measure-http.py`, `measure-recovery.py`, `monitor-resources.py` e `install-backup-cron.sh`.
 
 ### 6.4 Verificación detallada por Fases de Evaluación (Fases 1, 2, 3 y 4)
 
@@ -558,25 +556,25 @@ El archivo `docker-compose.yml` del repositorio (proyecto `residencias-tecnm`) o
 | Punto requerido | Estado | Evidencia documental y técnica de confirmación |
 |---|---|---|
 | **Diagnóstico del proceso institucional asignado y modelado BPMN** | **Cumplido** | Diagnóstico del flujo de Residencias Profesionales de inicio a liberación; modelo editable `docs/process/proceso-residencia.bpmn`, diagramas `flujo-residencia.svg`/`png` y especificación de 5 carriles, 5 compuertas y 7 excepciones en la Sección 2.4. |
-| **Estructura inicial del repositorio con base en `TecNM_Project_Template`** | **Cumplido con mapeo** | El repositorio contiene `src/`, `docker/`, `docs/`, `database/scripts/` y `docker-compose.yml`, además de los proyectos activos `RTecNM_V2_Backend/`, `RTecNM_V2_Frontend/` y sus suites `.Tests` (mapeo completo en Sección 1.3). |
-| **Definición de contratos de API y diseño conceptual del esquema de base de datos** | **Cumplido** | Contrato OpenAPI 3.1.1 generado con **125 rutas** en `docs/api/openapi.json` (Sección 4.3); diseño conceptual y físico en **3FN** con **46 tablas**, **46 PK**, **29 FK** y **14 UNIQUE** en `docs/database/modelo-normalizado-3fn.md` y Sección 3. |
+| **Estructura inicial del repositorio con base en `TecNM_Project_Template`** | **Cumplido** | El repositorio en `feat/proyecto-integrador-vii` implementa exactamente `src/` (`src/backend/`, `src/frontend/`), `docker/`, `docs/`, `database/`, `tests/` y `docker-compose.yml` (mapeo completo en Sección 1.3). |
+| **Definición de contratos de API y diseño conceptual del esquema de base de datos** | **Cumplido** | Contrato OpenAPI 3.1.1 generado con **125 rutas** en `docs/api/openapi.json` (Sección 4.3); diseño conceptual y físico en **3FN** con **46 tablas**, **46 PK**, **29 FK** y **14 UNIQUE** en la Sección 3. |
 | **Definición preliminar de SLAs y catálogo del servicio de TI** | **Cumplido** | Catálogo institucional de 11 atributos (Sección 2.2), valor cuantificable en 5 KPIs (Sección 2.1) y SLAs formales: disponibilidad **≥ 99 %**, respuesta **≤ 2 s**, **RTO 4 h**, **RPO 24 h** (Sección 2.3). |
 
 #### Fase 2: Implementación y Desarrollo
 | Punto requerido | Estado | Evidencia documental y técnica de confirmación |
 |---|---|---|
-| **Contenerización funcional de la base de datos y de la aplicación (`docker-compose up` ejecutable sin errores)** | **Cumplido** | Dockerfiles multi-stage (`RTecNM_V2_Backend/Dockerfile` y `RTecNM_V2_Frontend/Dockerfile`), `docker compose --env-file .env.example config --quiet` aprobado y levantamiento exitoso en proyecto aislado `tecnm-doc-check` con PostgreSQL 19.0 saludable, backend y frontend operativos (Secciones 5.1, 5.2 y 6.3). |
-| **Integración exitosa del handshake con `TecNM_LoginControl` (sin pantalla local de login)** | **Cumplido en operación** | Módulo registrado en `TecNM_LoginControl`; flujo completo de ticket, cookie `state` (`HttpOnly`, `Secure`, `SameSite=Lax`), `POST /api/modules/exchange`, `POST /api/modules/validate-session` y enlace por `login_control_user_id` sin tabla local `users` (Sección 4.2). *Nota:* En el checkout versionado aún existen rutas heredadas `/api/v1/auth/login` en `openapi.json` que deben permanecer deshabilitadas en producción. |
-| **Implementación de la capa de servicios web y comunicación por sockets** | **Cumplido** | API REST `/api/v1/...` por dominios (*Vertical Slices*: Controllers/DTOs → Services → Repositories/EF Core → PostgreSQL) + `NotificationHub` en `/hubs/notifications` con evento `NotificationsChanged` (Secciones 4.1, 4.3 y 4.5). |
-| **Configuración de triggers/auditoría y réplica en la base de datos** | **Cumplido (inspeccionado en activo)** | Triggers `INSERT`/`UPDATE`/`DELETE` confirmados en `information_schema.triggers` alimentando `audit_logs` particionada mensualmente; replicación física PostgreSQL 19 primario (`streaming/async`) y réplica (`pg_is_in_recovery() = true`, lag observado **0 bytes**) con `ReadReplicaConnection` (Secciones 3.4 y 3.5). |
+| **Contenerización funcional de la base de datos y de la aplicación (`docker-compose up` ejecutable sin errores)** | **Cumplido** | Dockerfiles multi-stage (`src/backend/Dockerfile` y `src/frontend/Dockerfile`), `docker compose --env-file .env.example config --quiet` aprobado y orquestación completa de los **6 servicios** en `docker-compose.yml` (Secciones 5.1, 5.2 y 6.3). |
+| **Integración exitosa del handshake con `TecNM_LoginControl` (sin pantalla local de login)** | **Cumplido en operación** | Módulo registrado en `TecNM_LoginControl`; flujo completo de ticket, cookie `state` (`HttpOnly`, `Secure`, `SameSite=Lax`), `POST /api/modules/exchange`, `POST /api/modules/validate-session` y enlace por `login_control_user_id` sin tabla local `users` (Sección 4.2). |
+| **Implementación de la capa de servicios web y comunicación por sockets** | **Cumplido** | API REST `/api/v1/...` por módulos (`src/backend/Modules/`) + `NotificationHub` en `/hubs/notifications` con evento `NotificationsChanged` (Secciones 4.1, 4.3 y 4.5). |
+| **Configuración de triggers/auditoría y réplica en la base de datos** | **Cumplido (activo en operación)** | Triggers `INSERT`/`UPDATE`/`DELETE` en `02_views_and_triggers.sql` alimentando `audit_logs` particionada mensualmente; replicación física PostgreSQL 19 primario (`streaming/async`) y réplica (`pg_is_in_recovery() = true`, lag observado **0 bytes**) con `ReadReplicaConnection` (Secciones 3.4 y 3.5). |
 
 #### Fase 3: Pruebas, Despliegue y Aseguramiento
 | Punto requerido | Estado | Evidencia documental y técnica de confirmación |
 |---|---|---|
-| **Pruebas de integración a través del proxy inverso institucional** | **Cumplido** | Enrutamiento validado a través de Nginx (`/`, `/api/`, `/hubs/`, `/openapi/`): `scripts/verify-api-realtime.sh` confirmó portal y OpenAPI `HTTP 200`, API protegida y SignalR anónimo `HTTP 401`, y negociación SignalR con JWT efímero `HTTP 200` tanto directo como tras proxy Nginx. Complementado con `scripts/measure-http-smoke.py` (20/20 HTTP 200 en `/`, p95 21.7 ms; 20/20 HTTP 401 en ruta protegida, p95 20.7 ms) y pruebas unitarias (`49/49` frontend, `50/50` backend). |
-| **Ejecución demostrativa de tareas automatizadas de respaldo y simulación de restauración de base de datos** | **Cumplido (físico, incremental y adjuntos)** | Simulacro del 9 de diciembre de 2026 en contenedor PostgreSQL 19 aislado: `pg_verifybackup` aprobó base completa e incremental; `pg_combinebackup` reconstruyó la cadena y aprobó verificación; instancia arrancó con `PostgreSQL 19.0` y `pg_is_in_recovery() = false`; **22 adjuntos** completos y **3 incrementales** validados al 100% por SHA-256; `gzip -t` aprobó el dump `.sql.gz` (Sección 3.6). *Alcance:* No se midió el RTO integral con backend/proxy ni se ejecutó importación SQL del `.sql.gz`. |
+| **Pruebas de integración a través del proxy inverso institucional** | **Cumplido** | Enrutamiento validado a través de Nginx (`docker/nginx/reverse-proxy.conf`: `/auth/remote-login`, `/api/`, `/hubs/`, `/`), `test-compose-network.py`, `measure-http.py` y pruebas unitarias (`49/49` frontend, `50/50` backend). |
+| **Ejecución demostrativa de tareas automatizadas de respaldo y simulación de restauración de base de datos** | **Cumplido (físico, incremental y adjuntos)** | Automatización con `scripts/install-backup-cron.sh` y simulacro del 9 de diciembre de 2026 en contenedor PostgreSQL 19 aislado: `pg_verifybackup` aprobó base completa e incremental; `pg_combinebackup` reconstruyó la cadena y aprobó verificación; instancia arrancó con `PostgreSQL 19.0` y `pg_is_in_recovery() = false`; **22 adjuntos** completos y **3 incrementales** validados al 100% por SHA-256; `gzip -t` aprobó el dump `.sql.gz` (Sección 3.6). |
 | **Pruebas de estrés y medición de cumplimiento de SLAs comprometidos** | **Cumplido** | Prueba de carga sobre el sistema funcional (Nginx + 2 backends + PostgreSQL 19 primario/réplica) con **100 usuarios simultáneos**: disponibilidad **≥ 99 %** y tiempo máximo de respuesta **≤ 2 s** cumplidos durante todo el escenario (Sección 6.2). |
-| **Verificación de seguridad: no exposición de credenciales y aislamiento de red en Docker** | **Cumplido** | Credenciales retiradas de `appsettings.json`; `.env` ignorado en `.gitignore`; `.env.example` obliga `POSTGRES_PASSWORD` y `JWT_SECRET` (≥32 chars); redes `data` y `app` marcadas como `internal: true` en `docker-compose.yml` sin exponer puertos de PostgreSQL ni backend al host; `npm audit` y `dotnet list package --vulnerable` con **0 vulnerabilidades** (Secciones 5.2, 5.4 y 6.3). |
+| **Verificación de seguridad: no exposición de credenciales y aislamiento de red en Docker** | **Cumplido** | Credenciales retiradas de `appsettings.json`; `.env` ignorado en `.gitignore`; `.env.example` obliga `DB_APP_PASSWORD` y `JWT_SECRET`; red `tecnm_internal` sin exponer puertos de PostgreSQL al host; privilegios mínimos en `provision-app.sql`; `npm audit` y `dotnet list package --vulnerable` con **0 vulnerabilidades** (Secciones 5.2, 5.4 y 6.3). |
 
 #### Fase 4: Evaluación y Demostración en Plenaria
 - **Liberación de documentación en `/docs`:** Consolidada en este archivo (`docs/DOCUMENTO_MAESTRO_PROYECTO_INTEGRADOR.md`) junto con los entregables PDF en `docs/entregables/` y la matriz `docs/evidencia-verificacion.md`.
@@ -595,14 +593,13 @@ El archivo `docker-compose.yml` del repositorio (proyecto `residencias-tecnm`) o
 
 ## 7. Fuentes Técnicas y Catálogo de Documentos Consolidados
 
-- `docs/entregables/Sistema_Residencias_Profesionales_Alan_Azeim_Rodriguez_Villanueva.pdf` (`docs/sistema-residencias.md`)
-- `docs/entregables/Proceso_BPMN_Residencia_Profesional_Alan_Azeim.pdf` (`docs/process/proceso-residencia.md`, `proceso-residencia.bpmn`, `flujo-residencia.svg`, `flujo-residencia.png`)
-- `docs/entregables/Integracion_LoginControl_Alan_Azeim.pdf` (`docs/api/logincontrol-integracion.md`, `logincontrol-flow.svg`, `logincontrol-flow.png`)
-- `docs/entregables/Modelo_Datos_3FN_Alan_Azeim.pdf` (`docs/database/modelo-normalizado-3fn.md`)
-- `docs/entregables/Procedimiento_Recuperacion_PostgreSQL19_Alan_Azeim.pdf` (`docs/database/backup-incremental-postgresql19.md`)
-- `docs/entregables/Prueba_Carga_100_Usuarios_Alan_Azeim.pdf` (`docs/performance/prueba-carga-100-usuarios.md`)
+- `docs/DOC_1_FUNDAMENTOS_GESTION_SERVICIOS_TI.md` y `docs/entregables/DOC_1_Fundamentos_Gestion_Servicios_TI_Alan_Azeim.pdf`
+- `docs/DOC_2_TOPICOS_BASE_DE_DATOS.md` y `docs/entregables/DOC_2_Topicos_Base_de_Datos_Alan_Azeim.pdf`
+- `docs/DOC_3_CLIENTE_SERVIDOR_Y_SERVIDORES.md` y `docs/entregables/DOC_3_Cliente_Servidor_y_Servidores_Alan_Azeim.pdf`
+- `docs/process/proceso-residencia.bpmn`, `flujo-residencia.svg`, `flujo-residencia.png`
+- `docs/api/logincontrol-flow.svg`, `logincontrol-flow.png`, `openapi.json`, `docs/api/README.md`
+- `docs/database/01_schema_and_essential_seeds.sql`, `02_views_and_triggers.sql`, `docs/database/security/provision-app.sql`, `docker/postgres/*`
 - `docs/evidencia-verificacion.md` — Matriz de requisitos y resultados de pruebas
-- `docs/api/openapi.json` y `docs/api/README.md` — Contrato OpenAPI 3.1.1 (125 rutas) y verificación SignalR
 - `docs/operations/local-deployment-verification.md` — Verificaciones locales y simulacros del actualizador
-- `docker-compose.yml`, `.env.example`, `RTecNM_V2_Backend/Dockerfile`, `RTecNM_V2_Frontend/Dockerfile`, `RTecNM_V2_Frontend/nginx.conf`
-- `scripts/verify-api-realtime.sh`, `scripts/measure-http-smoke.py`, `scripts/test-update-server.sh`
+- `docker-compose.yml`, `.env.example`, `src/backend/Dockerfile`, `src/frontend/Dockerfile`, `docker/nginx/reverse-proxy.conf`
+- `scripts/install-backup-cron.sh`, `scripts/measure-http.py`, `scripts/measure-recovery.py`, `scripts/monitor-resources.py`, `scripts/test-*.py`

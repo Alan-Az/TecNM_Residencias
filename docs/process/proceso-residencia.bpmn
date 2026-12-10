@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_ResidenciaTecNM"
+                  targetNamespace="https://tecnm.mx/residencias/bpmn">
+  <bpmn:process id="Proceso_ResidenciaProfesional" name="Gestión de residencia profesional" isExecutable="false">
+    <bpmn:documentation>Proceso propuesto de gestión del expediente de residencia profesional. Las decisiones académicas y administrativas corresponden a sus roles; el sistema valida, registra y comunica resultados.</bpmn:documentation>
+    <bpmn:laneSet id="LaneSet_Residencia">
+      <bpmn:lane id="Lane_Estudiante" name="Estudiante">
+        <bpmn:flowNodeRef>StartEvent_Solicitud</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_EnviarAnteproyecto</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CorregirAnteproyecto</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_RegistrarAvances</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_EntregarDocumentos</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_CorregirDocumentos</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_Concluido</bpmn:flowNodeRef><bpmn:flowNodeRef>EndEvent_Rechazado</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Login" name="TecNM_LoginControl">
+        <bpmn:flowNodeRef>Task_Autenticar</bpmn:flowNodeRef><bpmn:flowNodeRef>Gateway_IdentidadValida</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AutorizarModulo</bpmn:flowNodeRef><bpmn:flowNodeRef>EndEvent_AccesoDenegado</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Sistema" name="Sistema de Residencias">
+        <bpmn:flowNodeRef>Task_CanjearCodigo</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_ValidarExpediente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_ExpedienteValido</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_InformarErroresCaptura</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_RegistrarEnvio</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_RegistrarDictamen</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_Dictamen</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_NotificarResultado</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_NotificarCorreccionProyecto</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_NotificarRechazo</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_NotificarObservacionDocumental</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_RegistrarCierre</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Asesoria" name="Asesor / Jefatura de carrera">
+        <bpmn:flowNodeRef>Task_RevisionAcademica</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_Seguimiento</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_AvanceSuficiente</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Vinculacion" name="Vinculación">
+        <bpmn:flowNodeRef>Task_RevisionVinculacion</bpmn:flowNodeRef><bpmn:flowNodeRef>Gateway_DocumentosValidos</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="StartEvent_Solicitud" name="Iniciar residencia"/>
+    <bpmn:task id="Task_Autenticar" name="Autenticar identidad institucional"/><bpmn:exclusiveGateway id="Gateway_IdentidadValida" name="¿Identidad y acceso válidos?" gatewayDirection="Diverging"/>
+    <bpmn:task id="Task_AutorizarModulo" name="Autorizar acceso al módulo"/><bpmn:endEvent id="EndEvent_AccesoDenegado" name="Acceso no autorizado"/>
+    <bpmn:task id="Task_CanjearCodigo" name="Validar callback y canjear código"/>
+    <bpmn:task id="Task_EnviarAnteproyecto" name="Capturar perfil, proyecto y expediente"/><bpmn:task id="Task_ValidarExpediente" name="Validar campos, adjuntos y estado permitido"/>
+    <bpmn:exclusiveGateway id="Gateway_ExpedienteValido" name="¿Envío válido?" gatewayDirection="Diverging"/><bpmn:task id="Task_InformarErroresCaptura" name="Informar errores de captura o archivo"/>
+    <bpmn:task id="Task_RegistrarEnvio" name="Registrar envío y habilitar revisión"/><bpmn:task id="Task_RevisionAcademica" name="Revisar anteproyecto"/>
+    <bpmn:task id="Task_RegistrarDictamen" name="Registrar dictamen y observaciones"/><bpmn:exclusiveGateway id="Gateway_Dictamen" name="¿Resultado académico?" gatewayDirection="Diverging"/>
+    <bpmn:task id="Task_NotificarResultado" name="Comunicar aprobación"/><bpmn:task id="Task_NotificarCorreccionProyecto" name="Comunicar ajustes solicitados"/>
+    <bpmn:task id="Task_NotificarRechazo" name="Comunicar rechazo y motivo"/><bpmn:endEvent id="EndEvent_Rechazado" name="Propuesta no aprobada"/>
+    <bpmn:task id="Task_CorregirAnteproyecto" name="Atender observaciones y reenviar"/><bpmn:task id="Task_RegistrarAvances" name="Registrar actividades y evidencias"/>
+    <bpmn:task id="Task_Seguimiento" name="Revisar avances y retroalimentar"/><bpmn:exclusiveGateway id="Gateway_AvanceSuficiente" name="¿Avance suficiente para cierre?" gatewayDirection="Diverging"/>
+    <bpmn:task id="Task_EntregarDocumentos" name="Presentar documentos finales"/><bpmn:task id="Task_RevisionVinculacion" name="Revisar expediente de cierre"/>
+    <bpmn:exclusiveGateway id="Gateway_DocumentosValidos" name="¿Documentación completa y válida?" gatewayDirection="Diverging"/><bpmn:task id="Task_NotificarObservacionDocumental" name="Comunicar faltantes documentales"/>
+    <bpmn:task id="Task_CorregirDocumentos" name="Completar o reemplazar documentos"/><bpmn:task id="Task_RegistrarCierre" name="Registrar liberación y cierre"/>
+    <bpmn:endEvent id="EndEvent_Concluido" name="Expediente cerrado y consultable"/>
+    <bpmn:sequenceFlow id="F01" sourceRef="StartEvent_Solicitud" targetRef="Task_Autenticar"/><bpmn:sequenceFlow id="F02" sourceRef="Task_Autenticar" targetRef="Gateway_IdentidadValida"/>
+    <bpmn:sequenceFlow id="F03" name="Sí" sourceRef="Gateway_IdentidadValida" targetRef="Task_AutorizarModulo"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">cuenta_activa_y_modulo_asignado</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F04" name="No" sourceRef="Gateway_IdentidadValida" targetRef="EndEvent_AccesoDenegado"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">sesion_invalida_o_acceso_revocado</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F05" sourceRef="Task_AutorizarModulo" targetRef="Task_CanjearCodigo"/><bpmn:sequenceFlow id="F06" sourceRef="Task_CanjearCodigo" targetRef="Task_EnviarAnteproyecto"/>
+    <bpmn:sequenceFlow id="F07" sourceRef="Task_EnviarAnteproyecto" targetRef="Task_ValidarExpediente"/><bpmn:sequenceFlow id="F08" sourceRef="Task_ValidarExpediente" targetRef="Gateway_ExpedienteValido"/>
+    <bpmn:sequenceFlow id="F09" name="No" sourceRef="Gateway_ExpedienteValido" targetRef="Task_InformarErroresCaptura"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">campos_o_archivos_no_validos</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F10" sourceRef="Task_InformarErroresCaptura" targetRef="Task_EnviarAnteproyecto"/><bpmn:sequenceFlow id="F11" name="Sí" sourceRef="Gateway_ExpedienteValido" targetRef="Task_RegistrarEnvio"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">envio_valido</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F12" sourceRef="Task_RegistrarEnvio" targetRef="Task_RevisionAcademica"/><bpmn:sequenceFlow id="F13" sourceRef="Task_RevisionAcademica" targetRef="Task_RegistrarDictamen"/><bpmn:sequenceFlow id="F14" sourceRef="Task_RegistrarDictamen" targetRef="Gateway_Dictamen"/>
+    <bpmn:sequenceFlow id="F15" name="Aprobado" sourceRef="Gateway_Dictamen" targetRef="Task_NotificarResultado"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">aprobado</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F16" sourceRef="Task_NotificarResultado" targetRef="Task_RegistrarAvances"/><bpmn:sequenceFlow id="F17" sourceRef="Task_RegistrarAvances" targetRef="Task_Seguimiento"/><bpmn:sequenceFlow id="F18" sourceRef="Task_Seguimiento" targetRef="Gateway_AvanceSuficiente"/>
+    <bpmn:sequenceFlow id="F19" name="No" sourceRef="Gateway_AvanceSuficiente" targetRef="Task_RegistrarAvances"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">pendiente_completar_seguimiento</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F20" name="Sí" sourceRef="Gateway_AvanceSuficiente" targetRef="Task_EntregarDocumentos"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">evidencias_suficientes</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F21" sourceRef="Task_EntregarDocumentos" targetRef="Task_RevisionVinculacion"/><bpmn:sequenceFlow id="F22" sourceRef="Task_RevisionVinculacion" targetRef="Gateway_DocumentosValidos"/>
+    <bpmn:sequenceFlow id="F23" name="No" sourceRef="Gateway_DocumentosValidos" targetRef="Task_NotificarObservacionDocumental"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">faltantes_o_documentos_observados</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F24" sourceRef="Task_NotificarObservacionDocumental" targetRef="Task_CorregirDocumentos"/><bpmn:sequenceFlow id="F25" sourceRef="Task_CorregirDocumentos" targetRef="Task_RevisionVinculacion"/>
+    <bpmn:sequenceFlow id="F26" name="Sí" sourceRef="Gateway_DocumentosValidos" targetRef="Task_RegistrarCierre"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">documentos_completos_y_validos</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F27" sourceRef="Task_RegistrarCierre" targetRef="EndEvent_Concluido"/>
+    <bpmn:sequenceFlow id="F28" name="Requiere ajustes" sourceRef="Gateway_Dictamen" targetRef="Task_NotificarCorreccionProyecto"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">requiere_correcciones</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F29" sourceRef="Task_NotificarCorreccionProyecto" targetRef="Task_CorregirAnteproyecto"/><bpmn:sequenceFlow id="F30" sourceRef="Task_CorregirAnteproyecto" targetRef="Task_EnviarAnteproyecto"/>
+    <bpmn:sequenceFlow id="F31" name="Rechazo definitivo" sourceRef="Gateway_Dictamen" targetRef="Task_NotificarRechazo"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">rechazado</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F32" sourceRef="Task_NotificarRechazo" targetRef="EndEvent_Rechazado"/>
+  </bpmn:process>
+</bpmn:definitions>

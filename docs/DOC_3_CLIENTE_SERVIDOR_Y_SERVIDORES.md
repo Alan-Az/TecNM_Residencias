@@ -43,13 +43,13 @@ El proyecto integrador prohíbe incluir pantallas, formularios o endpoints local
 
 ### 1.2 Apego a la estructura de `TecNM_Project_Template`
 
-| Directorio / Archivo estándar | Ubicación real en `TecNM_Residencias` | Propósito y contenido verificado |
+| Directorio / Archivo estándar | Ubicación real en `feat/proyecto-integrador-vii` | Propósito y contenido verificado |
 |---|---|---|
-| `src/` (código fuente) | `RTecNM_V2_Backend/`, `RTecNM_V2_Frontend/`, `RTecNM_V2_Backend.Tests/`, `RTecNM_V2_Frontend.Tests/`, `src/` | API ASP.NET Core (.NET 10), SPA Vue 3 + Vite y suites de pruebas unitarias (50 backend, 49 frontend). |
-| `docker/` y `compose` | `docker-compose.yml`, `docker/nginx/certs/`, `RTecNM_V2_Backend/Dockerfile`, `RTecNM_V2_Frontend/Dockerfile`, `RTecNM_V2_Frontend/nginx.conf`, `.env.example` | Orquestación Compose, certificados TLS de desarrollo, Dockerfiles *multi-stage*, proxy Nginx y plantilla `.env`. |
+| `src/` (código fuente) | `src/backend/` (`Core/`, `Data/`, `Infrastructure/`, `Modules/`), `src/frontend/` (`src/app/`, `src/modules/`, `src/shared/`) y `tests/` | API ASP.NET Core (.NET 10) por módulos, SPA Vue 3 + Vite y suites de pruebas unitarias. |
+| `docker/` y `compose` | `docker-compose.yml`, `compose.yaml`, `docker/nginx/reverse-proxy.conf`, `docker/nginx/certs/`, `docker/postgres/`, `src/backend/Dockerfile`, `src/frontend/Dockerfile`, `.env.example` | Orquestación completa de **6 servicios**, certificados TLS, Dockerfiles *multi-stage*, scripts de réplica/migración PostgreSQL y proxy Nginx. |
 | `docs/` | `docs/` (`api/`, `database/`, `entregables/`, `operations/`, `performance/`, `process/`, `specs/`, `evidencia-verificacion.md`) | Documentación formal, contrato OpenAPI, diagramas BPMN/secuencia, runbooks e informes de pruebas. |
-| `database/scripts/` | `database/scripts/`, `docs/database/*.sql`, `docs/database/migrations/`, `docs/database/replication/` | Scripts SQL de esquema inicial, semillas, migraciones y configuración de réplica. |
-| `scripts/` (operación y verificación) | `scripts/verify-api-realtime.sh`, `scripts/measure-http-smoke.py`, `scripts/test-update-server.sh`, `update-server.sh`, `deploy-server.sh` | Pruebas automatizadas de API/SignalR, smoke HTTP, verificación de actualización y despliegue. |
+| `database/scripts/` | `database/`, `database.sql`, `docs/database/*.sql`, `docs/database/migrations/`, `docker/postgres/` | Scripts SQL de esquema inicial, vistas/triggers (`02_views_and_triggers.sql`), semillas, migraciones y aprovisionamiento de réplica. |
+| `scripts/` (operación y verificación) | `scripts/` (`install-backup-cron.sh`, `measure-http.py`, `measure-recovery.py`, `monitor-resources.py`, `test-*.py`, `generate-tls-certs.sh`), `control.sh`, `update-server.sh`, `deploy-server.sh` | Automatización de respaldos, monitoreo de recursos, pruebas de auditoría/particionado/red/réplica y despliegue. |
 
 ---
 
@@ -60,8 +60,8 @@ El proyecto integrador prohíbe incluir pantallas, formularios o endpoints local
 El sistema implementa una separación estricta de responsabilidades entre **Presentación**, **Lógica de Negocio** y **Persistencia**, organizando el backend por **dominios (*Vertical Slices*)** de modo que cada módulo agrupe sus propios controladores, DTOs, servicios, repositorios y entidades sin crear acoplamiento cruzado innecesario:
 - **Recorrido de extremo a extremo (ej. emisión de dictamen):**  
   `Ruta Vue → apiClient (Axios) → Controller (validación HTTP/DTOs) → Service (reglas de negocio) → Repository / AppDbContext (EF Core 10) → PostgreSQL 19 → DTO de respuesta → Actualización reactiva de UI`
-- **Dominios en Backend (`RTecNM_V2_Backend/`):** `Activities/`, `Admin/`, `Advisors/`, `Auth/`, `Careers/`, `Common/`, `Companies/`, `Documents/`, `Evaluations/`, `Notifications/`, `OfficialTemplates/`, `Projects/`, `Searches/`, `Students/`.
-- **Módulos en Frontend (`RTecNM_V2_Frontend/src/`):** `assets/`, `components/`, `composables/`, `router/`, `services/`, `stores/`, `views/`.
+- **Módulos en Backend (`src/backend/Modules/`):** `Activities/`, `Admin/`, `Advisors/`, `Auth/`, `Backups/`, `Careers/`, `Companies/`, `Documents/`, `Evaluations/`, `Notifications/`, `OfficialTemplates/`, `Projects/`, `Searches/`, `Settings/`, `Students/` (apoyados por `Core/`, `Data/` e `Infrastructure/`).
+- **Módulos en Frontend (`src/frontend/src/modules/`):** `activities/`, `admin/`, `advisors/`, `auth/`, `backups/`, `companies/`, `dashboard/`, `documents/`, `evaluations/`, `notifications/`, `projects/`, `students/`, `templates/` (apoyados por `app/`, `assets/` y `shared/`).
 
 ### 2.2 Consumo de identidad federada (`TecNM_LoginControl`) y controles de seguridad
 
@@ -127,31 +127,30 @@ SignalR opera en la campana de notificaciones bajo un patrón de **señal de ref
 ### 3.1 Contenerización optimizada mediante Dockerfiles multi-stage
 
 Ambos servicios implementan *multi-stage builds* para producir imágenes finales mínimas sin herramientas de compilación:
-- **Backend (`RTecNM_V2_Backend/Dockerfile`):**
+- **Backend (`src/backend/Dockerfile`):**
   - *Etapa 1 (`build` — `mcr.microsoft.com/dotnet/sdk:10.0`):* Copia `TecNM.Residency.csproj`, ejecuta `dotnet restore`, copia fuentes y compila con `dotnet publish -c Release -o /app/publish /p:UseAppHost=false`.
-  - *Etapa 2 (`final` — `mcr.microsoft.com/dotnet/aspnet:10.0`):* Copia únicamente `/app/publish`, crea `/app/uploads/documents`, fija `ASPNETCORE_URLS=http://+:5185` y `ASPNETCORE_ENVIRONMENT=Production`, expone `5185`.
-- **Frontend (`RTecNM_V2_Frontend/Dockerfile`):**
+  - *Etapa 2 (`final` — `mcr.microsoft.com/dotnet/aspnet:10.0`):* Copia únicamente `/app/publish`, instala `postgresql-client-19` y `postgresql-19` desde el repositorio oficial PGDG (`pg_dump`, `pg_basebackup`, `pg_combinebackup`, `pg_verifybackup` compatibles con PostgreSQL 19), crea `/app/uploads/documents` y `/app/backups`, fija `ASPNETCORE_URLS=http://+:5185` y `ASPNETCORE_ENVIRONMENT=Production`, expone `5185`.
+- **Frontend (`src/frontend/Dockerfile`):**
   - *Etapa 1 (`build` — `node:20-alpine`):* Copia `package*.json`, instala dependencias con `npm ci` y ejecuta `npm run build` (Vite).
-  - *Etapa 2 (`final` — `nginx:alpine`):* Copia `/app/dist` a `/usr/share/nginx/html` y `nginx.conf` a `/etc/nginx/conf.d/default.conf`, expone puerto `80`.
+  - *Etapa 2 (`final` — `nginx:alpine`):* Copia `/app/dist` a `/usr/share/nginx/html` y `nginx.conf` a `/etc/nginx/conf.d/default.conf`, expone puerto `443`.
 
 ### 3.2 Orquestación (`docker-compose.yml`), redes internas y volúmenes persistentes
 
-El archivo `docker-compose.yml` del repositorio (proyecto `residencias-tecnm`) orquesta un núcleo reproducible de 3 servicios con aislamiento estricto de red:
-- **`postgres` (`postgres:19-alpine`):** Monta `postgres_data:/var/lib/postgresql` y `./docs/database/01_schema_and_essential_seeds.sql` en modo solo lectura (`:ro`). Conectado únicamente a la red `data` (`internal: true`), sin puertos publicados al host, con *healthcheck* `pg_isready`.
-- **`backend`:** Arranca tras `postgres` saludable (`condition: service_healthy`), monta `uploads_data:/app/uploads`, fija `Seed__Enabled=false` y `StartupMaintenance__Enabled=false`, y se conecta a `data` (interna), `app` (interna) y `outbound` (salida SMTP/APIs), sin puertos publicados al host.
-- **`frontend`:** Conectado a `app` (interna) y `edge`; publica únicamente en loopback `127.0.0.1:${FRONTEND_PORT:-5085}:80`.
-
-*Comparación con producción:* La topología activa inspeccionada opera **6 contenedores** (Nginx HTTPS, frontend Vue, **2 instancias backend ASP.NET** en `backend_pool`, **PostgreSQL 19 primario** y **PostgreSQL 19 réplica** en `tecnm_internal`).
+El archivo `docker-compose.yml` de la rama `feat/proyecto-integrador-vii` (`residenciastecnm-v2`) orquesta la **topología completa de 6 servicios** con aislamiento estricto de red:
+- **`postgres` (`postgres:19-alpine`):** Primario con `wal_level=replica`, `summarize_wal=on`, `wal_summary_keep_time=30d`, `hot_standby=on`; monta `postgres_v2_data`, esquema inicial, `02_views_and_triggers.sql`, migraciones y scripts de `docker/postgres/`. Conectado únicamente a `tecnm_internal` sin puertos al host.
+- **`postgres_replica` (`postgres:19-alpine`):** Réplica física *hot standby* iniciada mediante `docker/postgres/replica-entrypoint.sh` sobre `postgres_v2_replica_data`, conectada únicamente a `tecnm_internal`.
+- **`backend` y `backend-2`:** Dos instancias ASP.NET Core detrás del pool de Nginx para alta disponibilidad y despliegues sin interrupción.
+- **`frontend` y `proxy`:** Frontend Vue servido por Nginx y proxy inverso TLS (`docker/nginx/reverse-proxy.conf`) conectado a `tecnm_internal` y `tecnm_public`.
 
 ### 3.3 Servidor web, proxy inverso Nginx y dominio institucional local
 
-- **Dominio institucional local:** `https://residencias.tecnm-monclova.local` con terminación TLS en el proxy Nginx institucional hacia el pool de backends.
-- **Directivas verificadas en `RTecNM_V2_Frontend/nginx.conf`:**
+- **Dominio institucional local:** `https://residencias.tecnm-monclova.local` con terminación TLS en `docker/nginx/reverse-proxy.conf` y balanceo hacia `backend_pool` (`backend` y `backend-2`).
+- **Rutas y directivas del proxy inverso:**
   - `client_max_body_size 15M;` para carga de documentos PDF.
   - `location /`: Sirve la SPA Vue (`try_files $uri $uri/ /index.html;`).
-  - `location /api/`: Proxy HTTP/1.1 hacia `http://backend:5185` (resolver `127.0.0.11`) con encabezados `Host`, `X-Real-IP`, `X-Forwarded-For` y `X-Forwarded-Proto`.
+  - `location /api/`: Proxy HTTP/1.1 hacia `backend_pool` con encabezados `Host`, `X-Real-IP`, `X-Forwarded-For` y `X-Forwarded-Proto`.
   - `location /hubs/`: Proxy WebSocket (`Upgrade`, `Connection "upgrade"`, `proxy_read_timeout 100s`, `access_log off` para no registrar *query strings*).
-  - `location /openapi/`: Proxy hacia `http://backend:5185` para el contrato JSON.
+  - `location /openapi/`: Proxy hacia el backend para el contrato JSON.
 
 ### 3.4 Seguridad, variables de entorno (`.env`) y plataforma del sistema operativo
 
@@ -160,14 +159,14 @@ El archivo `docker-compose.yml` del repositorio (proyecto `residencias-tecnm`) o
 
 ### 3.5 Límites de recursos (CPU/RAM), almacenamiento persistente y monitoreo
 
-| Contenedor (Topología productiva) | Límite CPU | Límite RAM | En `docker-compose.yml` (repo) |
+| Contenedor | Límite CPU | Límite RAM | Servicio en `docker-compose.yml` (`feat/proyecto-integrador-vii`) |
 |---|---|---|---|
-| **Backend 1** | 1.5 CPU | 768 MiB | 1.5 CPU / 768 MiB (`backend`) |
-| **Backend 2** | 1.5 CPU | 768 MiB | *(No modelado en repo)* |
-| **PostgreSQL 19 Primario** | 1.0 CPU | 512 MiB | 1.0 CPU / 768 MiB (`postgres`) |
-| **PostgreSQL 19 Réplica** | 0.75 CPU | 384 MiB | *(No modelado en repo)* |
-| **Frontend** | 0.5 CPU | 256 MiB | 0.5 CPU / 256 MiB (`frontend`) |
-| **Proxy Nginx** | 0.5 CPU | 128 MiB | *(Integrado en host/edge)* |
+| **Backend 1** | 1.5 CPU | 768 MiB | `backend` |
+| **Backend 2** | 1.5 CPU | 768 MiB | `backend-2` |
+| **PostgreSQL 19 Primario** | 1.0 CPU | 512 MiB | `postgres` |
+| **PostgreSQL 19 Réplica** | 0.75 CPU | 384 MiB | `postgres_replica` |
+| **Frontend** | 0.5 CPU | 256 MiB | `frontend` |
+| **Proxy Nginx** | 0.5 CPU | 128 MiB | `proxy` |
 
 Volúmenes separados para PostgreSQL primario/réplica, `/app/uploads` y `/app/backups`. Muestreo puntual ejecutado con `docker stats --no-stream`.
 
@@ -202,8 +201,8 @@ Ejecutada sobre la topología funcional (Nginx + 2 backends + PostgreSQL 19 prim
 | **IFF-1019** | API RESTful OpenAPI 3.1.1 | **Cumplido** | Sección 2.3 (125 rutas en `/openapi/v1.json` y `docs/api/openapi.json`) |
 | **IFF-1019** | Servicio web externo/interdepartamental | **Cumplido (implementado)** | Sección 2.4 (4 validaciones implementadas y configuradas sin errores; su invocación en vivo se realiza únicamente en red institucional con las credenciales de cada departamento) |
 | **IFF-1019** | Comunicación en tiempo real SignalR | **Cumplido** | Sección 2.5 (`NotificationHub`, `NotificationsChanged`, `401`/`200`) |
-| **IFH-1002** | Dockerfiles multi-stage y Compose | **Cumplido** | Secciones 3.1 y 3.2 (ensayo aislado aprobado sin errores; el Compose de desarrollo modela el núcleo de 3 servicios y producción opera los 6 servicios) |
-| **IFH-1002** | Proxy inverso Nginx y dominio local | **Cumplido** | Sección 3.3 (`residencias.tecnm-monclova.local`, `nginx.conf`) |
+| **IFH-1002** | Dockerfiles multi-stage y Compose | **Cumplido** | Secciones 3.1 y 3.2 (`docker-compose.yml` con los 6 servicios completos: `postgres`, `postgres_replica`, `backend`, `backend-2`, `frontend`, `proxy`) |
+| **IFH-1002** | Proxy inverso Nginx y dominio local | **Cumplido** | Sección 3.3 (`residencias.tecnm-monclova.local`, `docker/nginx/reverse-proxy.conf`) |
 | **IFH-1002** | Seguridad `.env`, aislamiento y recursos | **Cumplido** | Secciones 3.4, 3.5 y 4.2 (redes `internal: true`, 0 vulns, carga 100 usuarios) |
 
 **Guion de Demostración en Plenaria (Fase 4):** (1) Abrir portal HTTPS por Nginx; (2) Autenticar vía `TecNM_LoginControl` verificando `state`, canje y perfil; (3) Capturar expediente y PDF como estudiante; (4) Dictaminar como Asesor/Jefatura y verificar `audit_logs`; (5) Registrar avances y evaluaciones; (6) Validar entrega final y liberación con Vinculación; (7) Emitir aviso y verificar `NotificationsChanged` + lectura API; (8) Comprobar aislamiento entre roles y ausencia de secretos; (9) Ejecutar respaldo/restauración aislada midiendo RTO real.

@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "entregables"
-LOGO = ROOT / "RTecNM_V2_Frontend" / "src" / "assets" / "images" / "tecnm-logo-white.svg"
+LOGO = ROOT / "src" / "frontend" / "src" / "assets" / "images" / "tecnm-logo-white.svg"
 AUTHOR = "Alan Azeim Rodríguez Villanueva"
 STUDENT_ID = "I23050359"
 SCHOOL = "Tecnológico Nacional de México · Campus Monclova"

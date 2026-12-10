@@ -156,7 +156,7 @@ Para garantizar continuidad operativa y aislar la carga de consultas pesadas (re
 
 La auditoría de transacciones en PostgreSQL 19 combina campos de trazabilidad en entidades (`created_by`, `updated_by`, `deleted_by`, `created_at`, `updated_at`, `deleted_at`) con una bitácora centralizada impulsada por **triggers a nivel de base de datos**:
 - **Cobertura verificada:** Al consultar `information_schema.triggers`, se confirmó la existencia de triggers para **`INSERT`, `UPDATE` y `DELETE`** sobre las entidades críticas del módulo: `students`, `advisors`, `projects`, `documents`, `evaluations`, `notifications`, tablas de configuración, roles y asignaciones. Los borrados lógicos quedan capturados como `UPDATE` y los borrados físicos como `DELETE`.
-- **Particionado mensual:** La tabla `audit_logs` tiene instalado **particionamiento mensual en el nodo primario**, lo que permite acotar el tamaño de los índices activos, optimizar consultas por rango de fechas y facilitar políticas de retención o archivado histórico sin degradar la tabla principal.
+- **Particionado mensual y scripts de seguridad:** La tabla `audit_logs` tiene instalado **particionamiento mensual en el nodo primario** (`docs/database/02_views_and_triggers.sql`), lo que permite acotar el tamaño de los índices activos, optimizar consultas por rango de fechas y facilitar políticas de retención o archivado histórico sin degradar la tabla principal. Asimismo, el usuario de aplicación (`residency_app`) se aprovisiona con privilegios mínimos mediante `docker/postgres/provision-app.sh` y `docs/database/security/provision-app.sql`.
 - **Contenido de cada registro de auditoría:** Nombre de la tabla afectada, tipo de operación, clave primaria del registro, usuario de base de datos, ID del usuario de aplicación, snapshots `old_data` y `new_data` (`JSONB`), listado exacto de campos modificados e instante UTC. La función común del trigger omite `UPDATE` redundantes sin cambios reales en los datos.
 
 ### 4.2 Protección de secretos en bitácora y plan de refuerzo (`audit_events`)
@@ -174,7 +174,7 @@ La auditoría de transacciones en PostgreSQL 19 combina campos de trazabilidad e
 
 ### 5.1 Tipos de artefactos de respaldo y regla de aislamiento
 
-El módulo administrativo de respaldos implementado genera cuatro tipos de artefactos trazables (registrando estado, respaldo padre, checksum SHA-256 y duración):
+El módulo administrativo de respaldos (`src/backend/Modules/Backups/`), complementado con automatización por cron (`scripts/install-backup-cron.sh`) y scripts de prueba (`scripts/test-backup.py`, `scripts/test-restore.py`, `scripts/test-attachments-backup.py`, `scripts/measure-recovery.py`), genera cuatro tipos de artefactos trazables (registrando estado, respaldo padre, checksum SHA-256 y duración):
 - `full_db`: Respaldo de base de datos.
 - `attachments`: Respaldo de archivos adjuntos (`/app/uploads`).
 - `full_system`: Copia física completa de PostgreSQL 19 (mediante `pg_basebackup`) junto con el estado de los archivos del sistema.

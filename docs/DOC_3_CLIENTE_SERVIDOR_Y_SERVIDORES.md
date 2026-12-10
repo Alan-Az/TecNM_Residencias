@@ -118,7 +118,7 @@ SignalR opera en la campana de notificaciones bajo un patrón de **señal de ref
 2. **Autorización y grupos en servidor:** `NotificationHub` exige autenticación, extrae identidad y roles de los claims verificados y suscribe la conexión a `user:{id}`, `role:{rol}` y al grupo autenticado (el cliente no elige grupos).
 3. **Persistencia antes de emisión:** `NotificationService.CreateNotificationAsync` guarda el aviso en PostgreSQL y después emite `NotificationsChanged` (sin título, descripción ni datos del expediente).
 4. **Refresco autorizado por API:** Vue recibe `NotificationsChanged` y ejecuta `loadNotifications` contra `GET /api/v1/notifications/pending`, donde el backend filtra por usuario, rol, carrera y modalidad.
-5. **Resiliencia:** Reconexión automática y *polling* de respaldo cada **5 minutos**. La negociación anónima es rechazada con `HTTP 401` y la negociación con JWT de prueba es aceptada con `HTTP 200` (verificado por `scripts/verify-api-realtime.sh`).
+5. **Resiliencia:** Reconexión automática y *polling* de respaldo cada **5 minutos**. La negociación anónima es rechazada con `HTTP 401` y la negociación con JWT de prueba es aceptada con `HTTP 200`.
 
 ---
 
@@ -137,20 +137,20 @@ Ambos servicios implementan *multi-stage builds* para producir imágenes finales
 ### 3.2 Orquestación (`docker-compose.yml`), redes internas y volúmenes persistentes
 
 El archivo `docker-compose.yml` de la rama `feat/proyecto-integrador-vii` (`residenciastecnm-v2`) orquesta la **topología completa de 6 servicios** con aislamiento estricto de red:
-- **`postgres` (`postgres:19-alpine`):** Primario con `wal_level=replica`, `summarize_wal=on`, `wal_summary_keep_time=30d`, `hot_standby=on`; monta `postgres_v2_data`, esquema inicial, `02_views_and_triggers.sql`, migraciones y scripts de `docker/postgres/`. Conectado únicamente a `tecnm_internal` sin puertos al host.
+- **`postgres` (`postgres:19-alpine`):** Primario con `wal_level=replica`, `summarize_wal=on`, `wal_summary_keep_time=30d`, `hot_standby=on`; monta `postgres_v2_data`, esquema inicial, `02_views_and_triggers.sql`, migraciones, `docs/database/security/provision-app.sql` y scripts de `docker/postgres/`. Conectado únicamente a `tecnm_internal` sin puertos al host.
 - **`postgres_replica` (`postgres:19-alpine`):** Réplica física *hot standby* iniciada mediante `docker/postgres/replica-entrypoint.sh` sobre `postgres_v2_replica_data`, conectada únicamente a `tecnm_internal`.
-- **`backend` y `backend-2`:** Dos instancias ASP.NET Core detrás del pool de Nginx para alta disponibilidad y despliegues sin interrupción.
-- **`frontend` y `proxy`:** Frontend Vue servido por Nginx y proxy inverso TLS (`docker/nginx/reverse-proxy.conf`) conectado a `tecnm_internal` y `tecnm_public`.
+- **`backend` y `backend-2`:** Dos instancias ASP.NET Core detrás del pool de Nginx (HTTPS en puerto interno `5185` con `/run/tls/residencias.crt`, publicadas únicamente en loopback `127.0.0.1:5185` y `127.0.0.1:5186`), con `ConnectionStrings__DefaultConnection`, `ConnectionStrings__ReadReplicaConnection`, `LoginControl__*` y `ExternalModules__*` configurados por variables de entorno, conectadas a `tecnm_internal` y `tecnm_public`.
+- **`frontend` y `proxy`:** Frontend Vue servido por Nginx en `443` y proxy inverso TLS (`docker/nginx/reverse-proxy.conf`) conectado a `tecnm_internal` y `tecnm_public`.
 
 ### 3.3 Servidor web, proxy inverso Nginx y dominio institucional local
 
-- **Dominio institucional local:** `https://residencias.tecnm-monclova.local` con terminación TLS en `docker/nginx/reverse-proxy.conf` y balanceo hacia `backend_pool` (`backend` y `backend-2`).
-- **Rutas y directivas del proxy inverso:**
-  - `client_max_body_size 15M;` para carga de documentos PDF.
-  - `location /`: Sirve la SPA Vue (`try_files $uri $uri/ /index.html;`).
-  - `location /api/`: Proxy HTTP/1.1 hacia `backend_pool` con encabezados `Host`, `X-Real-IP`, `X-Forwarded-For` y `X-Forwarded-Proto`.
-  - `location /hubs/`: Proxy WebSocket (`Upgrade`, `Connection "upgrade"`, `proxy_read_timeout 100s`, `access_log off` para no registrar *query strings*).
-  - `location /openapi/`: Proxy hacia el backend para el contrato JSON.
+- **Dominio institucional local:** `https://residencias.tecnm-monclova.local` con terminación TLS en `docker/nginx/reverse-proxy.conf` y balanceo hacia `upstream backend_pool` (`backend` y `backend-2`) con `proxy_next_upstream error timeout http_502 http_503 http_504` (`proxy_next_upstream_tries 2`).
+- **Rutas y directivas verificadas en `docker/nginx/reverse-proxy.conf`:**
+  - `client_max_body_size 20M;` para carga de documentos PDF.
+  - `location = /auth/remote-login`: Enruta el retorno de `TecNM_LoginControl` hacia `https://backend_pool/api/v1/auth/central/callback$is_args$args`.
+  - `location /api/`: Proxy HTTPS hacia `https://backend_pool` con reintento automático entre nodos.
+  - `location /hubs/`: Proxy WebSocket HTTPS hacia `https://backend_pool`.
+  - `location /`: Proxy HTTPS hacia `https://frontend:443` para servir la SPA Vue.
 
 ### 3.4 Seguridad, variables de entorno (`.env`) y plataforma del sistema operativo
 
@@ -178,8 +178,7 @@ Volúmenes separados para PostgreSQL primario/réplica, `/app/uploads` y `/app/b
 
 - **Frontend:** `pnpm test` (**12 archivos, 49/49 pruebas aprobadas**), `pnpm build` aprobado, `npm audit --omit=dev --audit-level=high` (**0 vulnerabilidades** tras actualizar Vue/Axios).
 - **Backend:** `dotnet test` con SDK 10.0.405 (**50/50 pruebas aprobadas**, 3 advertencias de nulabilidad), `dotnet list package --vulnerable --include-transitive` (**0 paquetes vulnerables** tras actualizar `MailKit`/`MimeKit` a `4.18.2`).
-- **Compose y Proxy Nginx:** `docker compose --env-file .env.example config --quiet` aprobado; proyecto aislado `tecnm-doc-check` levantado sin errores; `scripts/verify-api-realtime.sh` confirmó OpenAPI 3.1.1 (125 rutas) y portal `HTTP 200`, API protegida y SignalR anónimo `HTTP 401`, y SignalR con JWT de prueba `HTTP 200` directo y tras Nginx. Complementado con `scripts/measure-http-smoke.py` (20/20 `HTTP 200` en `/`, `p95 = 21.7 ms`; 20/20 `HTTP 401` en ruta protegida, `p95 = 20.7 ms`).
-- **Actualizador:** `scripts/test-update-server.sh` y simulacros con 40 expedientes anonimizados aprobados (volcado de esquema y datos idéntico antes y después con `StartupMaintenance__Enabled=false`).
+- **Compose, Proxy Nginx y scripts de verificación de la rama (`scripts/`):** `docker compose --env-file .env.example config --quiet` aprobado; `docker-compose.yml` orquesta los 6 servicios (`postgres`, `postgres_replica`, `backend`, `backend-2`, `frontend`, `proxy`). La rama incluye además la batería de scripts reproducibles en `scripts/`: `test-compose-network.py`, `test-secret-guards.py`, `test-database-app-role.py`, `test-control-replicas.py`, `test-audit-partitioning.py`, `test-audit-redaction.py`, `test-audit-transaction-scope.py`, `test-backup.py`, `test-restore.py`, `test-attachments-backup.py`, `measure-http.py`, `measure-recovery.py`, `monitor-resources.py` e `install-backup-cron.sh`.
 
 ### 4.2 Prueba de carga y estrés con 100 usuarios simultáneos
 

@@ -117,7 +117,7 @@ Para que los SLAs no sean cifras declarativas sino métricas auditables, se defi
 De acuerdo con `docs/performance/prueba-carga-100-usuarios.md` (PDF `Prueba_Carga_100_Usuarios_Alan_Azeim.pdf`):
 - **Escenario probado:** **100 usuarios simultáneos** ejerciendo el portal y operaciones de residencia sobre la infraestructura productiva real: **Nginx** como proxy inverso, **2 instancias backend ASP.NET**, **PostgreSQL 19 primario** (escrituras) y **réplica física** (lecturas compatibles), con límites de CPU/RAM activos.
 - **Resultado:** La prueba **aprobó**. El sistema mantuvo disponibilidad superior al **99 %**, atendió las transacciones dentro del límite de **2 segundos** y permitió completar el escenario sin degradación que impidiera el uso del portal.
-- **Diferenciación respecto a pruebas de desarrollo:** Este ensayo es independiente de `scripts/measure-http-smoke.py`, utilizado únicamente como comprobación rápida en loopback con 5 workers (donde 20/20 peticiones a `/` devolvieron `HTTP 200` con `p95 = 21.7 ms`, y 20/20 peticiones sin token a `/api/v1/notifications/pending` devolvieron `HTTP 401` con `p95 = 20.7 ms`).
+- **Diferenciación respecto a pruebas de desarrollo:** Este ensayo de 100 usuarios concurrentes es independiente de `scripts/measure-http.py`, utilizado para mediciones rápidas HTTP en entorno de desarrollo.
 
 ---
 
